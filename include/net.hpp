@@ -4,7 +4,8 @@
 #include <functional>
 namespace Net {
 bool validWakeWord(const std::string& word);
-enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake };
+enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake, Artwork };
+constexpr size_t artworkBytes = 220u * 220u * 2u;
 struct Message {
     bool user;
     std::string text;
@@ -33,3 +34,4 @@ bool enqueue(Job);
 bool poll(Event&);
 void shutdown();
 } // namespace Net
+
