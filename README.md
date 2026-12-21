@@ -20,6 +20,15 @@
 > [!IMPORTANT]
 > The Windows executable was cross-compiled and run under Wine. Both firmware images passed offline build and image checks. A native Windows machine, the physical panel, real audio devices and your production BoerGPT deployment still need verification.
 
+## Development preview: characters and connections
+
+This branch contains new source changes. The packaged `release/BOER-AI.exe` and firmware images are still from the previous release; rebuild before testing new features. Do not flash older binaries expecting these changes.
+
+- Open Settings → Characters to choose the original BOER robot, Yellow Duck, or Violet Cat. The selection is saved and applies to desk and chat.
+- Open Settings → Companion → Wake word to enter an English wake phrase (1–32 letters; single spaces). The local Vosk listener uses this phrase while wake detection is enabled. Update both the companion and firmware/simulator together; recognition depends on the speech model and requires actual microphone testing.
+- Open Settings → AI connections → Backend to choose BoerGPT, LM Studio, Ollama, the existing PC relay, or a custom compatible local endpoint. Confirm the API base address and then select Live. On the panel, replace the example IP with the reachable local server address.
+- Consumer chat subscriptions are not interchangeable with API credentials. Direct cloud account sign-in is not implemented. Integrations must use official provider-supported authorization and comply with age eligibility and safety requirements; no password, session-cookie or browser scraping is used.
+
 ## Windows quick start
 
 1. Sign in to GitHub with access to this private repository. Choose **Code → Download ZIP** or use the [complete ZIP](https://github.com/Thatboer/Boer-Buddy/archive/refs/heads/main.zip). A single file can also be downloaded from its GitHub page using **Download raw file**.
