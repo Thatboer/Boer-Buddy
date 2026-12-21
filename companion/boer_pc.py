@@ -5,6 +5,8 @@ import argparse
 import asyncio
 import base64
 import ctypes
+import hashlib
+import time
 import ipaddress
 import json
 import os
@@ -18,6 +20,7 @@ from urllib.request import Request, build_opener
 from audio import Audio, SpeechServer, NoRedirect
 import psutil
 from bridge import Bridge
+from artwork import panel_artwork, MAX_IMAGE_BYTES
 
 
 class Media:
@@ -44,12 +47,58 @@ class Media:
         self.playing = False
         self.source = ""
         self.backend = ""
+        self.artwork_id = ""
+        self.artwork_pixels = b""
+        self.artwork_key = None
+        self.artwork_attempt = 0.0
 
     @staticmethod
     def media_key(command):
         key = Media.keys[command]
         ctypes.windll.user32.keybd_event(key, 0, 0, 0)
         ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+
+    def clear_artwork(self):
+        self.artwork_id = ""
+        self.artwork_pixels = b""
+        self.artwork_key = None
+        self.artwork_attempt = 0.0
+
+    async def update_artwork(self, props, source):
+        key = (source, props.title, props.artist, props.album_title) if props else None
+        if key != self.artwork_key:
+            self.clear_artwork()
+            self.artwork_key = key
+        if not props or self.artwork_id or time.monotonic() < self.artwork_attempt:
+            return
+        self.artwork_attempt = time.monotonic() + 5
+        stream = None
+        try:
+            from winrt.windows.storage.streams import InputStreamOptions
+            thumbnail = props.thumbnail
+            if not thumbnail:
+                return
+            stream = await asyncio.wait_for(thumbnail.open_read_async(), 1.5)
+            size = int(stream.size)
+            if not 0 < size <= MAX_IMAGE_BYTES:
+                return
+            buffer = bytearray(size)
+            actual = await asyncio.wait_for(stream.read_async(buffer, size, InputStreamOptions.NONE), 1.5)
+            raw = bytes(actual)
+            if len(raw) != size:
+                return
+            self.artwork_pixels = panel_artwork(raw)
+            self.artwork_id = hashlib.sha256(self.artwork_pixels).hexdigest()
+        except Exception:
+            # A broken, missing, or delayed thumbnail must never block media metadata or controls.
+            self.artwork_id = ""
+            self.artwork_pixels = b""
+        finally:
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception:
+                    pass
 
     async def windows_status(self, command):
         # Explicitly load every projection used by media metadata and playback.
@@ -75,6 +124,7 @@ class Media:
             self.source = ids[idx]
             session = sessions[idx]
         if session is None:
+            self.clear_artwork()
             return {"playing": False, "track": "Nothing playing",
                     "artist": "Start a song in your music app", "source": "", "sources": 0,
                     "media_ready": True, "backend": "Windows media sessions",
@@ -101,14 +151,22 @@ class Media:
             if result == "Command accepted":
                 await asyncio.sleep(.18)
         props = await session.try_get_media_properties_async()
+        # Limit the thumbnail work separately so unavailable art never invalidates a transport action.
+        try:
+            await asyncio.wait_for(self.update_artwork(props, session.source_app_user_model_id), 2.0)
+        except asyncio.TimeoutError:
+            self.artwork_id = ""
+            self.artwork_pixels = b""
         info = session.get_playback_info()
         playing = bool(info and info.playback_status == PlaybackStatus.PLAYING)
         return {"playing": playing, "track": (props.title if props else "") or "Untitled media",
                 "artist": (props.artist or props.album_artist if props else "") or "Windows media",
                 "source": session.source_app_user_model_id, "sources": len(sessions),
-                "media_ready": True, "backend": "Windows media sessions", "result": result}
+                "media_ready": True, "backend": "Windows media sessions", "result": result,
+                "artwork_id": self.artwork_id}
 
     def windows_fallback(self, command):
+        self.clear_artwork()
         # Windows PowerShell 5.1 has a separate, OS-provided WinRT projection.
         # The script is fixed; command and source are passed as JSON, never concatenated into code.
         from media_windows import SCRIPT
@@ -244,6 +302,12 @@ class Service:
     def handle(self, method, route, body):
         if method == "GET" and route in ("/status", "/media/status"):
             return self.status()
+        if method == "GET" and route.startswith("/media/artwork/"):
+            requested = route[len("/media/artwork/"):]
+            with self.media_lock:
+                if requested and requested == self.media.artwork_id and self.media.artwork_pixels:
+                    return self.media.artwork_pixels
+            raise KeyError("Artwork is no longer current")
         if method == "POST" and route.startswith("/media/"):
             return self.status(route[7:])
         if self.audio:
@@ -273,10 +337,11 @@ class Handler(BaseHTTPRequestHandler):
         pass  # no transcripts, addresses or request bodies in the logs
 
     def answer(self, code, result):
-        data = json.dumps(result).encode()
+        binary = isinstance(result, bytes)
+        data = result if binary else json.dumps(result).encode()
         self.send_response(code)
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", "application/octet-stream" if binary else "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
