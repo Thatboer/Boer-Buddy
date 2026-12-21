@@ -31,14 +31,14 @@ enum Page {
     Backends
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
-                       "BoerGPT", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
+                       "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
                        "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends"};
 const char* characters[] = {"BOER Robot", "Yellow Duck", "Violet Cat"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
 Assistant ai;
 Settings& cfg = ai.cfg;
-Page current = Desk, back = Desk, resume = Desk;
+Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
 Mood preview = Mood::Idle;
 bool dirty = true;
 int previousTab = -1;
@@ -216,6 +216,11 @@ void compose() {
             ai.notify("Enter a message");
             return false;
         }
+        if (!cfg.demo && cfg.provider == "ChatGPT" && !ai.connected) {
+            draft = s;
+            ai.notify("Connect your ChatGPT account first");
+            return false;
+        }
         draft.clear();
         ai.ask(s);
         go(Chat);
@@ -285,7 +290,7 @@ void command() {
     icon(ask, 17, 13, Icon::keyboard, violet);
     stateLabel = label(ask, 56, 15, 413,
                        ai.busy         ? moods[int(ai.mood)]
-                       : draft.empty() ? "Ask BOER..."
+                       : draft.empty() ? std::string("Ask ") + characters[cfg.character] + "..."
                                        : draft,
                        16, ai.busy ? violet : dim);
     icon(ask, 488, 13, Icon::send, dim);
@@ -334,13 +339,25 @@ void chat() {
     button(root, 438, 68, 159, 46, "History", [] { go(History); }, panel, Icon::history);
     button(root, 608, 68, 168, 46, "New chat", [] { ai.newChat(); }, soft, Icon::plus);
     if (ai.chat().empty()) {
-        icon(root, 389, 160, Icon::spark, violet);
-        label(root, 40, 199, 720, "How can I help?", 24, fg, LV_TEXT_ALIGN_CENTER);
-        label(root, 40, 239, 720,
-              cfg.demo            ? "Simulation mode  /  Sample replies"
-              : cfg.model.empty() ? ai.status
-                                  : cfg.model,
+        icon(root, 388, 138, Icon::spark, violet);
+        label(root, 40, 173, 720, "How can I help?", 24, fg, LV_TEXT_ALIGN_CENTER);
+        label(root, 40, 211, 720,
+              cfg.demo ? "Simulation mode / Sample replies"
+              : !ai.connected ? ai.status
+              : cfg.provider + " / " + ai.modelLabel(cfg.model),
               16, dim, LV_TEXT_ALIGN_CENTER);
+        if (!cfg.demo && !ai.connected)
+            button(root, 242, 270, 316, 48, "Check AI connection", [] { go(Server); }, accent, Icon::right);
+        else {
+            button(root, 119, 269, 270, 46, "Help me focus", [] {
+                draft = "Help me focus";
+                compose();
+            }, panel, Icon::spark);
+            button(root, 411, 269, 270, 46, "Explain a topic", [] {
+                draft = "Explain ";
+                compose();
+            }, panel, Icon::chat);
+        }
     } else {
         chatList = list(root, 24, 126, 752, 209);
         int y = 2;
@@ -529,14 +546,34 @@ void setEndpoint(bool host, string initialValue = "", string provider = "Custom"
 }
 void appearance() {
     title("Characters", SettingsPage, true);
-    for (int i = 0; i < 3; i++)
-        row(i, characters[i], cfg.character == i ? "Selected" : "Select", [i] {
+    const Color accents[] = {0xb38aff, 0xffd34e, 0xd7abff};
+    for (int i = 0; i < 3; i++) {
+        const bool selected = cfg.character == i;
+        auto card = rect(root, 24 + i * 254, 124, 244, 218, selected ? 0x30204b : panel, 16);
+        outline(card, selected ? accents[i] : stroke);
+        auto artBox = rect(card, 55, 14, 134, 112, 0x0d0918, 15);
+        auto face = lv_image_create(artBox);
+        lv_image_set_src(face, Scene::portrait(i));
+        lv_obj_set_pos(face, 35, 29);
+        lv_image_set_scale(face, 512);
+        lv_obj_remove_flag(face, LV_OBJ_FLAG_CLICKABLE);
+        label(card, 8, 141, 228, characters[i], 20, fg, LV_TEXT_ALIGN_CENTER);
+        auto tag = rect(card, 19, 177, 206, 30, selected ? 0x432961 : 0x21182f, 9);
+        label(tag, 4, 7, 198, selected ? "Selected" : "Tap to select",
+              14, selected ? accents[i] : dim, LV_TEXT_ALIGN_CENTER);
+        bind(card, [i] {
             cfg.character = i;
             Scene::setCharacter(i);
             save();
             refresh();
         });
-    row(3, "Preview", characters[cfg.character], [] { go(Desk); });
+    }
+    button(root, 24, 352, 366, 48, "Preview expressions", [] {
+        stateReturn = Appearance;
+        preview = Mood::Idle;
+        go(States);
+    }, soft, Icon::spark);
+    button(root, 404, 352, 372, 48, "Back to desk", [] { go(Desk); }, accent, Icon::desk);
 }
 void backends() {
     title("AI backends", Server, true);
@@ -598,7 +635,7 @@ void server() {
     else
 #endif
         row(2, "API base", cfg.server, [] { setEndpoint(false, cfg.server, cfg.provider); });
-    row(3, "Model", cfg.model.empty() ? "Automatic" : cfg.model, [] { go(Models); });
+    row(3, "Model", cfg.model.empty() ? "Automatic" : ai.modelLabel(cfg.model), [] { go(Models); });
     row(4, "Connection", ai.status, [] {
         if (cfg.demo)
             ai.notify("Choose Live to check the server");
@@ -610,7 +647,7 @@ void server() {
 }
 void modelList() {
     title("Models", Server, true);
-    button(
+    if (cfg.provider != "ChatGPT") button(
         root, 536, 68, 240, 46, "Enter model ID",
         [] {
             edit("Model ID", cfg.model, [](string id) {
@@ -624,10 +661,10 @@ void modelList() {
     auto l = list(root, 24, 126, 752, 270);
     int i = 0;
     if (ai.models.empty())
-        label(l, 8, 25, 730, "No models listed. Enter a model ID or connect to BoerGPT.", 16, dim);
+        label(l, 8, 25, 730, cfg.provider == "ChatGPT" ? "Connect your ChatGPT account to load eligible models." : "No models listed. Enter a model ID or connect to your AI.", 16, dim);
     for (auto model : ai.models) {
         button(
-            l, 0, i * 58, 730, 50, model,
+            l, 0, i * 58, 730, 50, ai.modelLabel(model),
             [model] {
                 cfg.model = model;
                 save();
@@ -785,13 +822,13 @@ void diagnostics() {
     auto o = rect(root, 24, 126, 752, 190, panel, 14);
     label(o, 20, 18, 712, "BOER AI   /   LVGL 9.2.2   /   800 x 480 RGB565", 20, violet);
     label(o, 20, 59, 712, Device::info(), 16, fg, LV_TEXT_ALIGN_LEFT, true);
-    label(o, 20, 145, 712, "BoerGPT   /   " + ai.status + "       Companion   /   " + ai.companion, 14,
+    label(o, 20, 145, 712, cfg.provider + "   /   " + ai.status + "       Companion   /   " + ai.companion, 14,
           dim);
-    button(root, 24, 334, 752, 60, "Test assistant states", [] { go(States); }, soft, Icon::spark);
+    button(root, 24, 334, 752, 60, "Test assistant states", [] { stateReturn = Diagnostics; go(States); }, soft, Icon::spark);
 }
 void states() {
     scene();
-    button(root, 24, 232, 159, 46, "Back", [] { go(Diagnostics); }, panel, Icon::back);
+    button(root, 24, 232, 159, 46, "Back", [] { go(stateReturn); }, panel, Icon::back);
     auto meter = rect(root, 24, 286, 159, 35, bg, 9);
     frameLabel = label(meter, 3, 9, 153, "", 14, fg, LV_TEXT_ALIGN_CENTER);
     int x = 10;
@@ -908,6 +945,9 @@ void start() {
     Device::load(cfg);
     Scene::setCharacter(cfg.character);
     Device::light(cfg.brightness);
+#ifdef _WIN32
+    if (!cfg.demo && cfg.provider == "ChatGPT") Device::chatgptConnect();
+#endif
     ssid = cfg.ssid;
     Net::start();
     ai.resetLink();
@@ -947,6 +987,14 @@ void key(uint32_t code) {
 void tick() {
     auto now = lv_tick_get();
     ai.tick(current == System || current == Music || current == Companion);
+    if (ai.accountChanged) {
+        ai.accountChanged = false;
+        draft.clear();
+        if (current == Editor && fieldName == "Message" && ta) {
+            lv_textarea_set_text(ta, "");
+            ai.notify("Account changed. Start a new chat.");
+        } else refresh();
+    }
     if (ai.openChat) {
         ai.openChat = false;
         wake();
@@ -1006,4 +1054,5 @@ void tick() {
     }
 }
 } // namespace App
+
 
