@@ -11,7 +11,9 @@ struct Assistant {
     std::string accountTag;
     bool accountChanged = false;
     std::string modelLabel(const std::string& id) const;
-    std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource;
+    std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend;
+    bool mediaReady = false;
+    bool mediaPending = false;
     int sources = 0;
     Mood mood = Mood::Idle;
     bool busy = false, recording = false, streaming = false, connected = false, probing = false,
@@ -35,5 +37,6 @@ struct Assistant {
     void set(Mood state);
     std::vector<Net::Message>& chat() { return chats.front(); }
 };
+
 
 
