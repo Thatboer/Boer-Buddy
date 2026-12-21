@@ -1,7 +1,7 @@
-name: BOER Buddy Native Media Repair
+name: BOER Buddy Visual Polish
 on:
   push:
-    branches: [feature/media-repair]
+    branches: [feature/visual-polish]
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,7 @@ jobs:
           /usr/bin/python3 tests/bridge_test.py ./build-headless/BoerAI
       - uses: actions/upload-artifact@v4
         with:
-          name: boer-media-visual-checks
+          name: boer-polish-lvgl-visuals
           path: build-headless/*.ppm
           if-no-files-found: error
           retention-days: 7
@@ -74,7 +74,7 @@ jobs:
           Get-ChildItem package/companion -Directory -Filter __pycache__ -Recurse | Remove-Item -Recurse -Force
           Copy-Item README.md package/README-project.md
           @'
-          BOER Buddy - Native Media Windows Preview
+          BOER Buddy - Visual Polished Windows Preview
           1. Extract everything to one folder.
           2. Open BOER-AI.exe.
           3. Settings > AI connections > Backend > Continue with ChatGPT.
@@ -96,8 +96,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           python tests/windows_media_e2e.py package/BOER-AI.exe
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: BOER-Buddy-Media-Fixed-Windows-Preview
+          name: boer-polish-windows-visuals
+          path: windows-visuals/
+          if-no-files-found: warn
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-Visual-Polished-Windows-Preview
           path: package/
           if-no-files-found: error
           retention-days: 14
