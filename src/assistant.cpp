@@ -13,10 +13,16 @@ bool due(unsigned t) {
 string pcBase(const Settings& cfg) {
 #ifdef _WIN32
     // Windows media is always local to the PC, regardless of AI or voice address.
-    return "http://127.0.0.1:8767";
+    return "http://127.0.0.1:8768";
 #else
     return cfg.host;
 #endif
+}
+string voiceBase(const Settings& cfg) {
+#ifdef _WIN32
+    if (cfg.localVoice) return pcBase(cfg);
+#endif
+    return cfg.host;
 }
 const char* tracks[] = {"Afterglow", "Lunar Drive", "Violet Hours"};
 string reason(int code) {
@@ -94,7 +100,7 @@ void Assistant::resetLink() {
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;
+    mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;voiceReady=false;recordingReady=false;
 #ifndef ARDUINO
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
 #endif
@@ -189,11 +195,19 @@ void Assistant::press() {
         notify("Enable voice in Settings > Companion");
         return;
     }
-    if (!cfg.demo && !enqueue({Record, generation, cfg.host + "/voice/start", "{}"})) {
+#ifdef _WIN32
+    if (!cfg.demo && cfg.localVoice) {
+        if (!Device::startCompanion()) {notify("PC link missing: extract the full ZIP");return;}
+        if (!hostOnline) {hostAt=now();notify("Starting PC voice - try again shortly");return;}
+        if (!voiceReady) {notify("Windows audio unavailable - check PC link");return;}
+    }
+#endif
+    if (!cfg.demo && !enqueue({Record, generation, voiceBase(cfg) + "/voice/start", "{}"})) {
         notify("Companion busy");
         return;
     }
     busy = recording = true;
+    recordingReady=cfg.demo;
     mood = Mood::Listening;
 }
 void Assistant::release() {
@@ -204,7 +218,7 @@ void Assistant::release() {
         ask("Help me focus", true);
         return;
     }
-    if (enqueue({Transcribe, generation, cfg.host + "/voice/stop", "{}"})) {
+    if (enqueue({Transcribe, generation, voiceBase(cfg) + "/voice/stop", "{}"})) {
         busy = true;
         set(Mood::Processing);
     } else
@@ -325,7 +339,7 @@ void Assistant::handle(const Event& e) {
         status = "Connected";
         connected = true;
         if (voiceChat && cfg.voice &&
-            enqueue({Speak, generation, cfg.host + "/voice/speak", speech(answer)})) {
+            enqueue({Speak, generation, voiceBase(cfg) + "/voice/speak", speech(answer)})) {
             set(Mood::Speaking);
         } else {
             busy = false;
@@ -340,7 +354,9 @@ void Assistant::handle(const Event& e) {
         bool before=hostOnline;
         hostOnline = ok;
         companion = ok ? "Connected" : reason(e.status);
-        bool mediaChanged=before!=hostOnline;
+        bool newVoice=ok && (d["voice_ready"]|false);
+        bool mediaChanged=before!=hostOnline || newVoice!=voiceReady;
+        voiceReady=newVoice;
         if (ok) {
             cpu = std::clamp(d["cpu"] | 0, 0, 100);
             ram = std::clamp(d["memory"] | 0, 0, 100);
@@ -369,9 +385,10 @@ void Assistant::handle(const Event& e) {
         hostAt = now() + (ok ? 1500 : 2500);
         changed |= mediaChanged || e.kind == Media;
     } else if (e.kind == Record) {
+        if (recording) recordingReady=ok;
         if (!ok && recording)
             fail(e.status == 404 ? "Voice service not configured" : e.status == 0 ?
-                "Voice PC link unavailable" : "Microphone unavailable");
+                "Voice PC link unavailable" : "Check Windows mic permissions / input");
     } else if (e.kind == Transcribe || e.kind == Wake) {
         if (e.kind == Wake) {
             wakePending = false;
@@ -383,7 +400,7 @@ void Assistant::handle(const Event& e) {
         if (!ok || text.empty()) {
             if (e.kind == Transcribe)
                 fail(e.status == 404 ? "Voice service not configured" : e.status == 0 ?
-                    "Voice PC link unavailable" : "No speech received");
+                    "Voice PC link unavailable" : !ok ? "Speech failed - check installed speech language" : "No speech detected - hold and speak");
             return;
         }
         ask(text, true);
@@ -447,12 +464,16 @@ void Assistant::tick(bool wantHost) {
     if (!busy && wantHost && !checking && !mediaPending && due(hostAt) && Device::linked())
         checking = enqueue({Status, generation, pcBase(cfg) + "/status", ""});
 #endif
-    if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()) {
+    if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()
+#ifdef _WIN32
+        && !cfg.localVoice
+#endif
+        ) {
         JsonDocument wake;
         wake["phrase"] = cfg.wakeWord;
         string body;
         serializeJson(wake, body);
-        wakePending = enqueue({Wake, generation, cfg.host + "/voice/wake", body});
+        wakePending = enqueue({Wake, generation, voiceBase(cfg) + "/voice/wake", body});
         wakeAt = now() + 2200;
     }
 }

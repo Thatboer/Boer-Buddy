@@ -21,6 +21,7 @@ struct {
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false;
 HWND window;
+HANDLE companionProcess=nullptr, companionJob=nullptr;
 RECT contentRect(HWND hwnd) {
     RECT r{};
     GetClientRect(hwnd, &r);
@@ -132,6 +133,9 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             App::key((uint32_t)wp);
         return 0;
     case WM_DESTROY:
+        // Kill only the helper instance launched by this simulator, not other user apps.
+        if(companionJob){CloseHandle(companionJob);companionJob=nullptr;}
+        if(companionProcess){CloseHandle(companionProcess);companionProcess=nullptr;}
         PostQuitMessage(0);
         return 0;
     case WM_PAINT: {
@@ -174,11 +178,11 @@ bool chatgptConnect() {
 
 bool startCompanion() {
     // Use a separate port from an older/voice companion and keep one launch in flight.
-    static HANDLE process=nullptr;
-    if(process){
-        if(WaitForSingleObject(process,0)==WAIT_TIMEOUT)return true;
-        CloseHandle(process);process=nullptr;
+    if(companionProcess){
+        if(WaitForSingleObject(companionProcess,0)==WAIT_TIMEOUT)return true;
+        CloseHandle(companionProcess);companionProcess=nullptr;
     }
+    if(companionJob){CloseHandle(companionJob);companionJob=nullptr;}
     wchar_t path[32768];
     DWORD n=GetModuleFileNameW(nullptr,path,32768);
     if(!n||n>=32768)return false;
@@ -187,13 +191,25 @@ bool startCompanion() {
     if(slash==std::wstring::npos)return false;
     dir.resize(slash);
     auto exe=dir+L"\\BOER-PC.exe";
-    std::wstring args=L"\""+exe+L"\" --port 8767";
+    std::wstring args=L"\""+exe+L"\" --port 8768 --windows-voice --parent-pid "+std::to_wstring(GetCurrentProcessId());
     STARTUPINFOW si{};si.cb=sizeof(si);
     PROCESS_INFORMATION pi{};
-    if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,
+    if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW|CREATE_SUSPENDED,
                        nullptr,dir.c_str(),&si,&pi))return false;
-    CloseHandle(pi.hThread);process=pi.hProcess;
+    // A job covers PyInstaller's worker process as well as spawned speech processes.
+    companionJob=CreateJobObjectW(nullptr,nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if(companionJob&&(!SetInformationJobObject(companionJob,JobObjectExtendedLimitInformation,&limits,sizeof(limits))
+                      ||!AssignProcessToJobObject(companionJob,pi.hProcess))){
+        CloseHandle(companionJob);companionJob=nullptr; // parent watchdog is the fallback
+    }
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread);companionProcess=pi.hProcess;
     return true;
+}
+bool openNetworkSettings() {
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",L"ms-settings:network",nullptr,nullptr,SW_SHOWNORMAL))>32;
 }
 std::wstring skinPath() {
     auto p=settingsPath();

@@ -106,6 +106,7 @@ class Audio:
         self.sd, self.server = sd, speech
         self.lock = threading.RLock()
         self.record = None
+        self.sample_rate = RATE
         self.mic = None
         self.playing = False
         self.pending = ("", 0)
@@ -129,21 +130,37 @@ class Audio:
             self.record = bytearray()
 
             def capture(data, frames, timing, status):
-                if (
-                    self.record is not None
-                    and len(self.record) < MAX_SECONDS * RATE * 2
-                ):
-                    self.record.extend(bytes(data))
+                if self.record is not None:
+                    room = MAX_SECONDS * self.sample_rate * 2 - len(self.record)
+                    if room > 0:
+                        self.record.extend(bytes(data)[:room])
 
             try:
-                self.mic = self.sd.RawInputStream(
-                    samplerate=RATE, channels=1, dtype="int16", callback=capture
-                )
-                self.mic.start()
+                # Some Windows USB devices reject 16 kHz. Try their native default rate.
+                rates = [RATE]
+                try:
+                    native = int(self.sd.query_devices(kind="input")["default_samplerate"])
+                    if 8000 <= native <= 192000 and native != RATE:
+                        rates.append(native)
+                except Exception:
+                    pass
+                for rate in rates:
+                    self.sample_rate = rate
+                    try:
+                        self.mic = self.sd.RawInputStream(
+                            samplerate=rate, channels=1, dtype="int16", callback=capture
+                        )
+                        self.mic.start()
+                        break
+                    except Exception:
+                        if self.mic:
+                            self.mic.close()
+                        self.mic = None
+                        self.record.clear()
+                        if rate == rates[-1]:
+                            raise
             except Exception:
                 self.record = None
-                if self.mic:
-                    self.mic.close()
                 self.mic = None
                 raise
             self.timer = threading.Timer(MAX_SECONDS, self.finish)
@@ -164,8 +181,20 @@ class Audio:
             self.timer.cancel()
             self.finish()
             data = bytes(self.record)
+            rate = self.sample_rate
             self.record = None
-        return self.server.transcribe(data) if len(data) > 3200 else ""
+        if rate != RATE and data:
+            # The packaged Windows helper uses Python 3.12; the pure-Python fallback
+            # keeps source deployments on newer versions usable.
+            try:
+                from audioop import ratecv
+                data = ratecv(data, 2, 1, rate, RATE, None)[0]
+            except ImportError:
+                samples = array("h")
+                samples.frombytes(data)
+                data = array("h", (samples[min(len(samples)-1, i*rate//RATE)]
+                                  for i in range(len(samples)*RATE//rate))).tobytes()
+        return self.server.transcribe(data[:MAX_SECONDS*RATE*2]) if len(data) > 3200 else ""
 
     def speak(self, text):
         with self.lock:
@@ -264,3 +293,4 @@ class Audio:
                     file=sys.stderr,
                 )
                 time.sleep(3)
+

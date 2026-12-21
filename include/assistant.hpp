@@ -12,7 +12,7 @@ struct Assistant {
     bool accountChanged = false;
     std::string modelLabel(const std::string& id) const;
     std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend;
-    bool mediaReady = false;
+    bool mediaReady = false, voiceReady = false, recordingReady = false;
     bool mediaPending = false;
 #ifndef ARDUINO
     std::string artworkId, artworkRequested, artwork;

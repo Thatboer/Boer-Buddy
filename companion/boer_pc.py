@@ -21,6 +21,7 @@ from audio import Audio, SpeechServer, NoRedirect
 import psutil
 from bridge import Bridge
 from artwork import panel_artwork, MAX_IMAGE_BYTES
+from windows_speech import WindowsSpeech
 
 
 class Media:
@@ -276,10 +277,11 @@ class Media:
 
 
 class Service:
-    def __init__(self, media, audio=None, bridge=None):
+    def __init__(self, media, audio=None, bridge=None, audio_backend="external"):
         self.bridge = bridge
         self.media = media
         self.audio = audio
+        self.audio_backend = audio_backend
         self.media_lock = threading.Lock()
         psutil.cpu_percent()
 
@@ -295,7 +297,10 @@ class Service:
                 cpu=round(psutil.cpu_percent(interval=0.12)),
                 memory=round(psutil.virtual_memory().percent),
                 disk=round(psutil.disk_usage(str(Path.home())).percent),
-                protocol=2,
+                protocol=3,
+                voice_ready=self.audio is not None,
+                voice_backend=self.audio_backend if self.audio else "",
+                wake_ready=bool(self.audio and self.audio.wake_enabled),
                 **meta,
             )
 
@@ -310,6 +315,10 @@ class Service:
             raise KeyError("Artwork is no longer current")
         if method == "POST" and route.startswith("/media/"):
             return self.status(route[7:])
+        if method == "GET" and route == "/voice/status":
+            return {"voice_ready": self.audio is not None,
+                    "backend": self.audio_backend if self.audio else "",
+                    "wake_ready": bool(self.audio and self.audio.wake_enabled)}
         if self.audio:
             if method == "GET" and route == "/voice/wake":
                 return {"text": self.audio.wake()}
@@ -393,6 +402,8 @@ if __name__ == "__main__":
     )
     p.add_argument("--allow", help="One panel IPv4 address")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
+    p.add_argument("--windows-voice", action="store_true", help="Use installed Windows speech and the default microphone")
     p.add_argument("--vlc-port", type=int, default=0)
     p.add_argument(
         "--speech", help="Enable PC audio with this OpenAI-compatible API base"
@@ -416,6 +427,8 @@ if __name__ == "__main__":
         if not peer.is_private or peer.is_unspecified:
             p.error("Use a private panel address")
         allowed.add(str(peer))
+    if args.windows_voice and (sys.platform != "win32" or not host.is_loopback or args.speech):
+        p.error("Windows voice is available only on a Windows loopback companion without --speech")
     if args.wake_model and not args.speech:
         p.error("Wake mode requires --speech")
     audio = (
@@ -425,10 +438,26 @@ if __name__ == "__main__":
         if args.speech
         else None
     )
+    if args.windows_voice:
+        try:
+            audio = Audio(WindowsSpeech())
+        except Exception as error:
+            print("Windows audio initialization unavailable:", type(error).__name__, file=sys.stderr, flush=True)
     service = Service(
-        Media(args.vlc_port), audio, Bridge(args.boer_api) if args.boer_api else None
+        Media(args.vlc_port), audio, Bridge(args.boer_api) if args.boer_api else None,
+        "windows" if args.windows_voice else "external",
     )
     with serve(str(host), args.port, allowed, service) as server:
+        if args.parent_pid:
+            try:
+                parent = psutil.Process(args.parent_pid)
+            except psutil.Error:
+                sys.exit(0)
+            def watch_parent():
+                while parent.is_running():
+                    time.sleep(.5)
+                server.shutdown()
+            threading.Thread(target=watch_parent, daemon=True).start()
         print(
             f'BOER PC ready on {host}:{args.port}. Audio {"enabled" if audio else "off"}.',
             flush=True,

@@ -119,7 +119,57 @@ class Tests(unittest.TestCase):
 
     def test_media_status_alias(self):
         self.assertEqual(self.call("/media/status")["track"], "Track 1")
-        self.assertEqual(self.call("/media/status")["protocol"], 2)
+        self.assertEqual(self.call("/media/status")["protocol"], 3)
+
+    def test_voice_capabilities(self):
+        self.assertTrue(self.call("/voice/status")["voice_ready"])
+        self.assertFalse(self.call("/voice/status")["wake_ready"])
+        self.assertEqual(self.call("/status")["voice_backend"], "external")
+        self.host.service.audio = None
+        self.assertFalse(self.call("/voice/status")["voice_ready"])
+        self.assertFalse(self.call("/status")["voice_ready"])
+
+    def test_windows_speech_adapter(self):
+        from windows_speech import WindowsSpeech
+        from audio import RATE
+        import base64
+        speech = WindowsSpeech()
+        with patch.object(speech, "run", return_value={"text":" hello "}) as call:
+            self.assertEqual(speech.transcribe(b"\x00\x00"*RATE), "hello")
+            action, = call.call_args.args
+            self.assertEqual(action, "transcribe")
+            raw=base64.b64decode(call.call_args.kwargs["wav"])
+            with wave.open(io.BytesIO(raw)) as src:
+                self.assertEqual(src.getframerate(), RATE)
+                self.assertEqual(src.getnchannels(), 1)
+                self.assertEqual(src.getnframes(), RATE)
+        buf=io.BytesIO()
+        with wave.open(buf,"wb") as out:
+            out.setparams((1, 2, RATE, 0, "NONE", ""))
+            out.writeframes(b"\x00\x00"*100)
+        with patch.object(speech,"run",return_value={"wav":base64.b64encode(buf.getvalue()).decode()}):
+            self.assertEqual(speech.synthesize("test phrase"),buf.getvalue())
+        with self.assertRaises(ValueError):
+            speech.transcribe(b"")
+
+    def test_native_rate_recording_fallback(self):
+        class NativeSound(Sound):
+            @staticmethod
+            def query_devices(**kw):
+                return {"default_samplerate":48000}
+            class RawInputStream(Sound.RawInputStream):
+                def __init__(self, **kw):
+                    if kw["samplerate"] == 16000:
+                        raise RuntimeError("Unsupported sample rate")
+                    super().__init__(**kw)
+                def start(self):
+                    self.callback(bytes(48000*2),48000,None,None)
+        with patch.dict(sys.modules,sounddevice=NativeSound):
+            audio=Audio(self.audio.server)
+        audio.start()
+        self.assertEqual(audio.sample_rate,48000)
+        self.assertEqual(audio.stop(),"hello")
+        self.assertIn(b"RIFF",self.backend.audio)
 
     def test_media_fallback_and_uncertain_control(self):
         media = Media()

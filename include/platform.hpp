@@ -6,6 +6,7 @@ struct Settings {
     std::string wakeWord = "boer", provider = "Custom";
     int character = 0;
     bool skinSlim = false;
+    bool localVoice = true;
     std::string skinName = "Custom skin";
     int brightness = 90, saver = 5, utcMinutes = 0;
     bool demo = true, voice = false, wake = false, localTime = true;
@@ -16,6 +17,7 @@ namespace Device {
 #ifdef _WIN32
 bool chatgptConnect();
 bool startCompanion();
+bool openNetworkSettings();
 #endif
 #ifndef ARDUINO
 int chooseSkin(); // 1 imported, 0 canceled, -1 invalid

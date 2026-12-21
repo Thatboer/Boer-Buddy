@@ -310,3 +310,24 @@ duck, cat, robot, settings, music, and AI backends are unchanged.
 
 ### Music artwork preview
 Windows media thumbnails are decoded locally on the PC to a bounded 220x220 RGB565 frame. The simulator requests a thumbnail only when its content changes, and clears the old cover immediately on track or source changes. When a player does not publish a thumbnail, the purple placeholder remains. No remote artwork lookup or account credentials are required. The physical ESP32 build has not been verified for this feature; this is the Windows preview.
+
+### Voice and media refinement (Windows preview)
+
+The new simulator-owned PC helper uses localhost port 8768 and exits with the simulator
+(Windows job object plus parent-process watchdog). It does not terminate older helper
+instances or third-party applications. Close an old standalone helper separately if needed.
+
+In Settings > Voice & PC link, select Windows microphone (offline), enable Push to talk,
+then hold the button until Listening and speak. Release to transcribe locally using the
+installed Windows System.Speech dictation language. Replies use an installed Windows voice
+(prefer en-GB if present). No external speech API or speech credentials are needed for
+this option. AI inference itself still uses the selected AI provider. Simulation mode never
+records. Allow desktop apps to access the microphone in Windows Settings; select a valid
+default microphone and install a compatible Windows speech recognition language. The
+Windows option does not provide continuous wake detection. Choose a custom companion
+address to use an external speech service with an installed wake model.
+
+The Windows Network page opens Windows Settings instead of accepting simulated Wi-Fi
+credentials. The avatar preview labels unsaved edits and explicitly says Save & use avatar.
+The previous custom voice settings are retained until you choose Windows microphone.
+Physical panel firmware and real microphone hardware are not verified by Windows CI.

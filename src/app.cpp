@@ -43,7 +43,7 @@ Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
 Mood preview = Mood::Idle;
 bool dirty = true;
 #ifndef ARDUINO
-bool draftSlim = false, skinApplied = false;
+bool draftSlim = false, skinApplied = false, skinDirty = false;
 string draftSkinName;
 #endif
 int previousTab = -1;
@@ -77,7 +77,9 @@ struct Timer {
 } timer;
 void go(Page p) {
 #ifndef ARDUINO
+    bool discardedSkin=false;
     if (current == SkinEditor && p != SkinEditor && !(p == Editor && back == SkinEditor) && !skinApplied) {
+        discardedSkin=skinDirty; skinDirty=false;
         Device::loadSkin();
         Scene::setSlim(cfg.skinSlim);
         if(cfg.character == 3 && !Scene::hasSkin()) cfg.character=0;
@@ -87,8 +89,11 @@ void go(Page p) {
     if (current != p)
         ai.notice.clear();
     current = p;
+#ifndef ARDUINO
+    if(discardedSkin)ai.notify("Unsaved avatar edits discarded");
+#endif
 #ifdef _WIN32
-    if((p==Music||p==System)&&!ai.hostOnline){
+    if((p==Music||p==System||p==Companion)&&!ai.hostOnline){
         if(Device::startCompanion()){ai.hostAt=lv_tick_get();}
         else ai.notify("PC link missing: extract the full ZIP");
     }
@@ -324,7 +329,7 @@ void command() {
         [] {
             ai.press();
             if (ai.recording && stateLabel)
-                lv_label_set_text(stateLabel, "Listening");
+                lv_label_set_text(stateLabel, ai.recordingReady ? "Listening" : "Starting microphone...");
         },
         LV_EVENT_PRESSED);
     auto stop = [] {
@@ -344,8 +349,8 @@ void desk() {
     auto hit = rect(root, 291, 91, 228, 224, clear);
     bind(hit, [] { go(Chat); });
     if (ai.mood != Mood::Idle && !ai.busy) {
-        auto tag = rect(root, 28, 65, 176, 32, 0x241442, 10);
-        label(tag, 4, 8, 168, moods[int(ai.mood)], 14, ai.mood == Mood::Error ? bad : violet,
+        auto tag = rect(root, 607, 65, 166, 32, 0x241442, 10);
+        label(tag, 4, 8, 158, moods[int(ai.mood)], 14, ai.mood == Mood::Error ? bad : violet,
               LV_TEXT_ALIGN_CENTER);
     }
     command();
@@ -632,6 +637,7 @@ void setEndpoint(bool host, string initialValue = "", string provider = "Custom"
 #endif
              if (host) {
                  cfg.host = value;
+                 cfg.localVoice=false;
                  cfg.voice = cfg.wake = false;
              } else {
                  if (cfg.server != value || cfg.provider != provider) {
@@ -658,7 +664,7 @@ void skinEditor() {
         lv_image_set_scale(face,512);
         lv_obj_set_pos(face,106,59);
         lv_image_set_antialias(face,false);
-        label(stage,10,232,320,"Skin stored on this PC",16,dim,LV_TEXT_ALIGN_CENTER);
+        label(stage,10,232,320,skinDirty?"Unsaved: tap Save & use":"Skin stored on this PC",16,skinDirty?violet:dim,LV_TEXT_ALIGN_CENTER);
     } else {
         label(stage,14,92,312,"Import a skin PNG",24,fg,LV_TEXT_ALIGN_CENTER);
         label(stage,14,131,312,"64 x 64 or legacy 64 x 32",16,dim,LV_TEXT_ALIGN_CENTER);
@@ -666,20 +672,20 @@ void skinEditor() {
     button(root,382,124,394,62,"Choose skin PNG",[]{
         int result=Device::chooseSkin();
         if(result<0) ai.notify("Choose a valid Minecraft PNG skin");
-        if(result>0){Scene::setSlim(draftSlim);refresh();}
+        if(result>0){skinDirty=true;Scene::setSlim(draftSlim);refresh();}
     },soft,Icon::spark);
     label(root,388,203,370,"Arm style",16,dim);
-    button(root,382,230,190,51,"Classic",[]{draftSlim=false;Scene::setSlim(false);refresh();},draftSlim?soft:accent);
-    button(root,584,230,192,51,"Slim",[]{draftSlim=true;Scene::setSlim(true);refresh();},draftSlim?accent:soft);
+    button(root,382,230,190,51,"Classic",[]{skinDirty|=draftSlim;draftSlim=false;Scene::setSlim(false);refresh();},draftSlim?soft:accent);
+    button(root,584,230,192,51,"Slim",[]{skinDirty|=!draftSlim;draftSlim=true;Scene::setSlim(true);refresh();},draftSlim?accent:soft);
     button(root,382,291,394,44,"Name: "+draftSkinName,[]{
         edit("Avatar name",draftSkinName,[](string name){
             if(name.empty()||name.size()>24||name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-")!=string::npos||name.find_first_not_of(' ')==string::npos){
                 ai.notify("Use 1-24 letters, numbers or spaces");return false;
             }
-            draftSkinName=name;return true;
+            skinDirty|=draftSkinName!=name;draftSkinName=name;return true;
         });
     },panel,Icon::keyboard);
-    button(root,382,346,394,51,"Use this avatar",[]{
+    button(root,382,346,394,51,"Save & use avatar",[]{
         if(!Scene::hasSkin()){ai.notify("Choose a skin first");return;}
         if(!Device::saveSkin()){ai.notify("Skin could not be saved");return;}
         cfg.skinSlim=draftSlim;cfg.skinName=draftSkinName;cfg.character=3;Scene::setCharacter(3);skinApplied=true;save();go(Appearance);
@@ -719,7 +725,7 @@ void appearance() {
               14, selected ? accents[i] : dim, LV_TEXT_ALIGN_CENTER);
         bind(card, [i] {
 #ifndef ARDUINO
-            if(i==3){draftSlim=cfg.skinSlim;draftSkinName=cfg.skinName;skinApplied=false;Scene::setSlim(draftSlim);go(SkinEditor);return;}
+            if(i==3){draftSlim=cfg.skinSlim;draftSkinName=cfg.skinName;skinApplied=false;skinDirty=false;Scene::setSlim(draftSlim);go(SkinEditor);return;}
 #endif
             cfg.character = i;
             Scene::setCharacter(i);
@@ -835,17 +841,36 @@ void modelList() {
 }
 void companion() {
     title("Companion", SettingsPage, true);
+#ifdef _WIN32
+    row(0, "Voice source", cfg.localVoice?"Windows microphone (offline)":cfg.host, [] {
+        if(ai.busy)return;
+        if(cfg.localVoice) {setEndpoint(true);return;}
+        cfg.localVoice=true;cfg.wake=false;cfg.voice=false;save();
+        ai.hostAt=lv_tick_get();Device::startCompanion();refresh();
+    });
+#else
     row(0, "Address", cfg.host, [] { setEndpoint(true); });
+#endif
     row(1, "Push to talk", cfg.voice ? "On" : "Off", [] {
         if (ai.busy)
             return;
         cfg.voice = !cfg.voice;
+#ifdef _WIN32
+        if(cfg.voice&&cfg.localVoice){Device::startCompanion();ai.hostAt=lv_tick_get();}
+#endif
         if (!cfg.voice)
             cfg.wake = false;
         save();
         refresh();
     });
-    row(2, "Wake detection", cfg.wake ? "On" : "Off", [] {
+    row(2, "Wake detection",
+#ifdef _WIN32
+        cfg.localVoice ? "Needs custom speech companion" :
+#endif
+        cfg.wake ? "On" : "Off", [] {
+#ifdef _WIN32
+        if(cfg.localVoice){ai.notify("Wake words need a custom speech companion");return;}
+#endif
         if (!cfg.voice) {
             ai.notify("Enable push to talk first");
             return;
@@ -866,10 +891,30 @@ void companion() {
             return true;
         });
     });
-    row(4, "PC music link", ai.companion, [] { ai.hostAt = lv_tick_get(); });
+    row(4, "PC link", ai.companion
+#ifdef _WIN32
+        + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Voice configured" : " / Voice unavailable") : "")
+#endif
+        , [] {
+#ifdef _WIN32
+            Device::startCompanion();
+#endif
+            ai.hostAt = lv_tick_get();
+    });
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
+#ifdef _WIN32
+    auto card=rect(root,24,126,752,178,panel,16);
+    icon(card,22,20,Icon::wifi,violet);
+    label(card,64,19,660,"Windows network",24,fg);
+    label(card,24,65,704,"The simulator uses your PC's existing network connection.",20,dim);
+    label(card,24,107,704,"Manage Wi-Fi and Ethernet in Windows Settings.",16,dim);
+    button(root,24,325,752,58,"Open Windows network settings",[]{
+        if(!Device::openNetworkSettings())ai.notify("Unable to open Windows Settings");
+    },accent,Icon::wifi);
+    return;
+#endif
     label(root, 400, 81, 375,
 #ifdef ARDUINO
           Device::linked() ? "Connected" : "Offline",
@@ -1126,6 +1171,9 @@ void start() {
     ssid = cfg.ssid;
     Net::start();
     ai.resetLink();
+#ifdef _WIN32
+    if(cfg.localVoice&&cfg.voice)Device::startCompanion();
+#endif
     lastTouch = lastSec = lv_tick_get();
     draw();
 }
@@ -1161,7 +1209,15 @@ void key(uint32_t code) {
 }
 void tick() {
     auto now = lv_tick_get();
-    ai.tick(current == System || current == Music || current == Companion);
+    ai.tick(current == System || current == Music || current == Companion
+#ifdef _WIN32
+        || (!cfg.demo && cfg.localVoice && cfg.voice && !ai.hostOnline)
+#endif
+    );
+    if(ai.recording&&stateLabel){
+        const char* state=ai.recordingReady?"Listening":"Starting microphone...";
+        if(string(lv_label_get_text(stateLabel))!=state)lv_label_set_text(stateLabel,state);
+    }
     if (ai.accountChanged) {
         ai.accountChanged = false;
         draft.clear();

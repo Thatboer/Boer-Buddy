@@ -22,6 +22,7 @@ string encode(const Settings& s) {
     j["offset"] = s.utcMinutes;
     j["demo"] = s.demo;
     j["voice"] = s.voice;
+    j["localVoice"] = s.localVoice;
     j["wake"] = s.wake;
     j["local"] = s.localTime;
     j["character"] = s.character;
@@ -49,6 +50,8 @@ bool decode(Settings& s, const string& text) {
     s.utcMinutes = std::clamp(j["offset"] | 0, -720, 840);
     s.demo = j["demo"] | true;
     s.voice = j["voice"] | false;
+    // Preserve explicitly configured external audio, including older active 8765 companions.
+    s.localVoice = j["localVoice"] | (host == "http://127.0.0.1:8765" && !s.voice);
     s.wake = j["wake"] | false;
     s.localTime = j["local"] | true;
     #ifdef ARDUINO

@@ -115,7 +115,7 @@ def wait_for(condition, timeout=25, message="Timed out"):
     raise AssertionError(message)
 
 def request(path, body=None):
-    req = Request("http://127.0.0.1:8767" + path,
+    req = Request("http://127.0.0.1:8768" + path,
                   data=None if body is None else b"{}",
                   headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=18) as response:
@@ -194,7 +194,7 @@ def verify_artwork(track, name):
     expected = art_hashes[(track-1) % len(art_hashes)]
     wait_for(lambda: call("/media/status").get("artwork_id") == expected, 25,
              f"Track {track} missing native thumbnail")
-    with urlopen("http://127.0.0.1:8767/media/artwork/" + expected, timeout=8) as response:
+    with urlopen("http://127.0.0.1:8768/media/artwork/" + expected, timeout=8) as response:
         data = response.read()
         assert response.headers.get_content_type() == "application/octet-stream"
         assert len(data) == BYTE_COUNT and hashlib.sha256(data).hexdigest() == expected
@@ -241,6 +241,9 @@ try:
     click(549, 447)  # music tab must start its packaged companion
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
+    voice = call("/voice/status")
+    assert voice["voice_ready"] and voice["backend"]=="windows" and not voice["wake_ready"], voice
+    print("Packaged Windows voice adapter configured (microphone not exercised):",voice,flush=True)
     # The independent API may be ready before the simulator finishes its retry/poll.
     # First verify controls from the packaged service itself, then test the real buttons.
     for command, track, state in (("next", 2, True), ("previous", 1, True), ("toggle", 1, False), ("toggle", 1, True)):
@@ -289,6 +292,17 @@ try:
     b,g,r,_=raw[(y*w+x)*4:(y*w+x)*4+4]
     assert not (r > 200 and b < 50), "stale red album art still visible"
     print("PASS: packaged simulator auto-started PC companion, real Windows media metadata, next/previous/pause/resume, volume dispatch and source selection.", flush=True)
+    # The helper must not survive a normal close or occupy its port on the next launch.
+    assert user32.PostMessageW(panel, 0x10, 0, 0)
+    wait_for(lambda: sim.poll() is not None, 25, "Simulator failed to close")
+    def helper_gone():
+        try:
+            with urlopen("http://127.0.0.1:8768/voice/status",timeout=.5):
+                return False
+        except OSError:
+            return True
+    wait_for(helper_gone, 12, "PC helper survived simulator shutdown")
+    print("PASS: helper shuts down with simulator",flush=True)
 finally:
     if sim is not None:
         subprocess.run(["taskkill", "/PID", str(sim.pid), "/T", "/F"], capture_output=True)
