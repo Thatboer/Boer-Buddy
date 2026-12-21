@@ -14,6 +14,11 @@ struct Assistant {
     std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend;
     bool mediaReady = false;
     bool mediaPending = false;
+#ifndef ARDUINO
+    std::string artworkId, artworkRequested, artwork;
+    bool artworkPending = false;
+    unsigned artworkAt = 0;
+#endif
     int sources = 0;
     Mood mood = Mood::Idle;
     bool busy = false, recording = false, streaming = false, connected = false, probing = false,
