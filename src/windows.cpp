@@ -3,6 +3,7 @@
 #define NOMINMAX 1
 #include <windows.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include <cstring>
 #include <lvgl.h>
 #include "net.hpp"
@@ -99,6 +100,21 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 namespace Device {
+bool chatgptConnect() {
+    wchar_t path[32768];
+    DWORD n = GetModuleFileNameW(nullptr, path, 32768);
+    if (!n || n >= 32768)
+        return false;
+    std::wstring dir(path, n);
+    auto slash = dir.find_last_of(L"\\/");
+    if (slash == std::wstring::npos)
+        return false;
+    dir.resize(slash);
+    std::wstring helper = dir + L"\\BOER-ChatGPT.exe";
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", helper.c_str(), nullptr,
+                                                   dir.c_str(), SW_SHOWNORMAL)) > 32;
+}
+
 void load(Settings& s) {
     auto path = settingsPath();
     s.brightness = 100;
@@ -194,3 +210,4 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     }
 }
 #endif
+
