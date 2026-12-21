@@ -4,6 +4,7 @@
 #define NOMINMAX 1
 #include <windows.h>
 #include <winhttp.h>
+#include <shlobj.h>
 #include <cstdlib>
 namespace {
 struct Handle {
@@ -38,6 +39,29 @@ int Net::request(const Job& j, const Sink& sink) {
     if (!req || !WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)))
         return 0;
     std::wstring headers = L"Content-Type: application/json\r\n";
+    // Attach a per-run local authentication secret only to the exact loopback
+    // connection routes. Never send it to arbitrary backends or the Internet.
+    if (j.url == "http://127.0.0.1:8766/v1/models" ||
+        j.url == "http://127.0.0.1:8766/v1/chat/completions") {
+        wchar_t root[MAX_PATH];
+        if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, root)))
+            return 0;
+        std::wstring path = std::wstring(root) + L"\\BOER-AI\\chatgpt-relay.key";
+        HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE)
+            return 0;
+        char secret[65];
+        DWORD n = 0;
+        bool valid = ReadFile(f, secret, sizeof(secret), &n, nullptr) && n == 64;
+        CloseHandle(f);
+        for (DWORD i = 0; valid && i < n; ++i)
+            valid = (secret[i] >= '0' && secret[i] <= '9') ||
+                    (secret[i] >= 'a' && secret[i] <= 'f');
+        if (!valid)
+            return 0;
+        headers += L"X-Boer-Local: " + std::wstring(secret, secret + n) + L"\r\n";
+    }
     const char *key = getenv("BOER_API_KEY"), *base = getenv("BOER_TRUSTED_BASE");
     if ((j.kind == Chat || j.kind == Models) && key && base && secure &&
         j.url == std::string(base) + (j.kind == Chat ? "/chat/completions" : "/models") &&
@@ -140,3 +164,4 @@ int Net::request(const Job& j, const Sink& sink) {
     return status == CURLE_OK || status == CURLE_WRITE_ERROR ? int(code) : 0;
 }
 #endif
+
