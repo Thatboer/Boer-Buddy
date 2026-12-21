@@ -512,14 +512,36 @@ void music() {
         ai.track != "Nothing playing" && ai.track != "No player" && ai.track != "Player offline";
     const char* state = !ai.hostOnline ? "Connecting" : !ai.mediaReady ? "Limited controls" :
         !active ? "No active player" : ai.playing ? "Playing" : "Paused";
-    for (int j = 0; j < 17; j++) {
-        int n = 10 + int(50 * fabs(sin(j * .72)) * sin((j + 1) * .172)) * 2;
-        rect(cover, 19 + 11 * j, 99 - n / 2, 6, n,
-             active && ai.playing ? (j % 3 ? 0xe4caff : 0xffb2ef) : 0xb698db, 3);
+    bool hasArtwork=false;
+#ifndef ARDUINO
+    hasArtwork=ai.artwork.size()==Net::artworkBytes;
+    if (hasArtwork) {
+        // The companion supplies an exact 220x220 RGB565 frame; no display-side image decode.
+        static lv_image_dsc_t desc{};
+        lv_image_cache_drop(&desc);
+        desc.header.magic=LV_IMAGE_HEADER_MAGIC;
+        desc.header.cf=LV_COLOR_FORMAT_RGB565;
+        desc.header.w=220;desc.header.h=220;desc.header.stride=440;
+        desc.data_size=Net::artworkBytes;
+        desc.data=reinterpret_cast<const uint8_t*>(ai.artwork.data());
+        lv_obj_set_style_clip_corner(cover,true,0);
+        auto photo=lv_image_create(cover);
+        lv_image_set_src(photo,&desc);
+        lv_obj_set_pos(photo,0,0);
+        lv_obj_remove_flag(photo,LV_OBJ_FLAG_CLICKABLE);
     }
-    auto badge = rect(cover, 12, 168, 196, 38, 0x2b1644, 12);
-    rect(badge, 13, 15, 8, 8, active && ai.playing ? 0x79ddc6 : 0xba9ce3, 4);
-    label(badge, 27, 10, 161, state, 16, 0xf0e6ff, LV_TEXT_ALIGN_CENTER);
+#endif
+    if (!hasArtwork) {
+        for (int j = 0; j < 17; j++) {
+            int n = 10 + int(50 * fabs(sin(j * .72)) * sin((j + 1) * .172)) * 2;
+            rect(cover, 19 + 11 * j, 99 - n / 2, 6, n,
+                 active && ai.playing ? (j % 3 ? 0xe4caff : 0xffb2ef) : 0xb698db, 3);
+        }
+    }
+    int badgeWidth=hasArtwork?112:196;
+    auto badge=rect(cover,12,hasArtwork?178:168,badgeWidth,hasArtwork?30:38,0x2b1644,12);
+    rect(badge,10,hasArtwork?11:15,8,8,active&&ai.playing?0x79ddc6:0xba9ce3,4);
+    label(badge,23,hasArtwork?7:10,badgeWidth-28,state,hasArtwork?14:16,0xf0e6ff,LV_TEXT_ALIGN_CENTER);
     string titleText = !ai.hostOnline ? "Connecting to your PC" : ai.track;
     string visibleTitle = displayText(titleText,24);
     bool longTitle = lv_text_get_width(visibleTitle.c_str(), visibleTitle.size(), &lv_font_montserrat_24, 0) > 459;
