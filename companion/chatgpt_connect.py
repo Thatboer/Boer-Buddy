@@ -191,7 +191,8 @@ def profile_from_tokens(tokens, client, identity, previous=None):
     return dict(client_id=client, subject=identity["sub"], email=identity.get("email", ""),
                 id_token=tokens.get("id_token", previous.get("id_token", "")),
                 access_token=access, refresh_token=refresh, scopes=scopes,
-                expiry=time.time()+lifetime)
+                expiry=time.time()+lifetime,
+                connection_id=previous.get("connection_id") or secrets.token_hex(24))
 
 def exchange(query, pending):
     client, code = callback_values(query, pending)
@@ -254,6 +255,9 @@ class Session:
             try:
                 self.profile = json.loads(dpapi(self.path.read_bytes(), True))
                 if self.profile.get("access_token") and PERMISSION in self.profile.get("scopes", []):
+                    if not self.profile.get("connection_id"):
+                        self.profile["connection_id"] = secrets.token_hex(24)
+                        self.save(self.profile)
                     self.status = "Saved connection. Checking when needed."
             except Exception:
                 self.status = "Saved account could not be opened. Sign in again."
@@ -261,9 +265,26 @@ class Session:
 
     def begin(self):
         with self.lock:
+            if self.pending and time.monotonic() <= self.pending["deadline"]:
+                raise Failure("Authorization already open. Cancel it before starting again.", 409)
             url, self.pending = authorization(self.host, self.profile)
-            self.status = "Complete authorization in your browser."
+            self.status = "Waiting for authorization in your browser."
             return url
+
+    def cancel(self):
+        with self.lock:
+            self.pending = None
+            self.status = "Sign-in cancelled. No new account was connected."
+
+    def expire_pending(self):
+        # Called by the UI; don't block it during an active provider request.
+        if self.lock.acquire(blocking=False):
+            try:
+                if self.pending and time.monotonic() > self.pending["deadline"]:
+                    self.pending = None
+                    self.status = "Sign-in timed out. Continue with ChatGPT to try again."
+            finally:
+                self.lock.release()
 
     def finish(self, query):
         with self.lock:
@@ -287,7 +308,8 @@ class Session:
     def access(self):
         with self.lock:
             p = self.profile
-            if not p.get("access_token") or PERMISSION not in p.get("scopes", []):
+            if (not p.get("access_token") or PERMISSION not in p.get("scopes", []) or
+                    "resource.invoke" not in p.get("scopes", []) or not p.get("connection_id")):
                 raise Failure("Sign in to ChatGPT and authorize plan usage.", 401)
             if p["expiry"] - time.time() < 90:
                 try:
@@ -308,8 +330,18 @@ class Session:
 
     def clear_tokens(self):
         p = self.profile
-        self.save({k: p[k] for k in ("client_id", "subject", "email") if k in p})
+        retained = {k: p[k] for k in ("client_id", "subject", "email") if k in p}
+        # Fail closed in memory even if the protected profile cannot be updated.
+        self.profile = retained
         self.models = []
+        try:
+            self.save(retained)
+        except Exception:
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
 
     def signout(self):
         with self.lock:
@@ -331,25 +363,38 @@ class Session:
                            "Signed out locally. Disconnect BOER Buddy in ChatGPT settings to revoke access.")
             return remote
 
+    def denied(self, e):
+        if e.status in (401, 403):
+            # A revoked or denied grant must not silently keep sending requests.
+            self.clear_tokens()
+        self.status = str(e)
+
     def catalog(self):
-        access = self.access()
-        try:
-            result = document(RESOURCE + "/models", token=access)
-        except Failure as e:
-            self.status = str(e)
-            raise
-        models = [m for m in result.get("models", []) if isinstance(m, dict) and
-                  m.get("visibility") == "list" and isinstance(m.get("slug"), str) and
-                  0 < len(m["slug"]) < 128 and isinstance(m.get("display_name"), str)]
-        if not models:
-            raise Failure("No eligible ChatGPT models available", 403)
-        self.models = [m["slug"] for m in models[:24]]
-        self.status = "Using ChatGPT plan: " + (self.profile.get("email") or "Connected")
-        return {"data": [{"id": m} for m in self.models]}
+        with self.lock:
+            access = self.access()
+            try:
+                result = document(RESOURCE + "/models", token=access)
+            except Failure as e:
+                self.denied(e)
+                raise
+            models = [m for m in result.get("models", []) if isinstance(m, dict) and
+                      m.get("visibility") == "list" and isinstance(m.get("slug"), str) and
+                      0 < len(m["slug"]) < 128 and isinstance(m.get("display_name"), str)]
+            if not models:
+                self.status = "No eligible models are available for this account."
+                raise Failure(self.status, 403)
+            self.models = [m["slug"] for m in models[:24]]
+            self.status = "Using ChatGPT plan: " + (self.profile.get("email") or "Connected")
+            return {"data": [{"id": m["slug"], "display_name": m["display_name"][:127]} for m in models[:24]],
+                    "boer_connection_id": self.profile["connection_id"]}
 
     def chat(self, body):
         with self.lock:
             messages = clean_messages(body)
+            tag = body.get("boer_connection_id")
+            if (not isinstance(tag, str) or not self.profile.get("connection_id") or
+                    not hmac.compare_digest(tag, self.profile["connection_id"])):
+                raise Failure("Account connection changed. Reconnect before sending chat.", 409)
             access = self.access()
             if not self.models:
                 self.catalog()
@@ -361,7 +406,7 @@ class Session:
                 with request(RESOURCE+"/responses", payload=payload, token=access, timeout=40) as r:
                     answer = collect_response(r)
             except Failure as e:
-                self.status = str(e)
+                self.denied(e)
                 raise
             return {"choices": [{"message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}]}
 
@@ -479,14 +524,16 @@ def main():
     from tkinter import messagebox
     window = tk.Tk()
     window.title("BOER Buddy | ChatGPT connection")
-    window.geometry("530x360")
-    window.configure(bg="#161027")
-    window.resizable(False, False)
-    label = dict(bg="#161027", fg="#e9e1ff", font=("Segoe UI", 11), wraplength=475, justify="left")
-    tk.Label(window, text="Connect your ChatGPT plan", bg="#161027", fg="#ffffff",
-             font=("Segoe UI", 19, "bold")).pack(anchor="w", padx=24, pady=(22, 5))
-    tk.Label(window, text="Use eligible requests from your existing plan. Your existing ChatGPT conversations are not imported.",
-             **label).pack(anchor="w", padx=24, pady=5)
+    window.geometry("560x430")
+    window.minsize(540, 420)
+    window.configure(bg="#120e20")
+    label = dict(bg="#120e20", fg="#bfb5d9", font=("Segoe UI", 11), wraplength=500, justify="left")
+    tk.Label(window, text="BOER Buddy", bg="#120e20", fg="#b38aff",
+             font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=24, pady=(24, 4))
+    tk.Label(window, text="Connect your ChatGPT plan", bg="#120e20", fg="#ffffff",
+             font=("Segoe UI", 22, "bold")).pack(anchor="w", padx=24, pady=(0, 8))
+    tk.Label(window, text="Use eligible requests from your plan. Account limits still apply. Existing ChatGPT conversations are not imported.",
+             **label).pack(anchor="w", padx=24, pady=(0, 12))
     root = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "BOER-AI"
     try:
         server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
@@ -502,32 +549,57 @@ def main():
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     status = tk.StringVar(value=session.status)
-    tk.Label(window, textvariable=status, **label).pack(anchor="w", padx=24, pady=12)
+    card = tk.Frame(window, bg="#221935", highlightbackground="#513772", highlightthickness=1)
+    card.pack(fill="x", padx=24, pady=(0, 10))
+    tk.Label(card, text="Connection status", bg="#221935", fg="#b38aff",
+             font=("Segoe UI", 10, "bold")).pack(anchor="w", padx=14, pady=(10, 2))
+    tk.Label(card, textvariable=status, bg="#221935", fg="#f4edff", font=("Segoe UI", 11),
+             wraplength=470, justify="left").pack(anchor="w", padx=14, pady=(0, 12))
     def connect():
         if not messagebox.askyesno("Account permission",
                 "Use your own eligible ChatGPT account and respect its settings and usage limits. If under 18, confirm that your parent or legal guardian has given permission to use this connection. Continue?"):
             return
-        try:
-            webbrowser.open(session.begin())
-        except Exception:
-            session.status = "Could not open the sign-in page."
+        signin.configure(state="disabled")
+        def worker():
+            try:
+                if not webbrowser.open(session.begin()):
+                    session.cancel()
+                    session.status = "Could not open the sign-in page. Try again."
+            except Failure as e:
+                session.status = str(e)
+            except Exception:
+                session.status = "Could not open the sign-in page."
+        threading.Thread(target=worker, daemon=True).start()
+    def cancel():
+        threading.Thread(target=session.cancel, daemon=True).start()
     def signout():
         if messagebox.askyesno("Disconnect ChatGPT", "Sign out and stop using this ChatGPT connection?"):
+            signin.configure(state="disabled")
             def worker():
                 try:
                     session.signout()
                 except Exception:
                     session.status = "Sign-out could not be saved. Disconnect in ChatGPT settings and close this helper."
             threading.Thread(target=worker, daemon=True).start()
-    def button(text, command, color="#5827ac"):
-        tk.Button(window, text=text, command=command, bg=color, fg="white",
-                  activebackground="#753bd3", activeforeground="white",
-                  font=("Segoe UI", 12), relief="flat", padx=12, pady=7).pack(fill="x", padx=24, pady=4)
-    button("Continue with ChatGPT", connect)
-    button("Manage usage", lambda: webbrowser.open(USAGE), "#32254a")
-    button("Disconnect", signout, "#32254a")
+    def button(parent, text, command, color="#6c36c2"):
+        return tk.Button(parent, text=text, command=command, bg=color, fg="white",
+                  activebackground="#8f4dff", activeforeground="white",
+                  disabledforeground="#9a90ac", font=("Segoe UI", 12), relief="flat", padx=12, pady=9)
+    signin = button(window, "Continue with ChatGPT", connect)
+    signin.pack(fill="x", padx=24, pady=(3, 6))
+    cancelbtn = button(window, "Cancel sign-in", cancel, "#32254a")
+    cancelbtn.pack(fill="x", padx=24, pady=(0, 6))
+    actions = tk.Frame(window, bg="#120e20")
+    actions.pack(fill="x", padx=24)
+    button(actions, "Manage usage", lambda: webbrowser.open(USAGE), "#32254a").pack(side="left", fill="x", expand=True, padx=(0, 4))
+    button(actions, "Disconnect", signout, "#32254a").pack(side="left", fill="x", expand=True, padx=(4, 0))
+    tk.Label(window, text="Keep this window open while BOER Buddy uses ChatGPT.", **label).pack(anchor="w", padx=24, pady=(10, 0))
     def poll():
+        session.expire_pending()
         status.set(session.status)
+        pending = session.pending is not None
+        signin.configure(state="disabled" if pending else "normal")
+        cancelbtn.configure(state="normal" if pending else "disabled")
         window.after(500, poll)
     def close():
         try:
@@ -544,3 +616,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
