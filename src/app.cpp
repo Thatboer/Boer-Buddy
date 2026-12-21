@@ -1145,9 +1145,10 @@ void draw() {
         nav();
     }
     // Keep Music notifications out of the playback controls and source selector.
-    int toastWidth = current == Music ? 330 : 444;
-    toast = rect(root, current == Music ? 174 : 178,
-                 current == Editor ? 166 : current == Music ? 67 : 290,
+    bool settingsToast = current==Appearance || current==SkinEditor || current==Companion || current==Wireless;
+    int toastWidth = current == Music ? 330 : settingsToast ? 416 : 444;
+    toast = rect(root, current == Music ? 174 : settingsToast ? 360 : 178,
+                 current == Editor ? 166 : (current == Music || settingsToast) ? 67 : 290,
                  toastWidth, 46, 0x392056, 12);
     outline(toast, violet);
     toastLabel = label(toast, 8, 12, toastWidth - 18, "", 16, fg, LV_TEXT_ALIGN_CENTER);

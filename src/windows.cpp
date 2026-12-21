@@ -209,7 +209,7 @@ bool startCompanion() {
     return true;
 }
 bool openNetworkSettings() {
-    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",L"ms-settings:network",nullptr,nullptr,SW_SHOWNORMAL))>32;
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",L"ms-settings:network-status",nullptr,nullptr,SW_SHOWNORMAL))>32;
 }
 std::wstring skinPath() {
     auto p=settingsPath();

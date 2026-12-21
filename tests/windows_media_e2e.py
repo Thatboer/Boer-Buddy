@@ -10,6 +10,7 @@ import concurrent.futures
 import json
 import pathlib
 import queue
+import socket
 import subprocess
 import struct
 import sys
@@ -292,17 +293,35 @@ try:
     b,g,r,_=raw[(y*w+x)*4:(y*w+x)*4+4]
     assert not (r > 200 and b < 50), "stale red album art still visible"
     print("PASS: packaged simulator auto-started PC companion, real Windows media metadata, next/previous/pause/resume, volume dispatch and source selection.", flush=True)
+    click(754, 28)
+    settle(.4)
+    click(220, 260)
+    settle(.5)
+    capture("Voice-Settings")
+    click(622, 27)
+    settle(.4)
+    capture("Windows-Network")
     # The helper must not survive a normal close or occupy its port on the next launch.
     assert user32.PostMessageW(panel, 0x10, 0, 0)
     wait_for(lambda: sim.poll() is not None, 25, "Simulator failed to close")
     def helper_gone():
         try:
-            with urlopen("http://127.0.0.1:8768/voice/status",timeout=.5):
+            with socket.create_connection(("127.0.0.1",8768),timeout=.5):
                 return False
         except OSError:
             return True
     wait_for(helper_gone, 12, "PC helper survived simulator shutdown")
     print("PASS: helper shuts down with simulator",flush=True)
+    # A fresh process can start its own helper on the freed port.
+    sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve())])
+    panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Restarted simulator window missing")
+    settle(.5)
+    click(549,447)
+    def restarted():
+        try: return call("/voice/status").get("backend")=="windows"
+        except OSError: return False
+    wait_for(restarted,30,"Restarted PC helper did not connect")
+    print("PASS: simulator reconnects after restart",flush=True)
 finally:
     if sim is not None:
         subprocess.run(["taskkill", "/PID", str(sim.pid), "/T", "/F"], capture_output=True)
