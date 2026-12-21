@@ -4,6 +4,10 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#include <commdlg.h>
+#include <wincodec.h>
+#include <vector>
+#include "scene.hpp"
 #include <cstring>
 #include <algorithm>
 #include <lvgl.h>
@@ -31,8 +35,8 @@ bool pointerPosition(HWND hwnd, LPARAM lp) {
     int w = r.right - r.left, h = r.bottom - r.top;
     int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
     if (w <= 0 || h <= 0) return false;
-    px = std::clamp((x - r.left) * 800 / w, 0, 799);
-    py = std::clamp((y - r.top) * 480 / h, 0, 479);
+    px = std::clamp<int>((x - r.left) * 800 / w, 0, 799);
+    py = std::clamp<int>((y - r.top) * 480 / h, 0, 479);
     return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 }
 std::wstring settingsPath() {
@@ -161,6 +165,72 @@ bool chatgptConnect() {
                                                    dir.c_str(), SW_SHOWNORMAL)) > 32;
 }
 
+bool startCompanion() {
+    wchar_t path[32768];
+    DWORD n=GetModuleFileNameW(nullptr,path,32768);
+    if(!n||n>=32768) return false;
+    std::wstring dir(path,n);
+    auto slash=dir.find_last_of(L"\\/");
+    if(slash==std::wstring::npos) return false;
+    dir.resize(slash);
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",(dir+L"\\BOER-PC.exe").c_str(),nullptr,dir.c_str(),SW_HIDE))>32;
+}
+std::wstring skinPath() {
+    auto p=settingsPath();
+    if(p.empty()) return {};
+    return p.substr(0,p.find_last_of(L'\\'))+L"\\avatar.skin";
+}
+bool loadSkin() {
+    auto p=skinPath();
+    HANDLE h=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    if(h==INVALID_HANDLE_VALUE) {Scene::clearSkin();return false;}
+    uint8_t bytes[5+64*64*4];
+    DWORD n=0;
+    bool ok=ReadFile(h,bytes,sizeof(bytes),&n,nullptr) && n>=5 && !memcmp(bytes,"BSK1",4)
+        && (bytes[4]==32||bytes[4]==64) && n==5+64*bytes[4]*4;
+    CloseHandle(h);
+    if(ok) return Scene::setSkin(bytes+5,64,bytes[4]);
+    Scene::clearSkin();return false;
+}
+bool saveSkin() {
+    if(!Scene::hasSkin()) return false;
+    auto p=skinPath(); if(p.empty())return false;
+    auto t=p+L".tmp";
+    HANDLE h=CreateFileW(t.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
+    if(h==INVALID_HANDLE_VALUE)return false;
+    uint8_t header[]={'B','S','K','1',uint8_t(Scene::skinHeight())};
+    DWORD n=0, size=64*Scene::skinHeight()*4;
+    bool ok=WriteFile(h,header,5,&n,nullptr)&&n==5&&WriteFile(h,Scene::skinData(),size,&n,nullptr)&&n==size;
+    CloseHandle(h);
+    return ok&&MoveFileExW(t.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+}
+int chooseSkin() {
+    wchar_t path[32768]{};
+    OPENFILENAMEW picker{};
+    picker.lStructSize=sizeof(picker);picker.hwndOwner=window;
+    picker.lpstrFilter=L"Minecraft skin PNG\0*.png\0\0";picker.lpstrFile=path;picker.nMaxFile=32768;
+    picker.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+    if(!GetOpenFileNameW(&picker))return CommDlgExtendedError()?-1:0;
+    WIN32_FILE_ATTRIBUTE_DATA attr{};
+    if(!GetFileAttributesExW(path,GetFileExInfoStandard,&attr)||attr.nFileSizeHigh||attr.nFileSizeLow>8*1024*1024)return -1;
+    HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    IWICImagingFactory* f=nullptr;IWICBitmapDecoder* d=nullptr;IWICBitmapFrameDecode* frame=nullptr;
+    IWICFormatConverter* conv=nullptr;GUID format{};UINT w=0,h=0;
+    bool ok=false;
+    if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_IWICImagingFactory,(void**)&f))
+        && SUCCEEDED(f->CreateDecoderFromFilename(path,nullptr,GENERIC_READ,WICDecodeMetadataCacheOnDemand,&d))
+        && SUCCEEDED(d->GetContainerFormat(&format)) && IsEqualGUID(format,GUID_ContainerFormatPng)
+        && SUCCEEDED(d->GetFrame(0,&frame)) && SUCCEEDED(frame->GetSize(&w,&h))
+        && w>=64 && w<=1024 && w%64==0 && h<=w && (h==w||h*2==w)
+        && SUCCEEDED(f->CreateFormatConverter(&conv))
+        && SUCCEEDED(conv->Initialize(frame,GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom))) {
+        std::vector<uint8_t> rgba(w*h*4);
+        ok=SUCCEEDED(conv->CopyPixels(nullptr,w*4,(UINT)rgba.size(),rgba.data()))&&Scene::setSkin(rgba.data(),w,h);
+    }
+    if(conv)conv->Release();if(frame)frame->Release();if(d)d->Release();if(f)f->Release();
+    if(SUCCEEDED(init)) CoUninitialize();
+    return ok?1:-1;
+}
 void load(Settings& s) {
     auto path = settingsPath();
     s.brightness = 100;
@@ -256,5 +326,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     }
 }
 #endif
+
 
 
