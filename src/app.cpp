@@ -146,7 +146,7 @@ void header() {
     if (current != Desk && current != States)
         clockLabel = label(root, 204, 18, 78, "", 16, dim);
     auto status = rect(root, 384, 6, 206, 44, clear, 10);
-    label(status, 2, 13, 184, ai.status, 14,
+    label(status, 2, 13, 184, !cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? "Using ChatGPT plan" : ai.status, 14,
           cfg.demo       ? 0xd5b7ff
           : ai.connected ? good
                          : bad,
@@ -540,6 +540,30 @@ void appearance() {
 }
 void backends() {
     title("AI backends", Server, true);
+#ifdef _WIN32
+    button(root, 480, 68, 296, 46, "Continue with ChatGPT", [] {
+        if (ai.busy) {
+            ai.notify("Wait for the current reply");
+            return;
+        }
+        if (!Device::chatgptConnect()) {
+            ai.notify("Keep BOER-ChatGPT.exe beside BOER-AI.exe");
+            return;
+        }
+        if (cfg.provider != "ChatGPT" || cfg.server != "http://127.0.0.1:8766/v1") {
+            cfg.server = "http://127.0.0.1:8766/v1";
+            cfg.provider = "ChatGPT";
+            cfg.model.clear();
+            ai.chats = {{}};
+            draft.clear();
+        }
+        cfg.demo = false;
+        save();
+        ai.resetLink();
+        go(Server);
+        ai.notify("Authorize in the connection window");
+    }, soft);
+#endif
 #ifndef ARDUINO
     const string host = "http://127.0.0.1";
 #else
@@ -566,7 +590,14 @@ void server() {
         refresh();
     });
     row(1, "Backend", cfg.provider, [] { go(Backends); });
-    row(2, "API base", cfg.server, [] { setEndpoint(false, cfg.server, cfg.provider); });
+#ifdef _WIN32
+    if (cfg.provider == "ChatGPT")
+        row(2, "ChatGPT account", "Connect / Manage usage", [] {
+            if (!Device::chatgptConnect()) ai.notify("Connection helper not found");
+        });
+    else
+#endif
+        row(2, "API base", cfg.server, [] { setEndpoint(false, cfg.server, cfg.provider); });
     row(3, "Model", cfg.model.empty() ? "Automatic" : cfg.model, [] { go(Models); });
     row(4, "Connection", ai.status, [] {
         if (cfg.demo)
@@ -975,3 +1006,4 @@ void tick() {
     }
 }
 } // namespace App
+
