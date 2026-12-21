@@ -270,6 +270,29 @@ void connectionSafetyTest() {
     check(a.connected, "ordinary local backend manual model supported");
     cout << "Account isolation and catalog checks passed" << endl;
 }
+void artworkSafetyTest() {
+    Assistant a;
+    const std::string first(64, 'a'), second(64, 'b');
+    auto status = [&](std::string id) {
+        a.handle({Net::Status, a.generation, 200,
+                  "{\"track\":\"Fixture\",\"artwork_id\":\"" + id + "\"}", false});
+    };
+    status(first);
+    check(a.artworkId==first && a.artwork.empty(), "artwork ID accepted");
+    a.artworkRequested=first;
+    a.artworkPending=true;
+    a.handle({Net::Artwork,a.generation,200,std::string(Net::artworkBytes,'x'),false});
+    check(a.artwork.size()==Net::artworkBytes && !a.artworkPending, "exact RGB565 artwork accepted");
+    status(second);
+    check(a.artworkId==second && a.artwork.empty(), "old artwork cleared on song change");
+    a.handle({Net::Artwork,a.generation,200,std::string(Net::artworkBytes,'y'),false});
+    check(a.artwork.empty(), "stale artwork ignored");
+    a.artworkRequested=second;
+    a.handle({Net::Artwork,a.generation,200,"short",false});
+    check(a.artwork.empty(), "malformed artwork ignored");
+    status("https://example.org/image.jpg");
+    check(a.artworkId.empty(), "untrusted artwork URL rejected");
+}
 void serverTest(string base) {
     Assistant a;
     a.cfg.demo = false;
@@ -332,6 +355,7 @@ int main(int argc, char** argv) {
     init();
     typographyTest();
     connectionSafetyTest();
+    artworkSafetyTest();
     std::vector<uint8_t> fixture(128*128*4,255);
     check(!Scene::setSkin(fixture.data(),65,64),"reject arbitrary PNG dimension");
     check(Scene::setSkin(fixture.data(),128,128)&&Scene::skinHeight()==64,"HD PNG normalization");
