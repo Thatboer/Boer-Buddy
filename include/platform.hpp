@@ -6,6 +6,7 @@ struct Settings {
     std::string wakeWord = "boer", provider = "Custom";
     int character = 0;
     bool skinSlim = false;
+    std::string skinName = "Custom skin";
     int brightness = 90, saver = 5, utcMinutes = 0;
     bool demo = true, voice = false, wake = false, localTime = true;
 };
@@ -35,5 +36,6 @@ void key(uint32_t code);
 void activity();
 const char* page();
 } // namespace App
+
 
 
