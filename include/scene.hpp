@@ -3,6 +3,7 @@
 #include <cstdint>
 enum class Mood { Idle, Listening, Processing, Speaking, Disconnected, Error };
 namespace Scene {
+void setCharacter(int character);
 const lv_image_dsc_t* render(uint32_t ms, Mood mood, int hour, int minute, bool showTime);
 const lv_image_dsc_t* avatar(uint32_t ms, Mood mood);
 void animate(lv_obj_t* view, uint32_t ms, Mood mood);
