@@ -145,6 +145,28 @@ class Tests(unittest.TestCase):
             self.assertEqual(state["result"], "Media key sent (unconfirmed)")
             key.assert_called_once_with("next")
 
+    def test_artwork_conversion_and_route(self):
+        from artwork import panel_artwork, BYTE_COUNT
+        from PIL import Image
+        import hashlib
+        buf = io.BytesIO()
+        Image.new("RGB", (40, 40), (255, 0, 0)).save(buf, format="PNG")
+        pixels = panel_artwork(buf.getvalue())
+        self.assertEqual(len(pixels), BYTE_COUNT)
+        self.assertEqual(pixels[:2], b"\x00\xf8")
+        artwork_id = hashlib.sha256(pixels).hexdigest()
+        media = self.host.service.media
+        media.artwork_pixels, media.artwork_id = pixels, artwork_id
+        with urlopen(self.base + "/media/artwork/" + artwork_id, timeout=4) as result:
+            self.assertEqual(result.headers.get_content_type(), "application/octet-stream")
+            self.assertEqual(result.read(), pixels)
+        media.clear_artwork()
+        with self.assertRaises(HTTPError) as missing:
+            urlopen(self.base + "/media/artwork/" + artwork_id, timeout=4)
+        self.assertEqual(missing.exception.code, 404)
+        with self.assertRaises(Exception):
+            panel_artwork(b"not an image")
+
     def test_windows_disk_path_type(self):
         import psutil
         actual = psutil.disk_usage
