@@ -25,6 +25,7 @@ string encode(const Settings& s) {
     j["wake"] = s.wake;
     j["local"] = s.localTime;
     j["character"] = s.character;
+    j["skinSlim"] = s.skinSlim;
     j["wakeWord"] = s.wakeWord;
     j["provider"] = s.provider;
     string out;
@@ -49,7 +50,12 @@ bool decode(Settings& s, const string& text) {
     s.voice = j["voice"] | false;
     s.wake = j["wake"] | false;
     s.localTime = j["local"] | true;
+    #ifdef ARDUINO
     s.character = std::clamp(j["character"] | 0, 0, 2);
+#else
+    s.character = std::clamp(j["character"] | 0, 0, 3);
+#endif
+    s.skinSlim = j["skinSlim"] | false;
     string wake = j["wakeWord"] | "boer";
     s.wakeWord = Net::validWakeWord(wake) ? wake : "boer";
     string provider = j["provider"] | "Custom";
@@ -273,3 +279,4 @@ void shutdown() {
 #endif
 }
 } // namespace Net
+
