@@ -2,6 +2,9 @@
 No music files or third-party credentials required. Runs on Windows only.
 """
 import ctypes
+import asyncio
+import hashlib
+import io
 from ctypes import wintypes
 import concurrent.futures
 import json
@@ -20,6 +23,10 @@ import winrt.windows.storage.streams
 from winrt.runtime import init_apartment, ApartmentType
 from winrt.windows.media import MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControlsButton
 from winrt.windows.media.interop import get_for_window
+from winrt.windows.storage.streams import InMemoryRandomAccessStream, RandomAccessStreamReference
+from PIL import Image, ImageDraw
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "companion"))
+from artwork import panel_artwork, BYTE_COUNT
 
 init_apartment(ApartmentType.SINGLE_THREADED)
 root = tk.Tk()
@@ -45,11 +52,39 @@ token = smtc.add_button_pressed(lambda sender, args: events.put(args.button))
 index = 1
 playing = True
 
+# Original synthetic artwork, unlike a commercial album cover. The central pixel differs on
+# each track and must actually appear on the real packaged window.
+art_refs = []
+art_streams = []
+art_hashes = []
+art_pixels = []
+async def create_art():
+    for color in ((255, 32, 16), (16, 64, 255)):
+        img = Image.new("RGB", (220, 220), color)
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((8, 8, 211, 211), outline=(255, 255, 255), width=4)
+        draw.rectangle((25, 25, 195, 65), fill=(30, 15, 60))
+        draw.text((35, 38), "BOER TEST ART", fill=(255, 255, 255))
+        bio = io.BytesIO()
+        img.save(bio, format="PNG")
+        data = bio.getvalue()
+        pixels = panel_artwork(data)
+        art_pixels.append(pixels)
+        art_hashes.append(hashlib.sha256(pixels).hexdigest())
+        stream = InMemoryRandomAccessStream()
+        assert await stream.write_async(data) == len(data)
+        stream.seek(0)
+        ref = RandomAccessStreamReference.create_from_stream(stream)
+        art_streams.append(stream)
+        art_refs.append(ref)
+asyncio.run(create_art())
+
 def publish():
     updater = smtc.display_updater
     updater.type = MediaPlaybackType.MUSIC
     updater.music_properties.title = f"BOER Test Track {index}"
     updater.music_properties.artist = "BOER test artist"
+    updater.thumbnail = art_refs[(index-1) % len(art_refs)]
     updater.update()
     smtc.playback_status = MediaPlaybackStatus.PLAYING if playing else MediaPlaybackStatus.PAUSED
 
@@ -149,10 +184,28 @@ def capture(name):
         out.mkdir(exist_ok=True)
         (out / (name + ".bmp")).write_bytes(struct.pack("<2sIHHI", b"BM", 54+len(raw), 0, 0, 54) + info + raw)
         print("Captured:", name, w, h, flush=True)
+        return raw, w, h
     finally:
         gdi.SelectObject(dc, old)
         gdi.DeleteObject(bmp)
         gdi.DeleteDC(dc)
+
+def verify_artwork(track, name):
+    expected = art_hashes[(track-1) % len(art_hashes)]
+    wait_for(lambda: call("/media/status").get("artwork_id") == expected, 25,
+             f"Track {track} missing native thumbnail")
+    with urlopen("http://127.0.0.1:8767/media/artwork/" + expected, timeout=8) as response:
+        data = response.read()
+        assert response.headers.get_content_type() == "application/octet-stream"
+        assert len(data) == BYTE_COUNT and hashlib.sha256(data).hexdigest() == expected
+    settle(3)
+    raw, w, h = capture(name)
+    # Artwork center: cover is at (47,154) and exactly 220x220. RGB565 conversion is expected.
+    px = int(156*w/800)
+    py = int(255*h/480)
+    b, g, r, _ = raw[(py*w+px)*4:(py*w+px)*4+4]
+    assert (r > 200 and b < 50) if track == 1 else (b > 200 and r < 50), (r,g,b)
+    print("Real artwork pixels verified for track", track, (r,g,b), flush=True)
 
 def click(x, y):
     rect = wintypes.RECT()
@@ -196,9 +249,10 @@ try:
         assert answer.get("result") == "Command accepted", answer
         find_track(track, state)
     settle()
-    capture("Music-Playing")
+    verify_artwork(1, "Music-Playing")
     click(603, 285)  # next
     find_track(2, True)
+    verify_artwork(2, "Music-Next-Artwork")
     settle()
     click(435, 285)  # previous
     find_track(1, True)
@@ -222,6 +276,18 @@ try:
     wait_for(lambda: call("/media/status").get("track") == long_title, 20, "long track metadata missing")
     settle(5)
     capture("Music-Long-Track")
+    updater.clear_all()
+    updater.type = MediaPlaybackType.MUSIC
+    updater.music_properties.title = "No artwork track"
+    updater.music_properties.artist = "BOER test artist"
+    updater.update()
+    wait_for(lambda: (lambda state: state.get("track") == "No artwork track" and not state.get("artwork_id"))(call("/media/status")),
+             25, "stale artwork was not cleared")
+    settle(4)
+    raw, w, h = capture("Music-No-Artwork")
+    x,y=int(156*w/800),int(255*h/480)
+    b,g,r,_=raw[(y*w+x)*4:(y*w+x)*4+4]
+    assert not (r > 200 and b < 50), "stale red album art still visible"
     print("PASS: packaged simulator auto-started PC companion, real Windows media metadata, next/previous/pause/resume, volume dispatch and source selection.", flush=True)
 finally:
     if sim is not None:
