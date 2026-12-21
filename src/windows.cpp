@@ -62,6 +62,29 @@ void paint(lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
     InvalidateRect(window, &r, FALSE);
     lv_display_flush_ready(d);
 }
+// Share the exact drawing path with Windows' client-window capture support.
+void paintClient(HWND w, HDC dc) {
+    RECT client{};
+    GetClientRect(w, &client);
+    FillRect(dc, &client, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    auto c = contentRect(w);
+    int dw = c.right - c.left, dh = c.bottom - c.top;
+    SetStretchBltMode(dc, COLORONCOLOR);
+    if (dw > 0 && dh > 0)
+        StretchDIBits(dc, c.left, c.top, dw, dh, 0, 0, 800, 480, pixels,
+                      reinterpret_cast<BITMAPINFO*>(&bitmap), DIB_RGB_COLORS, SRCCOPY);
+    if (brightness < 100 && dw > 0 && dh > 0) {
+        BLENDFUNCTION f{AC_SRC_OVER, 0, (BYTE)(255 - 255 * brightness / 100), 0};
+        HDC dim = CreateCompatibleDC(dc);
+        auto b = CreateCompatibleBitmap(dc, 1, 1);
+        auto old = SelectObject(dim, b);
+        SetPixel(dim, 0, 0, 0);
+        AlphaBlend(dc, c.left, c.top, dw, dh, dim, 0, 0, 1, 1, f);
+        SelectObject(dim, old);
+        DeleteObject(b);
+        DeleteDC(dim);
+    }
+}
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_LBUTTONDOWN:
@@ -114,29 +137,13 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);
-        RECT client{};
-        GetClientRect(w, &client);
-        FillRect(dc, &client, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        auto c = contentRect(w);
-        int dw = c.right - c.left, dh = c.bottom - c.top;
-        SetStretchBltMode(dc, COLORONCOLOR);
-        if (dw > 0 && dh > 0)
-            StretchDIBits(dc, c.left, c.top, dw, dh, 0, 0, 800, 480, pixels,
-                          reinterpret_cast<BITMAPINFO*>(&bitmap), DIB_RGB_COLORS, SRCCOPY);
-        if (brightness < 100 && dw > 0 && dh > 0) {
-            BLENDFUNCTION f{AC_SRC_OVER, 0, (BYTE)(255 - 255 * brightness / 100), 0};
-            HDC dim = CreateCompatibleDC(dc);
-            auto b = CreateCompatibleBitmap(dc, 1, 1);
-            auto old = SelectObject(dim, b);
-            SetPixel(dim, 0, 0, 0);
-            AlphaBlend(dc, c.left, c.top, dw, dh, dim, 0, 0, 1, 1, f);
-            SelectObject(dim, old);
-            DeleteObject(b);
-            DeleteDC(dim);
-        }
+        paintClient(w, dc);
         EndPaint(w, &ps);
         return 0;
     }
+    case WM_PRINTCLIENT:
+        paintClient(w, reinterpret_cast<HDC>(wp));
+        return 0;
     default:
         return DefWindowProcW(w, msg, wp, lp);
     }
