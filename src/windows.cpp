@@ -5,6 +5,7 @@
 #include <shlobj.h>
 #include <shellapi.h>
 #include <cstring>
+#include <algorithm>
 #include <lvgl.h>
 #include "net.hpp"
 namespace {
@@ -16,6 +17,24 @@ struct {
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false;
 HWND window;
+RECT contentRect(HWND hwnd) {
+    RECT r{};
+    GetClientRect(hwnd, &r);
+    int w = r.right - r.left, h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) return RECT{0, 0, 0, 0};
+    int dw = w, dh = w * 480 / 800;
+    if (dh > h) { dh = h; dw = h * 800 / 480; }
+    return RECT{(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
+}
+bool pointerPosition(HWND hwnd, LPARAM lp) {
+    RECT r = contentRect(hwnd);
+    int w = r.right - r.left, h = r.bottom - r.top;
+    int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+    if (w <= 0 || h <= 0) return false;
+    px = std::clamp((x - r.left) * 800 / w, 0, 799);
+    py = std::clamp((y - r.top) * 480 / h, 0, 479);
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+}
 std::wstring settingsPath() {
     wchar_t root[MAX_PATH];
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0, root)))
@@ -30,18 +49,25 @@ void paint(lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
         memcpy(&pixels[y][a->x1], bytes, n * 2);
         bytes += n * 2;
     }
-    RECT r{a->x1, a->y1, a->x2 + 1, a->y2 + 1};
+    // Scaled/letterboxed window: map the damaged LVGL area into client coordinates.
+    RECT c = contentRect(window);
+    int w = c.right - c.left, h = c.bottom - c.top;
+    RECT r{c.left + a->x1 * w / 800, c.top + a->y1 * h / 480,
+           c.left + ((a->x2 + 1) * w + 799) / 800,
+           c.top + ((a->y2 + 1) * h + 479) / 480};
     InvalidateRect(window, &r, FALSE);
     lv_display_flush_ready(d);
 }
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_LBUTTONDOWN:
+        if (!pointerPosition(w, lp)) return 0;
         SetCapture(w);
         pendingDown = down = true;
         App::activity();
         break;
     case WM_LBUTTONUP:
+        pointerPosition(w, lp);
         down = false;
         ReleaseCapture();
         break;
@@ -51,8 +77,17 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE:
         if (!down)
             return 0;
+        pointerPosition(w, lp);
         App::activity();
         break;
+    case WM_SIZE:
+        InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto info = reinterpret_cast<MINMAXINFO*>(lp);
+        info->ptMinTrackSize = {500, 330};
+        return 0;
+    }
     case WM_CHAR:
         if (wp == 22 && OpenClipboard(w)) {
             auto data = GetClipboardData(CF_UNICODETEXT);
@@ -75,15 +110,22 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);
-        StretchDIBits(dc, 0, 0, 800, 480, 0, 0, 800, 480, pixels, reinterpret_cast<BITMAPINFO*>(&bitmap),
-                      DIB_RGB_COLORS, SRCCOPY);
-        if (brightness < 100) {
+        RECT client{};
+        GetClientRect(w, &client);
+        FillRect(dc, &client, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        auto c = contentRect(w);
+        int dw = c.right - c.left, dh = c.bottom - c.top;
+        SetStretchBltMode(dc, COLORONCOLOR);
+        if (dw > 0 && dh > 0)
+            StretchDIBits(dc, c.left, c.top, dw, dh, 0, 0, 800, 480, pixels,
+                          reinterpret_cast<BITMAPINFO*>(&bitmap), DIB_RGB_COLORS, SRCCOPY);
+        if (brightness < 100 && dw > 0 && dh > 0) {
             BLENDFUNCTION f{AC_SRC_OVER, 0, (BYTE)(255 - 255 * brightness / 100), 0};
             HDC dim = CreateCompatibleDC(dc);
             auto b = CreateCompatibleBitmap(dc, 1, 1);
             auto old = SelectObject(dim, b);
             SetPixel(dim, 0, 0, 0);
-            AlphaBlend(dc, 0, 0, 800, 480, dim, 0, 0, 1, 1, f);
+            AlphaBlend(dc, c.left, c.top, dw, dh, dim, 0, 0, 1, 1, f);
             SelectObject(dim, old);
             DeleteObject(b);
             DeleteDC(dim);
@@ -94,13 +136,17 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     default:
         return DefWindowProcW(w, msg, wp, lp);
     }
-    px = (short)LOWORD(lp);
-    py = (short)HIWORD(lp);
     return 0;
 }
 } // namespace
 namespace Device {
 bool chatgptConnect() {
+    // Reuse the existing visible helper instead of opening duplicate instances.
+    if (auto existing = FindWindowW(nullptr, L"BOER Buddy | ChatGPT connection")) {
+        if (IsIconic(existing)) ShowWindow(existing, SW_RESTORE);
+        SetForegroundWindow(existing);
+        return true;
+    }
     wchar_t path[32768];
     DWORD n = GetModuleFileNameW(nullptr, path, 32768);
     if (!n || n >= 32768)
@@ -152,7 +198,7 @@ bool linked() {
     return true;
 }
 std::string info() {
-    return "Windows x64   /   Wi-Fi simulated\nWinHTTP   /   Mouse touch input";
+    return "Windows x64   /   Scalable 800 x 480\nWinHTTP   /   Mouse touch input";
 }
 } // namespace Device
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
@@ -163,7 +209,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     w.hCursor = LoadCursor(nullptr, IDC_ARROW);
     w.lpszClassName = L"BoerPanel";
     RegisterClassW(&w);
-    DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    DWORD style = WS_OVERLAPPEDWINDOW;
     RECT r{0, 0, 800, 480};
     AdjustWindowRect(&r, style, FALSE);
     window = CreateWindowW(w.lpszClassName, L"BOER AI   /   CrowPanel Simulator", style, CW_USEDEFAULT,
@@ -210,4 +256,5 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     }
 }
 #endif
+
 
