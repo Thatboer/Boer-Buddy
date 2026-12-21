@@ -27,7 +27,15 @@ This branch contains new source changes. The packaged `release/BOER-AI.exe` and 
 - Open Settings → Characters to choose the original BOER robot, Yellow Duck, or Violet Cat. The selection is saved and applies to desk and chat.
 - Open Settings → Companion → Wake word to enter an English wake phrase (1–32 letters; single spaces). The local Vosk listener uses this phrase while wake detection is enabled. Update both the companion and firmware/simulator together; recognition depends on the speech model and requires actual microphone testing.
 - Open Settings → AI connections → Backend to choose BoerGPT, LM Studio, Ollama, the existing PC relay, or a custom compatible local endpoint. Confirm the API base address and then select Live. On the panel, replace the example IP with the reachable local server address.
-- Consumer chat subscriptions are not interchangeable with API credentials. Direct cloud account sign-in is not implemented. Integrations must use official provider-supported authorization and comply with age eligibility and safety requirements; no password, session-cookie or browser scraping is used.
+- Consumer chat subscriptions are not interchangeable with API credentials. The Windows-only ChatGPT plan connection preview is described below. Other direct cloud account sign-ins are not implemented. Integrations must use official provider-supported authorization and comply with age eligibility and safety requirements; no password, session-cookie or browser scraping is used.
+
+## Sign in with ChatGPT (Windows preview)
+
+The ChatGPT preview uses the official Sign in with ChatGPT personal/local client flow. Keep `BOER-AI.exe` and `BOER-ChatGPT.exe` in the same folder. From the new simulator, open **Settings → AI connections → Backend → Continue with ChatGPT**. In the connection window, select Continue with ChatGPT, complete authorization in your default browser and approve eligible plan usage. If under 18, obtain parent or guardian permission before proceeding. OpenAI controls eligibility, authorization, usage limits and account restrictions. No password, cookies, personal API key or existing conversation access is required.
+
+The helper uses Windows user-scoped encrypted storage and an authenticated loopback-only connection on port 8766. Leave the helper window open when chatting. In Settings → AI connections → Model, choose a model listed by your authorized account. **Manage usage** opens ChatGPT's usage settings. Disconnect stops local requests and attempts to revoke the renewable session; if revocation cannot be confirmed, disconnect the app in ChatGPT settings. Closing the helper stops the relay but retains the encrypted connection for the next launch. A signed-in model runs in the cloud. It does not automatically share past chats or memory with BOER Buddy. This preview is not an approved substitute for parental or provider controls.
+
+This is a Windows-only local preview, not a new ESP32 firmware. The existing firmware and release files are unchanged. The live sign-in and a real account response must be tested on your own eligible account; the automated tests use mocked data and never authenticate or consume a plan allowance.
 
 ## Windows quick start
 
