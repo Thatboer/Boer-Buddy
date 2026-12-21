@@ -18,6 +18,8 @@ string reason(int code) {
     case 401:
     case 403:
         return "Access denied";
+    case 409:
+        return "Account changed - reconnect";
     case 429:
         return "Usage limit - manage account";
     case 413:
@@ -31,6 +33,12 @@ string reason(int code) {
     }
 }
 } // namespace
+string Assistant::modelLabel(const string& id) const {
+    if (id.empty()) return "Automatic";
+    for (size_t i = 0; i < models.size() && i < modelNames.size(); ++i)
+        if (models[i] == id && !modelNames[i].empty()) return modelNames[i];
+    return id;
+}
 void Assistant::notify(const string& text) {
     notice = text;
     noticeEnd = now() + 4000;
@@ -53,6 +61,8 @@ void Assistant::newChat() {
 void Assistant::resetLink() {
     generation++;
     models.clear();
+    modelNames.clear();
+    if (cfg.provider != "ChatGPT") accountTag.clear();
     connected = cfg.demo;
     probing = checking = wakePending = false;
     hostOnline = cfg.demo;
@@ -101,6 +111,10 @@ void Assistant::ask(string message, bool spoken) {
         fail("Connect to Wi-Fi first", true);
         return;
     }
+    if (!cfg.demo && cfg.provider == "ChatGPT" && (!connected || accountTag.empty())) {
+        notify("Connect your ChatGPT account first");
+        return;
+    }
     busy = true;
     voiceChat = spoken;
     set(Mood::Processing);
@@ -115,10 +129,23 @@ void Assistant::ask(string message, bool spoken) {
             demoReply = "Try a 25-minute focus session, followed by a five-minute break. You can start "
                         "the timer in Focus.";
         stepAt = now() + 650;
-    } else if (!enqueue({Chat, generation, cfg.server + "/chat/completions", prompt(cfg.model, log)})) {
-        log.push_back({false, "Request queue full"});
-        fail("Try again shortly");
-        return;
+    } else {
+        string body = prompt(cfg.model, log);
+        if (cfg.provider == "ChatGPT") {
+            JsonDocument payload;
+            if (deserializeJson(payload, body)) {
+                fail("Could not prepare chat");
+                return;
+            }
+            payload["boer_connection_id"] = accountTag;
+            body.clear();
+            serializeJson(payload, body);
+        }
+        if (!enqueue({Chat, generation, cfg.server + "/chat/completions", body})) {
+            log.push_back({false, "Request queue full"});
+            fail("Try again shortly");
+            return;
+        }
     }
     log.push_back({false, ""});
     streaming = true;
@@ -126,6 +153,10 @@ void Assistant::ask(string message, bool spoken) {
 void Assistant::press() {
     if (busy)
         return;
+    if (!cfg.demo && cfg.provider == "ChatGPT" && !connected) {
+        notify("Connect your ChatGPT account first");
+        return;
+    }
     if (!cfg.demo && !cfg.voice) {
         notify("Enable voice in Settings > Companion");
         return;
@@ -175,21 +206,51 @@ void Assistant::handle(const Event& e) {
         ok = !deserializeJson(d, e.data);
     if (e.kind == Models) {
         probing = false;
-        bool manual = e.status == 404 || e.status == 405;
-        connected = ok || manual;
-        status = manual ? "Manual model" : (ok ? "Connected" : reason(e.status));
+        const bool chatgpt = cfg.provider == "ChatGPT";
+        bool manual = !chatgpt && (e.status == 404 || e.status == 405);
+        models.clear();
+        modelNames.clear();
         if (ok) {
-            models.clear();
             for (JsonObject m : d["data"].as<JsonArray>()) {
-                string name = m["id"] | "";
-                if (!name.empty() && name.size() < 128)
-                    models.push_back(name);
-                if (models.size() >= 24)
-                    break;
+                string id = m["id"] | "";
+                string display = m["display_name"] | "";
+                if (!id.empty() && id.size() < 128 &&
+                    std::find(models.begin(), models.end(), id) == models.end()) {
+                    models.push_back(id);
+                    modelNames.push_back(display.size() < 128 ? display : "");
+                }
+                if (models.size() >= 24) break;
             }
-            if (cfg.model.empty() && !models.empty())
+            if (chatgpt) {
+                string tag = d["boer_connection_id"] | "";
+                if (tag.empty() || tag.size() > 128 || models.empty()) {
+                    ok = false;
+                } else {
+                    if (!accountTag.empty() && accountTag != tag) {
+                        chats = {{}};
+                        accountChanged = true;
+                    }
+                    accountTag = tag;
+                }
+            }
+            if (ok && !models.empty() &&
+                (cfg.model.empty() || (chatgpt && std::find(models.begin(), models.end(), cfg.model) == models.end())))
                 cfg.model = models[0];
         }
+        connected = ok || manual;
+        if (chatgpt && !ok) {
+            if (e.status == 401 || e.status == 403 || e.status == 409) {
+                if (!accountTag.empty()) {
+                    chats = {{}};
+                    accountChanged = true;
+                }
+                accountTag.clear();
+                status = "ChatGPT sign-in required";
+            } else if (e.status == 0) status = "Open ChatGPT helper";
+            else if (e.status == 200) status = "Update connection helper";
+            else status = reason(e.status);
+        } else
+            status = manual ? "Manual model" : (ok ? "Connected" : reason(e.status));
         if (!busy)
             mood = connected ? Mood::Idle : e.status == 0 ? Mood::Disconnected : Mood::Error;
         probeAt = now() + (connected ? 45000 : 7000);
@@ -205,8 +266,16 @@ void Assistant::handle(const Event& e) {
         }
         streaming = false;
         if (!ok) {
-            answer += (answer.empty() ? "" : "\n") + string("[") + reason(e.status) + "]";
-            fail(reason(e.status), e.status == 0);
+            if (cfg.provider == "ChatGPT" && (e.status == 401 || e.status == 403 || e.status == 409)) {
+                chats = {{}};
+                accountTag.clear();
+                accountChanged = true;
+                fail("ChatGPT account connection changed", true);
+                status = "ChatGPT sign-in required";
+            } else {
+                answer += (answer.empty() ? "" : "\n") + string("[") + reason(e.status) + "]";
+                fail(reason(e.status), e.status == 0);
+            }
             return;
         }
         status = "Connected";
@@ -307,4 +376,5 @@ void Assistant::tick(bool wantHost) {
         wakeAt = now() + 2200;
     }
 }
+
 
