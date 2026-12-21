@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import argparse
+import asyncio
 import base64
 import ctypes
 import ipaddress
@@ -41,9 +42,48 @@ class Media:
         if self.port and not self.password:
             raise ValueError("Set BOER_VLC_PASSWORD for the VLC web interface")
         self.playing = False
+        self.source = ""
+
+    async def windows_status(self, command):
+        # Use the documented Windows media session manager, not guessed track state.
+        from winrt.windows.media.control import (
+            GlobalSystemMediaTransportControlsSessionManager as Manager,
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
+        )
+        manager = await Manager.request_async()
+        sessions = list(manager.get_sessions())
+        current = manager.get_current_session()
+        session = next((p for p in sessions if p.source_app_user_model_id == self.source), current)
+        if command == "source":
+            ids = [p.source_app_user_model_id for p in sessions]
+            if ids:
+                old = session.source_app_user_model_id if session else ""
+                idx = (ids.index(old) + 1) % len(ids) if old in ids else 0
+                self.source = ids[idx]
+                session = sessions[idx]
+        if command in ("louder", "quieter"):
+            key = self.keys[command]
+            ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+        if session is None:
+            return {"playing": False, "track": "Nothing playing",
+                    "artist": "Open a supported music or video app", "source": "", "sources": 0}
+        if command in ("toggle", "next", "previous"):
+            method = {"toggle": session.try_toggle_play_pause_async,
+                      "next": session.try_skip_next_async,
+                      "previous": session.try_skip_previous_async}[command]
+            if not await method():
+                return {"track": "Control unavailable", "artist": "This player does not support that action",
+                        "playing": False, "result": "Control unavailable"}
+        props = await session.try_get_media_properties_async()
+        info = session.get_playback_info()
+        return {"playing": info.playback_status == PlaybackStatus.PLAYING,
+                "track": props.title or "Untitled media",
+                "artist": props.artist or props.album_artist or "Windows media",
+                "source": session.source_app_user_model_id, "sources": len(sessions)}
 
     def status(self, command=""):
-        if command and command not in self.commands:
+        if command and command not in self.commands and not (command == "source" and sys.platform == "win32" and not self.port):
             raise ValueError("Unknown media control")
         if self.port:
             url = f"http://127.0.0.1:{self.port}/requests/status.json"
@@ -61,17 +101,7 @@ class Media:
                 "artist": tags.get("artist", "VLC"),
             }
         if sys.platform == "win32":
-            if command:
-                key = self.keys[command]
-                ctypes.windll.user32.keybd_event(key, 0, 0, 0)
-                ctypes.windll.user32.keybd_event(key, 0, 2, 0)
-                if command == "toggle":
-                    self.playing = not self.playing
-            return {
-                "playing": self.playing,
-                "track": "Windows media",
-                "artist": "Media keys / estimated state",
-            }
+            return asyncio.run(asyncio.wait_for(self.windows_status(command), timeout=4))
         if shutil.which("playerctl"):
 
             def ctl(*args):
@@ -260,3 +290,4 @@ if __name__ == "__main__":
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
