@@ -306,3 +306,7 @@ the skin preview, choose Classic or Slim arms, then apply. Existing saved skins 
 The skin reacts to listening, processing, speaking, disconnection, and errors. The original
 duck, cat, robot, settings, music, and AI backends are unchanged.
 
+
+
+### Music artwork preview
+Windows media thumbnails are decoded locally on the PC to a bounded 220x220 RGB565 frame. The simulator requests a thumbnail only when its content changes, and clears the old cover immediately on track or source changes. When a player does not publish a thumbnail, the purple placeholder remains. No remote artwork lookup or account credentials are required. The physical ESP32 build has not been verified for this feature; this is the Windows preview.
