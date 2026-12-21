@@ -1,7 +1,7 @@
-name: BOER Buddy Final Visual Polish
+name: BOER Buddy Album Artwork Preview
 on:
   push:
-    branches: [feature/visual-final]
+    branches: [feature/music-artwork]
 permissions:
   contents: read
 jobs:
@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install signing and packaging dependencies
-        run: python -m pip install "PyJWT[crypto]>=2.10,<3" "pyinstaller>=6.11,<7" "psutil>=5.9,<8" winrt-Windows.Media.Control winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media winrt-Windows.Media.Interop winrt-Windows.Storage.Streams
+        run: python -m pip install "PyJWT[crypto]>=2.10,<3" "pyinstaller>=6.11,<7" "psutil>=5.9,<8" winrt-Windows.Media.Control winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media winrt-Windows.Media.Interop winrt-Windows.Storage.Streams "Pillow>=10,<13"
       - name: Validate sign-in and Responses integration
         run: |
           $ErrorActionPreference = "Stop"
@@ -74,7 +74,7 @@ jobs:
           Get-ChildItem package/companion -Directory -Filter __pycache__ -Recurse | Remove-Item -Recurse -Force
           Copy-Item README.md package/README-project.md
           @'
-          BOER Buddy - Visual Polished Windows Preview
+          BOER Buddy - Album Artwork Windows Preview
           1. Extract everything to one folder.
           2. Open BOER-AI.exe.
           3. Settings > AI connections > Backend > Continue with ChatGPT.
@@ -82,6 +82,7 @@ jobs:
           5. Keep the helper open. Return to BOER-AI and select a model, then ask a question.
           Settings > Avatars > Custom skin: choose a Java skin PNG, select classic or slim arms, name your avatar, then Use this avatar.
           Music automatically starts the PC music link (Reconnect PC link if needed): show the currently playing track and artist, skip, pause, and switch players when Windows exposes more than one session.
+          Album artwork appears when Windows supplies a thumbnail; otherwise the purple placeholder stays visible.
           Music works independently of the AI demo mode. Keep BOER-PC.exe alongside the simulator. The simulator uses a separate loopback-only port 8767 for music.
           The helper uses official authorization, Windows encrypted storage, and local-only relay.
           No separate API key. Account eligibility and permission apply. Under 18: parent or guardian consent required.
@@ -104,7 +105,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-Visual-Polished-Windows-Preview
+          name: BOER-Buddy-Album-Artwork-Windows-Preview
           path: package/
           if-no-files-found: error
           retention-days: 14
