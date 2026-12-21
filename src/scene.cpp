@@ -17,6 +17,11 @@ Pixel *base, *work, *screen;
 lv_image_dsc_t desc{};
 unsigned seed;
 int character = 0;
+#ifndef ARDUINO
+uint8_t skin[64 * 64 * 4]{};
+int textureHeight = 0;
+bool skinny = false;
+#endif
 int rnd(int n) {
     seed = seed * 1664525u + 1013904223u;
     return (seed >> 8) % n;
@@ -459,7 +464,59 @@ void animal(int ms, Mood mood) {
     }
     if (off || err) pill(197, 103, 6, 6, 3, off ? 0xaaa0b8 : signal);
 }
+#ifndef ARDUINO
+C skinPixel(int u, int v, int ou, int ov) {
+    const uint8_t* p = skin + 4*(64*v+u);
+    C c = p[0]<<16 | p[1]<<8 | p[2];
+    if (!p[3]) c = 0x473950;
+    if (ou >= 0 && ov >= 0 && ov < textureHeight) {
+        const auto* q = skin + 4*(64*ov+ou);
+        c = mix(c, q[0]<<16 | q[1]<<8 | q[2], q[3]*256/255);
+    }
+    return c;
+}
+void texture(int x,int y,int u,int v,int w,int h,int sx,int sy,int ou=-1,int ov=-1,int shade=0,int slope=0,bool mirror=false) {
+    for(int j=0;j<h;j++) for(int i=0;i<w;i++) {
+        int k=mirror?w-1-i:i;
+        C c=skinPixel(u+k,v+j,ou<0?-1:ou+k,ov<0?-1:ov+j);
+        box(x+i*sx,y+j*sy-i*slope,sx,sy,mix(c,0x140e25,shade));
+    }
+}
+void blockAvatar(int ms,Mood mood) {
+    int b=int(2*sinf(ms*.004f));
+    int y=21+b, x=177;
+    bool moving=mood==Mood::Speaking||mood==Mood::Listening;
+    int wave=moving?int(4+4*sinf(ms*.012f)):0;
+    bool modern=textureHeight==64;
+    int aw=skinny&&modern?3:4;
+    int arm=aw*3;
+    pill(166,106,72,7,3,0x211331);
+    // Compact chibi body, shaded side faces, and layered skin clothing.
+    texture(x+12,y+67,4,20,4,12,3,1,modern?4:-1,36);
+    texture(x+24,y+67,modern?20:4,modern?52:20,4,12,3,1,modern?4:-1,52,0,0,!modern);
+    texture(x+8-arm,y+43-wave,44,20,aw,12,3,2,modern?44:-1,36);
+    texture(x+40,y+43+wave,modern?36:44,modern?52:20,aw,12,3,2,modern?52:-1,52,0,0,!modern);
+    texture(x+12,y+43,20,20,8,12,3,2,modern?20:-1,36);
+    texture(x+36,y+43,28,20,4,12,2,2,modern?28:-1,36,65,1);
+    // Head is drawn last, giving the miniature figure its oversized block face.
+    texture(x,y,8,8,8,8,5,5,40,8);
+    texture(x+40,y,16,8,8,8,2,5,48,8,70,1);
+    for(int i=0;i<8;i++) for(int j=0;j<8;j++)
+        box(x+i*5+j*2,y-8+j,5,1,mix(skinPixel(8+i,j,40+i,j),0xe8dcff,36));
+    if(mood==Mood::Processing) for(int i=0;i<3;i++)
+        pill(x+54+i*5,y-3-(ms/180%3==i?3:0),3,3,1,lilac);
+    if(moving) for(int i=0;i<3;i++) {
+        int h=3+int(5*(1+sinf(ms*.013f+i)));
+        pill(x+60+i*4,y+16-h/2,2,h,1,0x76ecea);
+    }
+    if(mood==Mood::Disconnected||mood==Mood::Error)
+        pill(x+19,y+80,6,6,3,mood==Mood::Error?0xff779d:0xaaa0b8);
+}
+#endif
 void assistant(int ms, Mood mood) {
+#ifndef ARDUINO
+    if (character == 3 && textureHeight) { blockAvatar(ms,mood); return; }
+#endif
     if (character == 0) robot(ms, mood);
     else animal(ms, mood);
 }
@@ -505,7 +562,29 @@ void live(uint32_t t, Mood state) {
     expand(105, 0, 270, 132);
 }
 } // namespace
-void setCharacter(int selected) { character = std::clamp(selected, 0, 2); }
+void setCharacter(int selected) {
+#ifndef ARDUINO
+    character = selected==3&&!textureHeight?0:std::clamp(selected, 0, textureHeight ? 3 : 2);
+#else
+    character = std::clamp(selected, 0, 2);
+#endif
+}
+#ifndef ARDUINO
+bool setSkin(const uint8_t* rgba,int w,int h) {
+    if (!rgba || w<64 || w>1024 || w%64 || h<=0 || h>w || (h!=w && h*2!=w)) return false;
+    int scale=w/64;
+    memset(skin,0,sizeof(skin));
+    textureHeight=h/scale;
+    for(int y=0;y<textureHeight;y++) for(int x=0;x<64;x++)
+        memcpy(skin+4*(64*y+x),rgba+4*(w*y*scale+x*scale),4);
+    return true;
+}
+bool hasSkin(){return textureHeight!=0;}
+void clearSkin(){textureHeight=0;if(character==3)character=0;}
+void setSlim(bool slim){skinny=slim;}
+int skinHeight(){return textureHeight;}
+const uint8_t* skinData(){return skin;}
+#endif
 const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool showTime) {
     if (!screen) {
 #ifdef ARDUINO
@@ -559,11 +638,15 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
 }
 const lv_image_dsc_t* portrait(int selected) {
     // Distinct, stable buffers allow all three previews to coexist on screen.
-    static Pixel faces[3][64 * 54];
-    static lv_image_dsc_t cards[3]{};
+    static Pixel faces[4][64 * 54];
+    static lv_image_dsc_t cards[4]{};
+    #ifndef ARDUINO
+    selected = std::clamp(selected, 0, textureHeight?3:2);
+#else
     selected = std::clamp(selected, 0, 2);
+#endif
     auto& card = cards[selected];
-    if (!card.data) {
+    if (!card.data || selected == 3) {
         int old = character;
         character = selected;
         const auto* image = avatar(900, Mood::Idle);
@@ -587,4 +670,5 @@ void animate(lv_obj_t* view, uint32_t ms, Mood state) {
     lv_obj_invalidate_area(view, &area);
 }
 } // namespace Scene
+
 
