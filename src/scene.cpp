@@ -492,9 +492,9 @@ void face(const UV& uv,int x,int y,int w,int h,int shade=0,int rise=0,int swing=
 void headCap(int x,int y,int width,int depth,int rise) {
     // A small continuous cap joins both sides, rather than a detached diagonal strip.
     UV top{8,0,8,8,40,0};
-    for(int j=0;j<rise;j++)for(int i=0;i<width;i++){
+    for(int j=0;j<rise;j++)for(int i=0;i<width+(j>0?1:0);i++){
         int dx=(rise-j)*depth/rise;
-        dot(x+i+dx,y-rise+j,mix(skinPixel(top,i*8/width,(rise-j-1)*8/rise),0x181124,20));
+        dot(x+i+dx,y-rise+j,mix(skinPixel(top,std::min(7,i*8/width),(rise-j-1)*8/rise),0x181124,20));
     }
 }
 void blockAvatar(int ms,Mood mood) {
@@ -508,8 +508,8 @@ void blockAvatar(int ms,Mood mood) {
     const int foot=119,headH=58,torsoH=18,legH=12;
     const int bodyY=foot-torsoH-legH,headY=bodyY-headH-bob;
     const int frontW=56+turn,sideW=29-turn,headX=200-(frontW+sideW)/2;
-    const int bx=headX+12,bodyW=34,bodyDepth=13;
-    const int armW=aw==3?10:13,armDepth=8;
+    const int bx=headX+15,bodyW=36,bodyDepth=14;
+    const int armW=aw==3?12:14,armDepth=14;
     const int swing=listening?-3:speaking?(ms/160%2?3:-3):0;
     // A contact shadow stays on the desk while head and arms move.
     pill(160,118,80,6,3,0x211331);
