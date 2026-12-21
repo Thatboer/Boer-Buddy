@@ -26,11 +26,14 @@ enum Page {
     States,
     Editor,
     Asleep,
-    Saver
+    Saver,
+    Appearance,
+    Backends
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "BoerGPT", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends"};
+const char* characters[] = {"BOER Robot", "Yellow Duck", "Violet Cat"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
 Assistant ai;
@@ -485,15 +488,16 @@ void row(int i, string name, string value, Fn fn, Color color = violet) {
 }
 void settings() {
     title("Settings", Desk, true);
-    row(0, "BoerGPT", ai.status, [] { go(Server); });
+    button(root, 536, 68, 240, 46, "Characters", [] { go(Appearance); }, soft, Icon::spark);
+    row(0, "AI connections", ai.status, [] { go(Server); });
     row(1, "Companion", cfg.voice ? "Voice enabled" : "PC, music and voice", [] { go(Companion); });
     row(2, "Wi-Fi", cfg.ssid.empty() ? "Network" : cfg.ssid, [] { go(Wireless); });
     row(3, "Display and clock", to_string(cfg.brightness) + "%", [] { go(Display); });
     row(4, "Diagnostics", "Device and animation tests", [] { go(Diagnostics); });
 }
-void setEndpoint(bool host) {
-    edit(host ? "Companion address" : "BoerGPT API base", host ? cfg.host : cfg.server,
-         [host](string value) {
+void setEndpoint(bool host, string initialValue = "", string provider = "Custom") {
+    edit(host ? "Companion address" : "AI API base", initialValue.empty() ? (host ? cfg.host : cfg.server) : initialValue,
+         [host, provider](string value) {
              while (!value.empty() && value.back() == '/')
                  value.pop_back();
              if (!Net::validBase(value)) {
@@ -509,18 +513,46 @@ void setEndpoint(bool host) {
              if (host) {
                  cfg.host = value;
                  cfg.voice = cfg.wake = false;
-             } else if (cfg.server != value) {
-                 cfg.server = value;
-                 cfg.model.clear();
-                 ai.chats = {{}};
+             } else {
+                 if (cfg.server != value || cfg.provider != provider) {
+                     cfg.server = value;
+                     cfg.model.clear();
+                     ai.chats = {{}};
+                     draft.clear();
+                 }
+                 cfg.provider = provider;
              }
              save();
              ai.resetLink();
              return true;
          });
 }
+void appearance() {
+    title("Characters", SettingsPage, true);
+    for (int i = 0; i < 3; i++)
+        row(i, characters[i], cfg.character == i ? "Selected" : "Select", [i] {
+            cfg.character = i;
+            Scene::setCharacter(i);
+            save();
+            refresh();
+        });
+    row(3, "Preview", characters[cfg.character], [] { go(Desk); });
+}
+void backends() {
+    title("AI backends", Server, true);
+#ifndef ARDUINO
+    const string host = "http://127.0.0.1";
+#else
+    const string host = "http://192.168.1.20"; // editable placeholder; use the server LAN IP
+#endif
+    row(0, "BoerGPT / Local", "OpenAI-compatible", [host] { setEndpoint(false, host + ":1234/v1", "BoerGPT"); });
+    row(1, "LM Studio", "Port 1234", [host] { setEndpoint(false, host + ":1234/v1", "LM Studio"); });
+    row(2, "Ollama", "Port 11434", [host] { setEndpoint(false, host + ":11434/v1", "Ollama"); });
+    row(3, "PC relay", "Existing companion", [] { setEndpoint(false, cfg.host + "/v1", "PC relay"); });
+    row(4, "Custom endpoint", "Enter the address", [] { setEndpoint(false); });
+}
 void server() {
-    title("BoerGPT", SettingsPage, true);
+    title("AI connections", SettingsPage, true);
     row(0, "Connection mode", cfg.demo ? "Simulation" : "Live", [] {
         if (ai.busy) {
             ai.notify("Wait for the current reply");
@@ -533,9 +565,10 @@ void server() {
         ai.resetLink();
         refresh();
     });
-    row(1, "API base", cfg.server, [] { setEndpoint(false); });
-    row(2, "Model", cfg.model.empty() ? "Automatic" : cfg.model, [] { go(Models); });
-    row(3, "Connection", ai.status, [] {
+    row(1, "Backend", cfg.provider, [] { go(Backends); });
+    row(2, "API base", cfg.server, [] { setEndpoint(false, cfg.server, cfg.provider); });
+    row(3, "Model", cfg.model.empty() ? "Automatic" : cfg.model, [] { go(Models); });
+    row(4, "Connection", ai.status, [] {
         if (cfg.demo)
             ai.notify("Choose Live to check the server");
         else {
@@ -543,10 +576,6 @@ void server() {
             refresh();
         }
     });
-    label(root, 33, 366, 740,
-          cfg.demo ? "Switch to Live to use your server. Switching clears recent chats."
-                   : "Tap Connection to retry. Automatic retries run while offline.",
-          14, dim);
 }
 void modelList() {
     title("Models", Server, true);
@@ -589,7 +618,7 @@ void companion() {
         save();
         refresh();
     });
-    row(2, "BOER wake events", cfg.wake ? "On" : "Off", [] {
+    row(2, "Wake detection", cfg.wake ? "On" : "Off", [] {
         if (!cfg.voice) {
             ai.notify("Enable push to talk first");
             return;
@@ -598,11 +627,19 @@ void companion() {
         save();
         refresh();
     });
-    row(3, "Service", ai.companion, [] { ai.hostAt = lv_tick_get(); });
-    label(root, 31, 365, 738,
-          cfg.demo ? "Simulated input only. Live audio uses the companion PC."
-                   : "Enable microphone and wake detection separately on the PC.",
-          14, dim);
+    row(3, "Wake word", cfg.wakeWord, [] {
+        edit("Wake word", cfg.wakeWord, [](string word) {
+            if (!Net::validWakeWord(word)) {
+                ai.notify("Use 1-32 letters and single spaces");
+                return false;
+            }
+            cfg.wakeWord = word;
+            save();
+            ai.resetLink();
+            return true;
+        });
+    });
+    row(4, "Service", ai.companion, [] { ai.hostAt = lv_tick_get(); });
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
@@ -817,6 +854,12 @@ void draw() {
         case States:
             states();
             break;
+        case Appearance:
+            appearance();
+            break;
+        case Backends:
+            backends();
+            break;
         default:
             break;
         }
@@ -832,6 +875,7 @@ void draw() {
 } // namespace
 void start() {
     Device::load(cfg);
+    Scene::setCharacter(cfg.character);
     Device::light(cfg.brightness);
     ssid = cfg.ssid;
     Net::start();
