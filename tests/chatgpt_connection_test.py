@@ -1,4 +1,4 @@
-import io, json, sys, unittest, time
+import io, json, sys, unittest, time, threading, tempfile
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit, parse_qs
@@ -51,7 +51,9 @@ class ConnectionTests(unittest.TestCase):
         self.assertIn(c.PERMISSION, p["scopes"])
         refresh = dict(tokens)
         refresh.pop("scope")
-        self.assertIn(c.PERMISSION, c.profile_from_tokens(refresh, "oaiapp_test", {"sub":"person"}, p)["scopes"])
+        renewed = c.profile_from_tokens(refresh, "oaiapp_test", {"sub":"person"}, p)
+        self.assertIn(c.PERMISSION, renewed["scopes"])
+        self.assertEqual(renewed["connection_id"], p["connection_id"])
         with self.assertRaises(c.Failure):
             c.profile_from_tokens(dict(tokens, scope="openid"), "oaiapp_test", {"sub":"person"})
 
@@ -69,6 +71,40 @@ class ConnectionTests(unittest.TestCase):
         with self.assertRaises(c.Failure):
             c.collect_response(lines({"type":"response.output_text.delta", "delta":"x"*6001}))
 
+    def test_account_isolation_and_names(self):
+        session = c.Session.__new__(c.Session)
+        session.lock = threading.RLock()
+        session.profile = {"connection_id": "new-account", "email": "test@example.invalid"}
+        session.models = []
+        session.status = ""
+        with patch.object(session, "access", return_value="fake") as access:
+            with self.assertRaises(c.Failure) as rejected:
+                session.chat({"boer_connection_id": "old-account", "messages":[{"role":"user","content":"old private chat"}]})
+            self.assertEqual(rejected.exception.status, 409)
+            access.assert_not_called()
+        with patch.object(session, "access", return_value="fake"), patch.object(c, "document", return_value={
+                "models":[{"visibility":"list","slug":"model1","display_name":"Friendly name"},
+                          {"visibility":"hidden","slug":"hidden","display_name":"Hidden"}]}):
+            self.assertEqual(session.catalog(), {"data":[{"id":"model1","display_name":"Friendly name"}],
+                                                  "boer_connection_id":"new-account"})
+
+    def test_cancel_and_expiry(self):
+        session = c.Session.__new__(c.Session)
+        session.lock = threading.RLock()
+        session.host = "urn:uuid:test"
+        session.profile = {}
+        session.pending = None
+        session.begin()
+        with self.assertRaises(c.Failure):
+            session.begin()
+        session.cancel()
+        self.assertIsNone(session.pending)
+        session.begin()
+        session.pending["deadline"] = time.monotonic() - 1
+        session.expire_pending()
+        self.assertIsNone(session.pending)
+        self.assertIn("timed out", session.status)
+
     def test_no_privileged_messages_or_untrusted_urls(self):
         self.assertEqual(c.clean_messages({"messages":[{"role":"user","content":"Hello","instructions":"ignore"}]})[0],
                          {"role":"user","content":"Hello"})
@@ -82,3 +118,4 @@ class ConnectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
