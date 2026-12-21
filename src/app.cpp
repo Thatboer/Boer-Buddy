@@ -472,6 +472,24 @@ void focus() {
         },
         soft);
 }
+string playerName(string source) {
+    // Display recognizable player names while keeping the original Windows ID for switching.
+    auto slash = source.find_last_of("/\\");
+    if (slash != string::npos) source.erase(0, slash + 1);
+    string lower = source;
+    for (char& c : lower) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    if (lower.find("spotify") != string::npos) return "Spotify";
+    if (lower.find("zunemusic") != string::npos) return "Media Player";
+    if (lower == "chrome.exe") return "Chrome";
+    if (lower == "msedge.exe") return "Microsoft Edge";
+    if (lower == "firefox.exe") return "Firefox";
+    if (lower == "vlc.exe") return "VLC";
+    auto package = source.find('_');
+    if (package != string::npos) source.resize(package);
+    if (lower.size() > 4 && lower.substr(lower.size()-4) == ".exe" && source.size() > 4)
+        source.resize(source.size()-4);
+    return source.empty() ? "PC media" : source;
+}
 void music() {
     title("Music");
 #ifdef _WIN32
@@ -486,33 +504,50 @@ void music() {
         root, 516, 66, 260, 48, ai.companion, [] { go(Companion); }, panel, Icon::right,
         ai.hostOnline ? violet : dim);
     auto card = rect(root, 24, 131, 752, 264, panel, 18);
+    outline(card, stroke);
     auto cover = rect(card, 22, 22, 220, 220, 0x301662, 16);
-    lv_obj_set_style_bg_grad_color(cover, col(0x9900ee), 0);
+    lv_obj_set_style_bg_grad_color(cover, col(0x7500c4), 0);
     lv_obj_set_style_bg_grad_dir(cover, LV_GRAD_DIR_VER, 0);
+    const bool active = ai.hostOnline && ai.mediaReady && !ai.track.empty() &&
+        ai.track != "Nothing playing" && ai.track != "No player" && ai.track != "Player offline";
+    const char* state = !ai.hostOnline ? "Connecting" : !ai.mediaReady ? "Limited controls" :
+        !active ? "No active player" : ai.playing ? "Playing" : "Paused";
     for (int j = 0; j < 17; j++) {
         int n = 10 + int(50 * fabs(sin(j * .72)) * sin((j + 1) * .172)) * 2;
-        rect(cover, 19 + 11 * j, 110 - n / 2, 6, n, j % 3 ? 0xe4caff : 0xffb2ef, 3);
+        rect(cover, 19 + 11 * j, 99 - n / 2, 6, n,
+             active && ai.playing ? (j % 3 ? 0xe4caff : 0xffb2ef) : 0xb698db, 3);
     }
-    label(card, 266, 35, 459, !ai.hostOnline ? "Connecting to your PC" : ai.track, 24, fg,
-          LV_TEXT_ALIGN_CENTER);
-    label(card, 266, 77, 459, !ai.hostOnline ? "Check the PC music link" : ai.artist, 16, dim,
-          LV_TEXT_ALIGN_CENTER);
+    auto badge = rect(cover, 12, 168, 196, 38, 0x2b1644, 12);
+    rect(badge, 13, 15, 8, 8, active && ai.playing ? 0x79ddc6 : 0xba9ce3, 4);
+    label(badge, 27, 10, 161, state, 16, 0xf0e6ff, LV_TEXT_ALIGN_CENTER);
+    string titleText = !ai.hostOnline ? "Connecting to your PC" : ai.track;
+    bool longTitle = lv_text_get_width(titleText.c_str(), titleText.size(), &lv_font_montserrat_24, 0) > 459;
+    auto track = label(card, 266, longTitle ? 15 : 36, 459, titleText, 24, fg, LV_TEXT_ALIGN_CENTER);
+    if (longTitle) lv_obj_set_height(track, 62); // Two lines, ellipsis if still longer.
+    label(card, 266, 82, 459, !ai.hostOnline ? "Check the PC music link" : ai.artist,
+          16, dim, LV_TEXT_ALIGN_CENTER);
     const char* cmd[] = {"quieter", "previous", "toggle", "next", "louder"};
+    const char* captions[] = {"Vol -", "Previous", ai.playing ? "Pause" : "Play", "Next", "Vol +"};
     Image glyphs[] = {Icon::minus, Icon::prev, ai.playing ? Icon::pause : Icon::play, Icon::next,
                       Icon::plus};
-    for (int i = 0; i < 5; i++)
-        button(
-            card, 293 + 84 * i, 122, 68, 64, "", [c = string(cmd[i])] { ai.media(c); },
+    for (int i = 0; i < 5; i++) {
+        button(card, 293 + 84 * i, 122, 68, 64, "", [c = string(cmd[i])] { ai.media(c); },
             i == 2 ? accent : soft, glyphs[i]);
+        label(card, 286 + 84 * i, 189, 82, captions[i], 14, dim, LV_TEXT_ALIGN_CENTER);
+    }
     if(ai.sources>1){
-        button(card,273,202,441,47,"Switch player ("+to_string(ai.sources)+")",[]{ai.media("source");},soft,Icon::music);
-    }else label(card, 273, 207, 441,
-          #ifdef _WIN32
-          ai.mediaSource.empty()?(ai.mediaBackend.empty()?"Playback on your PC":ai.mediaBackend):ai.mediaSource,
+        button(card,273,214,441,37,"Switch player ("+to_string(ai.sources)+")",[]{ai.media("source");},
+            soft,Icon::music);
+    }else {
+#ifdef _WIN32
+        string source = ai.mediaSource.empty() ? (ai.mediaBackend.empty()?"Playback on your PC":ai.mediaBackend)
+                                             : "Player: " + playerName(ai.mediaSource);
 #else
-          cfg.demo ? "Simulated volume   " + to_string(ai.volume) + "%" : "Volume and playback on PC",
- #endif
-          14, dim, LV_TEXT_ALIGN_CENTER);
+        string source = cfg.demo ? "Simulated volume   " + to_string(ai.volume) + "%" :
+            (ai.mediaSource.empty()?"Volume and playback on PC":"Player: "+playerName(ai.mediaSource));
+#endif
+        label(card, 273, 224, 441, source, 14, dim, LV_TEXT_ALIGN_CENTER);
+    }
 }
 void systemPage() {
     title("PC monitor");
@@ -973,6 +1008,8 @@ void draw() {
         bind(cover, wake);
         if (current == Saver)
             clockLabel = label(cover, 100, 160, 490, "", 48, violet, LV_TEXT_ALIGN_CENTER);
+        // Force the first clock draw even if this minute is unchanged since Desk.
+        updateClock(true);
         update();
         return;
     }
@@ -1039,9 +1076,13 @@ void draw() {
         }
         nav();
     }
-    toast = rect(root, 178, current == Editor ? 166 : 290, 444, 46, 0x392056, 12);
+    // Keep Music notifications out of the playback controls and source selector.
+    int toastWidth = current == Music ? 330 : 444;
+    toast = rect(root, current == Music ? 174 : 178,
+                 current == Editor ? 166 : current == Music ? 67 : 290,
+                 toastWidth, 46, 0x392056, 12);
     outline(toast, violet);
-    toastLabel = label(toast, 8, 12, 426, "", 16, fg, LV_TEXT_ALIGN_CENTER);
+    toastLabel = label(toast, 8, 12, toastWidth - 18, "", 16, fg, LV_TEXT_ALIGN_CENTER);
     lv_obj_add_flag(toast, LV_OBJ_FLAG_HIDDEN);
     updateClock(true);
     update();
