@@ -87,6 +87,12 @@ void go(Page p) {
     if (current != p)
         ai.notice.clear();
     current = p;
+#ifdef _WIN32
+    if((p==Music||p==System)&&!ai.hostOnline){
+        if(Device::startCompanion()){ai.hostAt=lv_tick_get();}
+        else ai.notify("PC link missing: extract the full ZIP");
+    }
+#endif
     dirty = true;
     lastTouch = lv_tick_get();
 }
@@ -469,9 +475,9 @@ void focus() {
 void music() {
     title("Music");
 #ifdef _WIN32
-    if(!ai.hostOnline && cfg.host=="http://127.0.0.1:8765") {
-        button(root,516,66,260,48,"Start PC music link",[]{
-            if(Device::startCompanion()){ai.hostAt=0;ai.notify("Starting PC music link");}
+    if(!ai.hostOnline) {
+        button(root,516,66,260,48,"Reconnect PC link",[]{
+            if(Device::startCompanion()){ai.hostAt=lv_tick_get();ai.notify("Starting PC music link");}
             else ai.notify("BOER-PC.exe is missing");
         },accent,Icon::music);
     } else
@@ -487,9 +493,9 @@ void music() {
         int n = 10 + int(50 * fabs(sin(j * .72)) * sin((j + 1) * .172)) * 2;
         rect(cover, 19 + 11 * j, 110 - n / 2, 6, n, j % 3 ? 0xe4caff : 0xffb2ef, 3);
     }
-    label(card, 266, 35, 459, !ai.hostOnline ? "Companion offline" : ai.track, 24, fg,
+    label(card, 266, 35, 459, !ai.hostOnline ? "Connecting to your PC" : ai.track, 24, fg,
           LV_TEXT_ALIGN_CENTER);
-    label(card, 266, 77, 459, !ai.hostOnline ? "Start the PC link or check its address" : ai.artist, 16, dim,
+    label(card, 266, 77, 459, !ai.hostOnline ? "Check the PC music link" : ai.artist, 16, dim,
           LV_TEXT_ALIGN_CENTER);
     const char* cmd[] = {"quieter", "previous", "toggle", "next", "louder"};
     Image glyphs[] = {Icon::minus, Icon::prev, ai.playing ? Icon::pause : Icon::play, Icon::next,
@@ -502,7 +508,7 @@ void music() {
         button(card,273,202,441,47,"Switch player ("+to_string(ai.sources)+")",[]{ai.media("source");},soft,Icon::music);
     }else label(card, 273, 207, 441,
           #ifdef _WIN32
-          ai.mediaSource.empty()?"Playback on your PC":ai.mediaSource,
+          ai.mediaSource.empty()?(ai.mediaBackend.empty()?"Playback on your PC":ai.mediaBackend):ai.mediaSource,
 #else
           cfg.demo ? "Simulated volume   " + to_string(ai.volume) + "%" : "Volume and playback on PC",
  #endif
@@ -802,7 +808,7 @@ void companion() {
             return true;
         });
     });
-    row(4, "Service", ai.companion, [] { ai.hostAt = lv_tick_get(); });
+    row(4, "PC music link", ai.companion, [] { ai.hostAt = lv_tick_get(); });
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
@@ -1159,6 +1165,7 @@ void tick() {
     }
 }
 } // namespace App
+
 
 
 
