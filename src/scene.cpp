@@ -387,7 +387,13 @@ void animal(int ms, Mood mood) {
         pill(164, y, 71, 65, 27, ink);
         pill(166, y + 2, 67, 60, 25, shade);
         pill(168, y + 3, 63, 54, 23, body);
+        // Sunlit feather tuft, crown and a small soft cheek patch.
+        line(195, y + 2, 190, y - 6, 3, shade);
+        line(197, y + 2, 199, y - 8, 3, body);
+        line(200, y + 2, 207, y - 4, 3, highlight);
         pill(177, y + 6, 36, 10, 5, highlight);
+        pill(178, y + 38, 10, 5, 2, 0xffb762);
+        pill(214, y + 38, 10, 5, 2, 0xffb762);
     } else {
         pill(226, 86 - sway, 29, 17, 8, ink);
         pill(229, 88 - sway, 23, 12, 6, shade);
@@ -424,6 +430,12 @@ void animal(int ms, Mood mood) {
         pill(184, y + 42, 32, h + 7, 5, 0xa15022);
         pill(186, y + 41, 28, h + 5, 5, 0xff8d31);
         box(190, y + 44, 20, 2, 0xffc266);
+        if (speak) {
+            pill(190, y + 48, 20, std::max(2, h - 2), 2, 0x71321e);
+            box(194, y + 50 + h / 3, 12, 2, 0xf9ae64);
+        } else {
+            box(191, y + 49, 18, 1, 0xb45c24);
+        }
     } else {
         pill(196, y + 39, 8, 5, 2, 0xb66c9e);
         if (speak) pill(195, y + 46, 10, 4 + (ms / 170 % 2) * 4, 2, ink);
@@ -545,6 +557,24 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
         }
     return &small;
 }
+const lv_image_dsc_t* portrait(int selected) {
+    // Distinct, stable buffers allow all three previews to coexist on screen.
+    static Pixel faces[3][64 * 54];
+    static lv_image_dsc_t cards[3]{};
+    selected = std::clamp(selected, 0, 2);
+    auto& card = cards[selected];
+    if (!card.data) {
+        int old = character;
+        character = selected;
+        const auto* image = avatar(900, Mood::Idle);
+        character = old;
+        if (!image) return nullptr;
+        card = *image;
+        memcpy(faces[selected], image->data, sizeof(faces[selected]));
+        card.data = reinterpret_cast<const uint8_t*>(faces[selected]);
+    }
+    return &card;
+}
 void animate(lv_obj_t* view, uint32_t ms, Mood state) {
     if (!screen || !view)
         return;
@@ -557,3 +587,4 @@ void animate(lv_obj_t* view, uint32_t ms, Mood state) {
     lv_obj_invalidate_area(view, &area);
 }
 } // namespace Scene
+
