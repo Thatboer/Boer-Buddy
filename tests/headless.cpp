@@ -207,6 +207,10 @@ void navTest() {
               restored.wakeWord == "hey duck" && restored.provider == "Ollama",
           "persistence");
     click(154, 366, "Saver");
+    unsigned clockPixels = 0;
+    for (auto& row : pixels) for (auto pixel : row) if (pixel) ++clockPixels;
+    check(clockPixels > 100, "screensaver clock visible immediately");
+    check(brightness == 20, "screensaver brightness");
     click(418, 210, "Display");
     click(682, 31, "Sleep");
     check(brightness == 0, "screen off");
@@ -352,6 +356,7 @@ int main(int argc, char** argv) {
     lv_deinit();
     cout << "PASS" << endl;
 }
+
 
 
 
