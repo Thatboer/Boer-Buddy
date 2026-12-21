@@ -343,7 +343,8 @@ void Assistant::handle(const Event& e) {
         changed |= mediaChanged || e.kind == Media;
     } else if (e.kind == Record) {
         if (!ok && recording)
-            fail("No microphone on companion");
+            fail(e.status == 404 ? "Voice service not configured" : e.status == 0 ?
+                "Voice PC link unavailable" : "Microphone unavailable");
     } else if (e.kind == Transcribe || e.kind == Wake) {
         if (e.kind == Wake) {
             wakePending = false;
@@ -354,7 +355,8 @@ void Assistant::handle(const Event& e) {
         string text = d["text"] | "";
         if (!ok || text.empty()) {
             if (e.kind == Transcribe)
-                fail("No speech received");
+                fail(e.status == 404 ? "Voice service not configured" : e.status == 0 ?
+                    "Voice PC link unavailable" : "No speech received");
             return;
         }
         ask(text, true);
