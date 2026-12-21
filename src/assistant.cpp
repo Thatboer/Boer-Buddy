@@ -95,6 +95,9 @@ void Assistant::resetLink() {
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
     mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;
+#ifndef ARDUINO
+    artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
+#endif
     playing = false;
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
@@ -230,6 +233,18 @@ void Assistant::handle(const Event& e) {
     if (e.id != generation)
         return;
     bool ok = e.status == 200;
+#ifndef ARDUINO
+    if (e.kind == Artwork) {
+        artworkPending = false;
+        if (artworkRequested == artworkId && !artworkId.empty() &&
+            ok && e.data.size() == artworkBytes) {
+            artwork = e.data;
+            changed = true;
+        }
+        artworkAt = now() + (ok ? 1000 : 4000);
+        return;
+    }
+#endif
     JsonDocument d;
     if (ok && e.kind != Chat)
         ok = !deserializeJson(d, e.data);
@@ -339,6 +354,18 @@ void Assistant::handle(const Event& e) {
                 notify(d["result"] | "Command sent");
         } else if (e.kind == Media)
             notify("Media unavailable");
+#ifndef ARDUINO
+        string newArt = ok ? string(d["artwork_id"] | "") : "";
+        // Only allow a fixed hash path. Never follow a media provider's arbitrary URL.
+        if (newArt.size()!=64 || newArt.find_first_not_of("0123456789abcdef")!=string::npos)
+            newArt.clear();
+        if (newArt!=artworkId) {
+            artworkId=std::move(newArt);
+            artwork.clear();
+            artworkAt=now();
+            mediaChanged=true;
+        }
+#endif
         hostAt = now() + (ok ? 1500 : 2500);
         changed |= mediaChanged || e.kind == Media;
     } else if (e.kind == Record) {
@@ -375,6 +402,13 @@ void Assistant::tick(bool wantHost) {
         handle(event);
     if (!notice.empty() && due(noticeEnd))
         notice.clear();
+#ifndef ARDUINO
+    if (wantHost && hostOnline && !artworkId.empty() && artwork.empty() &&
+        !artworkPending && !mediaPending && due(artworkAt)) {
+        artworkRequested=artworkId;
+        artworkPending=enqueue({Artwork,generation,pcBase(cfg)+"/media/artwork/"+artworkRequested,""});
+    }
+#endif
 #ifdef _WIN32
     // Music and PC status are independent of the AI demo toggle.
     if (wantHost && !checking && !mediaPending && due(hostAt) && Device::linked())
