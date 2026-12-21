@@ -28,12 +28,13 @@ enum Page {
     Asleep,
     Saver,
     Appearance,
-    Backends
+    Backends,
+    SkinEditor
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends"};
-const char* characters[] = {"BOER Robot", "Yellow Duck", "Violet Cat"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview"};
+const char* characters[] = {"BOER Robot", "Yellow Duck", "Violet Cat", "Custom skin"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
 Assistant ai;
@@ -41,6 +42,9 @@ Settings& cfg = ai.cfg;
 Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
 Mood preview = Mood::Idle;
 bool dirty = true;
+#ifndef ARDUINO
+bool draftSlim = false, skinApplied = false;
+#endif
 int previousTab = -1;
 unsigned lastTouch = 0, lastFrame = 0, lastSec = 0, frames = 0, fps = 0;
 string draft, fieldName, initial, ssid, password;
@@ -71,6 +75,14 @@ struct Timer {
     }
 } timer;
 void go(Page p) {
+#ifndef ARDUINO
+    if (current == SkinEditor && p != SkinEditor && !skinApplied) {
+        Device::loadSkin();
+        Scene::setSlim(cfg.skinSlim);
+        if(cfg.character == 3 && !Scene::hasSkin()) cfg.character=0;
+        Scene::setCharacter(cfg.character);
+    }
+#endif
     if (current != p)
         ai.notice.clear();
     current = p;
@@ -454,6 +466,14 @@ void focus() {
 }
 void music() {
     title("Music");
+#ifdef _WIN32
+    if(!ai.hostOnline && cfg.host=="http://127.0.0.1:8765") {
+        button(root,516,66,260,48,"Start PC music link",[]{
+            if(Device::startCompanion()){ai.hostAt=0;ai.notify("Starting PC music link");}
+            else ai.notify("BOER-PC.exe is missing");
+        },accent,Icon::music);
+    } else
+#endif
     button(
         root, 516, 66, 260, 48, ai.companion, [] { go(Companion); }, panel, Icon::right,
         ai.hostOnline ? violet : dim);
@@ -467,7 +487,7 @@ void music() {
     }
     label(card, 266, 35, 459, !ai.hostOnline ? "Companion offline" : ai.track, 24, fg,
           LV_TEXT_ALIGN_CENTER);
-    label(card, 266, 77, 459, !ai.hostOnline ? "Check the companion address" : ai.artist, 16, dim,
+    label(card, 266, 77, 459, !ai.hostOnline ? "Start the PC link or check its address" : ai.artist, 16, dim,
           LV_TEXT_ALIGN_CENTER);
     const char* cmd[] = {"quieter", "previous", "toggle", "next", "louder"};
     Image glyphs[] = {Icon::minus, Icon::prev, ai.playing ? Icon::pause : Icon::play, Icon::next,
@@ -476,8 +496,14 @@ void music() {
         button(
             card, 293 + 84 * i, 122, 68, 64, "", [c = string(cmd[i])] { ai.media(c); },
             i == 2 ? accent : soft, glyphs[i]);
-    label(card, 273, 207, 441,
+    if(ai.sources>1){
+        button(card,273,202,441,47,"Switch player ("+to_string(ai.sources)+")",[]{ai.media("source");},soft,Icon::music);
+    }else label(card, 273, 207, 441,
+          #ifdef _WIN32
+          ai.mediaSource.empty()?"Playback on your PC":ai.mediaSource,
+#else
           cfg.demo ? "Simulated volume   " + to_string(ai.volume) + "%" : "Volume and playback on PC",
+ #endif
           14, dim, LV_TEXT_ALIGN_CENTER);
 }
 void systemPage() {
@@ -505,12 +531,23 @@ void row(int i, string name, string value, Fn fn, Color color = violet) {
 }
 void settings() {
     title("Settings", Desk, true);
-    button(root, 536, 68, 240, 46, "Characters", [] { go(Appearance); }, soft, Icon::spark);
-    row(0, "AI connections", ai.status, [] { go(Server); });
-    row(1, "Companion", cfg.voice ? "Voice enabled" : "PC, music and voice", [] { go(Companion); });
-    row(2, "Wi-Fi", cfg.ssid.empty() ? "Network" : cfg.ssid, [] { go(Wireless); });
-    row(3, "Display and clock", to_string(cfg.brightness) + "%", [] { go(Display); });
-    row(4, "Diagnostics", "Device and animation tests", [] { go(Diagnostics); });
+    const char* headings[]={"AI connections","Avatars","Voice & PC link","Network","Display & clock","Diagnostics"};
+    string values[]={cfg.demo?"Demo mode":ai.status,characters[cfg.character],
+        cfg.wake?"Wake word: "+cfg.wakeWord:"Wake word, music and voice",
+        cfg.ssid.empty()?"Wi-Fi and connection":cfg.ssid,
+        to_string(cfg.brightness)+"% brightness","Device and animation tests"};
+    Image icons[]={Icon::chat,Icon::spark,Icon::music,Icon::wifi,Icon::monitor,Icon::settings};
+    Page pages[]={Server,Appearance,Companion,Wireless,Display,Diagnostics};
+    for(int i=0;i<6;i++){
+        auto tile=rect(root,24+(i%2)*382,124+(i/2)*93,370,83,panel,14);
+        outline(tile,stroke);
+        auto chip=rect(tile,14,19,46,46,soft,12);
+        icon(chip,11,11,icons[i],violet);
+        label(tile,76,15,252,headings[i],20);
+        label(tile,76,47,252,values[i],14,dim);
+        icon(tile,337,30,Icon::right,dim);
+        bind(tile,[page=pages[i]]{go(page);});
+    }
 }
 void setEndpoint(bool host, string initialValue = "", string provider = "Custom") {
     edit(host ? "Companion address" : "AI API base", initialValue.empty() ? (host ? cfg.host : cfg.server) : initialValue,
@@ -544,24 +581,71 @@ void setEndpoint(bool host, string initialValue = "", string provider = "Custom"
              return true;
          });
 }
+#ifndef ARDUINO
+void skinEditor() {
+    title("Skin preview", Appearance, true);
+    auto stage=rect(root,24,124,340,273,0x0d0918,16);
+    outline(stage,stroke);
+    if(Scene::hasSkin()){
+        auto face=lv_image_create(stage);
+        lv_image_set_src(face,Scene::portrait(3));
+        lv_image_set_scale(face,800);
+        lv_obj_set_pos(face,138,88);
+        label(stage,10,232,320,"Minecraft skin preview",16,dim,LV_TEXT_ALIGN_CENTER);
+    } else {
+        label(stage,14,92,312,"Import a skin PNG",24,fg,LV_TEXT_ALIGN_CENTER);
+        label(stage,14,131,312,"64 x 64 or legacy 64 x 32",16,dim,LV_TEXT_ALIGN_CENTER);
+    }
+    button(root,382,124,394,62,"Choose skin PNG",[]{
+        int result=Device::chooseSkin();
+        if(result<0) ai.notify("Choose a valid Minecraft PNG skin");
+        if(result>0){Scene::setSlim(draftSlim);refresh();}
+    },soft,Icon::spark);
+    label(root,388,203,370,"Arm style",16,dim);
+    button(root,382,230,190,51,"Classic",[]{draftSlim=false;Scene::setSlim(false);refresh();},draftSlim?soft:accent);
+    button(root,584,230,192,51,"Slim",[]{draftSlim=true;Scene::setSlim(true);refresh();},draftSlim?accent:soft);
+    label(root,388,294,370,"Skin stays on this device.",14,dim);
+    button(root,382,346,394,51,"Use this avatar",[]{
+        if(!Scene::hasSkin()){ai.notify("Choose a skin first");return;}
+        if(!Device::saveSkin()){ai.notify("Skin could not be saved");return;}
+        cfg.skinSlim=draftSlim;cfg.character=3;Scene::setCharacter(3);skinApplied=true;save();go(Appearance);
+    },Scene::hasSkin()?accent:soft,Icon::spark);
+}
+#endif
 void appearance() {
     title("Characters", SettingsPage, true);
-    const Color accents[] = {0xb38aff, 0xffd34e, 0xd7abff};
-    for (int i = 0; i < 3; i++) {
+    const Color accents[] = {0xb38aff, 0xffd34e, 0xd7abff,0x65e3cd};
+#ifdef ARDUINO
+    const int count=3,width=244,step=254;
+#else
+    const int count=4,width=179,step=191;
+#endif
+    for (int i = 0; i < count; i++) {
         const bool selected = cfg.character == i;
-        auto card = rect(root, 24 + i * 254, 124, 244, 218, selected ? 0x30204b : panel, 16);
+        auto card = rect(root, 24 + i * step, 124, width, 218, selected ? 0x30204b : panel, 16);
         outline(card, selected ? accents[i] : stroke);
-        auto artBox = rect(card, 55, 14, 134, 112, 0x0d0918, 15);
-        auto face = lv_image_create(artBox);
-        lv_image_set_src(face, Scene::portrait(i));
-        lv_obj_set_pos(face, 35, 29);
-        lv_image_set_scale(face, 512);
-        lv_obj_remove_flag(face, LV_OBJ_FLAG_CLICKABLE);
-        label(card, 8, 141, 228, characters[i], 20, fg, LV_TEXT_ALIGN_CENTER);
-        auto tag = rect(card, 19, 177, 206, 30, selected ? 0x432961 : 0x21182f, 9);
-        label(tag, 4, 7, 198, selected ? "Selected" : "Tap to select",
+        auto artBox = rect(card, (width-134)/2, 14, 134, 112, 0x0d0918, 15);
+        bool ready=true;
+#ifndef ARDUINO
+        ready=i!=3||Scene::hasSkin();
+#endif
+        if(ready){
+            auto face = lv_image_create(artBox);
+            lv_image_set_src(face, Scene::portrait(i));
+            lv_obj_set_pos(face, 35, 29);
+            lv_image_set_scale(face, 512);
+            lv_obj_remove_flag(face, LV_OBJ_FLAG_CLICKABLE);
+        }else{
+            label(artBox,0,26,134,"+",48,violet,LV_TEXT_ALIGN_CENTER);
+        }
+        label(card, 4, 141, width-8, characters[i], 16, fg, LV_TEXT_ALIGN_CENTER);
+        auto tag = rect(card, 10, 177, width-20, 30, selected ? 0x432961 : 0x21182f, 9);
+        label(tag, 4, 7, width-28, selected ? "Selected" : i==3?(ready?"Edit skin":"Import PNG"):"Tap to select",
               14, selected ? accents[i] : dim, LV_TEXT_ALIGN_CENTER);
         bind(card, [i] {
+#ifndef ARDUINO
+            if(i==3){draftSlim=cfg.skinSlim;skinApplied=false;Scene::setSlim(draftSlim);go(SkinEditor);return;}
+#endif
             cfg.character = i;
             Scene::setCharacter(i);
             save();
@@ -928,6 +1012,11 @@ void draw() {
         case Backends:
             backends();
             break;
+#ifndef ARDUINO
+        case SkinEditor:
+            skinEditor();
+            break;
+#endif
         default:
             break;
         }
@@ -943,6 +1032,11 @@ void draw() {
 } // namespace
 void start() {
     Device::load(cfg);
+#ifndef ARDUINO
+    Device::loadSkin();
+    Scene::setSlim(cfg.skinSlim);
+    if(cfg.character==3&&!Scene::hasSkin())cfg.character=0;
+#endif
     Scene::setCharacter(cfg.character);
     Device::light(cfg.brightness);
 #ifdef _WIN32
@@ -1054,5 +1148,6 @@ void tick() {
     }
 }
 } // namespace App
+
 
 
