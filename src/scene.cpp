@@ -16,6 +16,7 @@ constexpr C ink = 0x120c28, lilac = 0xb38aff, white = 0xfff5ff, pink = 0xff8fbf;
 Pixel *base, *work, *screen;
 lv_image_dsc_t desc{};
 unsigned seed;
+int character = 0;
 int rnd(int n) {
     seed = seed * 1664525u + 1013904223u;
     return (seed >> 8) % n;
@@ -260,7 +261,7 @@ void room() {
     plant(378, 108, 16);
     book(355, 124, 45, 9, 0x513288);
 }
-void assistant(int ms, Mood mood) {
+void robot(int ms, Mood mood) {
     bool off = mood == Mood::Disconnected, err = mood == Mood::Error, listen = mood == Mood::Listening;
     bool talk = mood == Mood::Speaking, think = mood == Mood::Processing;
     C light = off ? 0xa49cb9 : err ? 0xff6585 : listen ? 0x4bf7db : 0xad83ff;
@@ -360,6 +361,96 @@ void assistant(int ms, Mood mood) {
     shine(152, 39 + beat, 2 + ((ms / 500) % 2), 0xffbbff);
     shine(252, 50 - beat, 2, white);
 }
+// Original stylized yellow duck and violet cat, with the same bounded animation region.
+void animal(int ms, Mood mood) {
+    const bool duck = character == 1, speak = mood == Mood::Speaking;
+    const bool listen = mood == Mood::Listening, think = mood == Mood::Processing;
+    const bool off = mood == Mood::Disconnected, err = mood == Mood::Error;
+    const int y = 39 + int(2.5f * sinf(ms * .003f)) + (off ? 5 : 0);
+    const C body = duck ? 0xffd437 : 0xc7a1eb;
+    const C shade = duck ? 0xd98918 : 0x8563b1;
+    const C highlight = duck ? 0xffef90 : 0xe6ceff;
+    const C signal = err ? 0xff6585 : listen ? 0x4bf7db : 0xad83ff;
+    pill(153, 116, 94, 12, 6, 0x2b1d44);
+    // Tail and body, with subtle wing/tail motion when speaking.
+    int sway = speak ? (ms / 180 % 2) * 5 : 0;
+    if (duck) {
+        pill(225, 86 - sway, 30, 25, 10, ink);
+        pill(227, 88 - sway, 25, 20, 8, shade);
+        pill(156, 77, 88, 43, 19, ink);
+        pill(158, 79, 84, 39, 18, shade);
+        pill(161, 80, 78, 34, 16, body);
+        pill(211, 87 - sway, 27, 21, 9, shade);
+        pill(213, 86 - sway, 22, 18, 8, highlight);
+        pill(170, 115, 25, 9, 4, 0xf78a29);
+        pill(205, 115, 25, 9, 4, 0xf78a29);
+        pill(164, y, 71, 65, 27, ink);
+        pill(166, y + 2, 67, 60, 25, shade);
+        pill(168, y + 3, 63, 54, 23, body);
+        pill(177, y + 6, 36, 10, 5, highlight);
+    } else {
+        pill(226, 86 - sway, 29, 17, 8, ink);
+        pill(229, 88 - sway, 23, 12, 6, shade);
+        pill(165, 84, 70, 36, 15, ink);
+        pill(167, 86, 66, 32, 14, body);
+        for (int k : {0, 1}) {
+            int x = k ? 216 : 168;
+            for (int i = 0; i < 25; i++) {
+                int w = i / 2 + 1;
+                box(x - w / 2, y - 13 + i, w, 1, ink);
+                if (i > 4) box(x - w / 2 + 1, y - 13 + i, std::max(0, w - 2), 1, shade);
+            }
+        }
+        pill(160, y + 6, 80, 56, 22, ink);
+        pill(162, y + 8, 76, 52, 20, body);
+        pill(174, y + 10, 47, 9, 4, highlight);
+        pill(168, 109, 27, 13, 6, highlight);
+        pill(205, 109, 27, 13, 6, highlight);
+    }
+    for (int k : {0, 1}) {
+        int x = k ? 215 : 185, cy = y + 30 - (think ? 4 : 0);
+        if (err) {
+            line(x - 4, cy - 4, x + 4, cy + 4, 2, ink);
+            line(x + 4, cy - 4, x - 4, cy + 4, 2, ink);
+        } else {
+            int h = off || ms % 3900 < 120 ? 2 : listen ? 15 : 12;
+            pill(x - 4, cy - h / 2, 8, h, std::min(4, h / 2), ink);
+            if (h > 5) box(x - 2, cy - h / 2 + 2, 3, 3, white);
+        }
+        pill(x - 8, y + 40, 9, 4, 2, duck ? 0xf69651 : pink);
+    }
+    if (duck) {
+        int h = speak ? 8 + int(3 * sinf(ms * .023f)) : 6;
+        pill(184, y + 42, 32, h + 7, 5, 0xa15022);
+        pill(186, y + 41, 28, h + 5, 5, 0xff8d31);
+        box(190, y + 44, 20, 2, 0xffc266);
+    } else {
+        pill(196, y + 39, 8, 5, 2, 0xb66c9e);
+        if (speak) pill(195, y + 46, 10, 4 + (ms / 170 % 2) * 4, 2, ink);
+        else {
+            line(200, y + 44, 196, y + 48, 1, ink);
+            line(200, y + 44, 204, y + 48, 1, ink);
+        }
+        for (int k : {0, 1}) {
+            int x = k ? 226 : 173;
+            line(x, y + 42, x + (k ? 8 : -8), y + 40, 1, shade);
+            line(x, y + 46, x + (k ? 8 : -8), y + 48, 1, shade);
+        }
+    }
+    if (think) for (int i = 0; i < 3; i++)
+        pill(230 + i * 6, y - 5 - ((ms / 160 % 3 == i) ? 3 : 0), 3, 3, 1, signal);
+    if (listen || speak) {
+        for (int i = 0; i < 3; i++) {
+            int h = 4 + int(4 + 4 * sinf(ms * .013f + i));
+            pill(247 + i * 5, y + 30 - h / 2, 2, h, 1, signal);
+        }
+    }
+    if (off || err) pill(197, 103, 6, 6, 3, off ? 0xaaa0b8 : signal);
+}
+void assistant(int ms, Mood mood) {
+    if (character == 0) robot(ms, mood);
+    else animal(ms, mood);
+}
 void digits(int h, int m) {
     static const char* maps[] = {"6999996", "2622227", "691248f", "e11611e", "1359f11",
                                  "f8e1196", "688e996", "f112444", "6996996", "6997116"};
@@ -402,6 +493,7 @@ void live(uint32_t t, Mood state) {
     expand(105, 0, 270, 132);
 }
 } // namespace
+void setCharacter(int selected) { character = std::clamp(selected, 0, 2); }
 const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool showTime) {
     if (!screen) {
 #ifdef ARDUINO
