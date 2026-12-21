@@ -11,6 +11,9 @@ struct Settings {
 std::string encode(const Settings&);
 bool decode(Settings&, const std::string&);
 namespace Device {
+#ifdef _WIN32
+bool chatgptConnect();
+#endif
 void load(Settings&);
 bool save(const Settings&);
 void join(const std::string& ssid, const std::string& password);
@@ -25,3 +28,4 @@ void key(uint32_t code);
 void activity();
 const char* page();
 } // namespace App
+
