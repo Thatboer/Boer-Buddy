@@ -1,4 +1,5 @@
 #include "assistant.hpp"
+#include "widgets.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -98,6 +99,18 @@ void init() {
     App::start();
     run(450);
     snap("Welcome");
+}
+void typographyTest() {
+    // Exact issue seen in a live ChatGPT reply: curly punctuation was a missing-glyph box.
+    std::string raw = u8"BOER Buddy’s ready… “Hello!”";
+    check(UI::displayText(raw) == "BOER Buddy's ready... \"Hello!\"", "smart punctuation");
+    check(UI::displayText("Hello\xe2\x80") == "Hello", "incomplete streamed UTF-8");
+    check(UI::displayText(u8"Hello🦆").find('?') != std::string::npos,
+          "unsupported glyphs are explicit rather than blank boxes");
+    auto scratch = lv_obj_create(lv_screen_active());
+    auto sample = UI::label(scratch,0,0,400,raw,16,UI::fg,LV_TEXT_ALIGN_LEFT,true);
+    check(std::string(lv_label_get_text(sample)) == "BOER Buddy's ready... \"Hello!\"", "actual LVGL label normalization");
+    lv_obj_delete(scratch);
 }
 void navTest() {
     click(150, 374, "Editor");
@@ -317,6 +330,7 @@ int main(int argc, char** argv) {
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     init();
+    typographyTest();
     connectionSafetyTest();
     std::vector<uint8_t> fixture(128*128*4,255);
     check(!Scene::setSkin(fixture.data(),65,64),"reject arbitrary PNG dimension");
