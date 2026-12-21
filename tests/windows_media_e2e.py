@@ -8,6 +8,7 @@ import json
 import pathlib
 import queue
 import subprocess
+import struct
 import sys
 import time
 import tkinter as tk
@@ -116,6 +117,43 @@ def settle(seconds=3.5):
         pump()
         time.sleep(.03)
 
+def capture(name):
+    # Capture the actual packaged simulator through its Windows client drawing path.
+    rect = wintypes.RECT()
+    assert user32.GetClientRect(panel, ctypes.byref(rect))
+    w, h = rect.right, rect.bottom
+    gdi = ctypes.windll.gdi32
+    gdi.CreateCompatibleDC.argtypes = (wintypes.HDC,)
+    gdi.CreateCompatibleDC.restype = wintypes.HDC
+    gdi.CreateDIBSection.argtypes = (wintypes.HDC, ctypes.c_void_p, wintypes.UINT,
+                                     ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD)
+    gdi.CreateDIBSection.restype = wintypes.HBITMAP
+    gdi.SelectObject.argtypes = (wintypes.HDC, wintypes.HANDLE)
+    gdi.SelectObject.restype = wintypes.HANDLE
+    gdi.DeleteObject.argtypes = (wintypes.HANDLE,)
+    gdi.DeleteDC.argtypes = (wintypes.HDC,)
+    user32.PrintWindow.argtypes = (wintypes.HWND, wintypes.HDC, wintypes.UINT)
+    info = struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32, 0, w*h*4, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(info)
+    data_ptr = ctypes.c_void_p()
+    dc = gdi.CreateCompatibleDC(None)
+    assert dc
+    bmp = gdi.CreateDIBSection(dc, buf, 0, ctypes.byref(data_ptr), None, 0)
+    assert bmp and data_ptr.value
+    old = gdi.SelectObject(dc, bmp)
+    try:
+        assert user32.PrintWindow(panel, dc, 1), "client capture failed"
+        raw = ctypes.string_at(data_ptr, w*h*4)
+        assert len(set(raw[0::32])) > 12, "blank or invalid screenshot"
+        out = pathlib.Path("windows-visuals")
+        out.mkdir(exist_ok=True)
+        (out / (name + ".bmp")).write_bytes(struct.pack("<2sIHHI", b"BM", 54+len(raw), 0, 0, 54) + info + raw)
+        print("Captured:", name, w, h, flush=True)
+    finally:
+        gdi.SelectObject(dc, old)
+        gdi.DeleteObject(bmp)
+        gdi.DeleteDC(dc)
+
 def click(x, y):
     rect = wintypes.RECT()
     assert user32.GetClientRect(panel, ctypes.byref(rect))
@@ -136,6 +174,17 @@ try:
     sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve())])
     panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Simulator window missing")
     time.sleep(1)
+    capture("Desk")
+    click(754, 28)
+    settle(.4)
+    capture("Settings")
+    click(600, 166)
+    settle(.4)
+    capture("Avatars")
+    click(300, 207)
+    click(590, 375)
+    settle(.5)
+    capture("Yellow-Duck")
     click(549, 447)  # music tab must start its packaged companion
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
@@ -147,6 +196,7 @@ try:
         assert answer.get("result") == "Command accepted", answer
         find_track(track, state)
     settle()
+    capture("Music-Playing")
     click(603, 285)  # next
     find_track(2, True)
     settle()
@@ -156,6 +206,7 @@ try:
     click(520, 285)  # pause
     find_track(1, False)
     settle()
+    capture("Music-Paused")
     click(520, 285)  # resume
     find_track(1, True)
     for command in ("louder", "quieter"):
@@ -163,6 +214,14 @@ try:
         assert state.get("result") == "Windows volume key sent", state
     state = call("/media/source", {})
     assert state["media_ready"] and state["sources"] >= 1, state
+    updater = smtc.display_updater
+    long_title = "An exceptionally long track title with multiple words for the 800 by 480 display visual test"
+    updater.music_properties.title = long_title
+    updater.music_properties.artist = "Artist with a very long name and additional information for the display"
+    updater.update()
+    wait_for(lambda: call("/media/status").get("track") == long_title, 20, "long track metadata missing")
+    settle(5)
+    capture("Music-Long-Track")
     print("PASS: packaged simulator auto-started PC companion, real Windows media metadata, next/previous/pause/resume, volume dispatch and source selection.", flush=True)
 finally:
     if sim is not None:
