@@ -29,7 +29,7 @@ int Net::request(const Job& j, const Sink& sink) {
     if (!session)
         return 0;
     WinHttpSetTimeouts(session, 3000, 4000, 6000,
-                       j.kind == Chat || j.kind == Transcribe || j.kind == Speak ? 45000 : (j.kind == Status || j.kind == Media ? 16000 : 5000));
+                       j.kind == Chat || j.kind == Transcribe || j.kind == Speak ? 45000 : (j.kind == Status || j.kind == Media || j.kind == Artwork ? 16000 : 5000));
     Handle connection{WinHttpConnect(session, host.c_str(), parts.nPort, 0)};
     if (!connection)
         return 0;
@@ -122,7 +122,7 @@ int Net::request(const Job& j, const Sink& sink) {
     cfg.disable_auto_redirect = true;
     cfg.event_handler = incoming;
     cfg.user_data = &stream;
-    cfg.timeout_ms = (j.kind == Chat || j.kind == Transcribe || j.kind == Speak) ? 45000 : (j.kind == Status || j.kind == Media ? 16000 : 5000);
+    cfg.timeout_ms = (j.kind == Chat || j.kind == Transcribe || j.kind == Speak) ? 45000 : (j.kind == Status || j.kind == Media || j.kind == Artwork ? 16000 : 5000);
     auto h = esp_http_client_init(&cfg);
     if (!h)
         return 0;
