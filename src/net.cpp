@@ -26,6 +26,7 @@ string encode(const Settings& s) {
     j["local"] = s.localTime;
     j["character"] = s.character;
     j["skinSlim"] = s.skinSlim;
+    j["skinName"] = s.skinName;
     j["wakeWord"] = s.wakeWord;
     j["provider"] = s.provider;
     string out;
@@ -56,6 +57,10 @@ bool decode(Settings& s, const string& text) {
     s.character = std::clamp(j["character"] | 0, 0, 3);
 #endif
     s.skinSlim = j["skinSlim"] | false;
+    string skinName = j["skinName"] | "Custom skin";
+    s.skinName = !skinName.empty() && skinName.size() <= 24&&
+        skinName.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-") == string::npos &&
+        skinName.find_first_not_of(' ') != string::npos ? skinName : "Custom skin";
     string wake = j["wakeWord"] | "boer";
     s.wakeWord = Net::validWakeWord(wake) ? wake : "boer";
     string provider = j["provider"] | "Custom";
@@ -279,4 +284,5 @@ void shutdown() {
 #endif
 }
 } // namespace Net
+
 
