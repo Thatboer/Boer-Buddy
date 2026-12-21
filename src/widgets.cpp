@@ -21,6 +21,66 @@ const lv_font_t* font(int n) {
     }
 }
 } // namespace
+std::string displayText(const std::string& s, int size) {
+    std::string result;
+    result.reserve(s.size());
+    auto f = font(size);
+    for (size_t i=0; i<s.size();) {
+        unsigned char first = static_cast<unsigned char>(s[i]);
+        if (first < 128) {
+            if (first == '\t') result += "    ";
+            else if (first == '\n' || first >= 32) result += static_cast<char>(first);
+            ++i;
+            continue;
+        }
+        unsigned count = first >= 0xf0 && first <= 0xf4 ? 4 : first >= 0xe0 && first < 0xf0 ? 3 :
+                         first >= 0xc2 && first < 0xe0 ? 2 : 0;
+        if (!count) { result += '?'; ++i; continue; }
+        // A streamed response can end in the middle of a codepoint. Wait for the next fragment.
+        if (i+count > s.size()) break;
+        uint32_t cp = first & (count==2 ? 0x1f : count==3 ? 0x0f : 0x07);
+        bool valid=true;
+        for (unsigned k=1;k<count;k++) {
+            unsigned char part=static_cast<unsigned char>(s[i+k]);
+            if ((part & 0xc0) != 0x80) {valid=false; break;}
+            cp=(cp<<6)|(part&0x3f);
+        }
+        if (!valid || (count==3 && cp<0x800) || (count==4 && cp<0x10000) ||
+            (cp>=0xd800 && cp<=0xdfff) || cp>0x10ffff) {result+='?';++i;continue;}
+        const size_t start=i; i+=count;
+        if (cp==0x2018 || cp==0x2019 || cp==0x201b || cp==0x2032) result += "'";
+        else if (cp==0x201c || cp==0x201d || cp==0x201e || cp==0x2033) result += '"';
+        else if ((cp>=0x2010 && cp<=0x2015) || cp==0x2212) result+='-';
+        else if (cp==0x2026) result+="...";
+        else if (cp==0x2022) result+="*";
+        else if (cp==0xa0 || (cp>=0x2000 && cp<=0x200a) || cp==0x202f || cp==0x205f || cp==0x3000) result+=' ';
+        else if ((cp>=0x200b && cp<=0x200f) || cp==0x2060 || cp==0xfe0e || cp==0xfe0f || cp==0xfeff) continue;
+        else {
+            lv_font_glyph_dsc_t glyph{};
+            if (lv_font_get_glyph_dsc(f,&glyph,cp,0) && !glyph.is_placeholder)
+                result.append(s,start,count);
+            else {
+                // Preserve common Latin words when the display font lacks an accent.
+                const char* replacement=nullptr;
+                if (cp>=0xc0 && cp<=0xc5) replacement="A";
+                else if (cp>=0xe0 && cp<=0xe5) replacement="a";
+                else if (cp==0xc7) replacement="C"; else if (cp==0xe7) replacement="c";
+                else if (cp>=0xc8 && cp<=0xcb) replacement="E"; else if (cp>=0xe8 && cp<=0xeb) replacement="e";
+                else if (cp>=0xcc && cp<=0xcf) replacement="I"; else if (cp>=0xec && cp<=0xef) replacement="i";
+                else if (cp==0xd1) replacement="N"; else if (cp==0xf1) replacement="n";
+                else if ((cp>=0xd2 && cp<=0xd6)||cp==0xd8) replacement="O";
+                else if ((cp>=0xf2 && cp<=0xf6)||cp==0xf8) replacement="o";
+                else if (cp>=0xd9 && cp<=0xdc) replacement="U"; else if (cp>=0xf9 && cp<=0xfc) replacement="u";
+                else if (cp==0xdd || cp==0x178) replacement="Y"; else if (cp==0xfd || cp==0xff) replacement="y";
+                else if (cp==0xc6) replacement="AE"; else if (cp==0xe6) replacement="ae";
+                else if (cp==0xdf) replacement="ss";
+                else if (cp>=0x300 && cp<=0x36f) continue; // unsupported combining mark
+                result += replacement ? replacement : "?";
+            }
+        }
+    }
+    return result;
+}
 Obj reset() {
     auto p = lv_screen_active();
     lv_obj_clean(p);
@@ -62,7 +122,7 @@ Obj label(Obj p, int x, int y, int w, const std::string& text, int size, Color c
     lv_label_set_long_mode(o, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
     if (!wrap)
         lv_obj_set_height(o, font(size)->line_height);
-    lv_label_set_text(o, text.c_str());
+    lv_label_set_text(o, displayText(text,size).c_str());
     return o;
 }
 Obj icon(Obj p, int x, int y, Image src, Color c) {
@@ -94,7 +154,8 @@ Obj button(Obj p, int x, int y, int w, int h, const std::string& s, Fn f, Color 
     lv_obj_set_style_bg_color(o, col(c == accent ? 0xa94aff : 0x493469), LV_STATE_PRESSED);
     if (f)
         bind(o, std::move(f));
-    int width = lv_text_get_width(s.c_str(), s.size(), font(size), 0);
+    auto visible = displayText(s,size);
+    int width = lv_text_get_width(visible.c_str(), visible.size(), font(size), 0);
     if (i)
         icon(o, s.empty() ? (w - 24) / 2 : std::max(6, (w - width - 33) / 2), (h - 24) / 2, i, text);
     if (!s.empty()) {
@@ -134,3 +195,4 @@ void logo(Obj p) {
     label(p, 157, 13, 0, "AI", 24, violet);
 }
 } // namespace UI
+
