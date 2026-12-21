@@ -7,7 +7,10 @@
 struct Assistant {
     Settings cfg;
     std::vector<std::vector<Net::Message>> chats{{}};
-    std::vector<std::string> models;
+    std::vector<std::string> models, modelNames;
+    std::string accountTag;
+    bool accountChanged = false;
+    std::string modelLabel(const std::string& id) const;
     std::string status = "Offline", notice, companion = "Disconnected", track, artist;
     Mood mood = Mood::Idle;
     bool busy = false, recording = false, streaming = false, connected = false, probing = false,
@@ -31,3 +34,4 @@ struct Assistant {
     void set(Mood state);
     std::vector<Net::Message>& chat() { return chats.front(); }
 };
+
