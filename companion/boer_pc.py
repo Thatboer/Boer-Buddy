@@ -152,11 +152,11 @@ class Service:
             except Exception:
                 if cmd:
                     raise
-                meta = {"track": "Player offline", "artist": "Check media integration"}
+                meta = {"track": "Player offline", "artist": "Check media integration", "playing": False, "source": "", "sources": 0}
             return dict(
                 cpu=round(psutil.cpu_percent(interval=0.12)),
                 memory=round(psutil.virtual_memory().percent),
-                disk=round(psutil.disk_usage(Path.home()).percent),
+                disk=round(psutil.disk_usage(str(Path.home())).percent),
                 **meta,
             )
 
@@ -225,7 +225,8 @@ class Handler(BaseHTTPRequestHandler):
             result = self.server.service.handle(self.command, self.path, doc)
         except KeyError:
             return self.answer(404, {})
-        except Exception:
+        except Exception as error:
+            print("BOER PC request failed:", type(error).__name__, file=sys.stderr, flush=True)
             return self.answer(503, {"error": "Check companion configuration"})
         self.answer(200, result)
 
