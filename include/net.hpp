@@ -1,0 +1,34 @@
+#pragma once
+#include "platform.hpp"
+#include <vector>
+#include <functional>
+namespace Net {
+enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake };
+struct Message {
+    bool user;
+    std::string text;
+};
+struct Job {
+    Kind kind;
+    unsigned id;
+    std::string url, body;
+};
+struct Event {
+    Kind kind;
+    unsigned id;
+    int status;
+    std::string data;
+    bool partial;
+};
+using Sink = std::function<bool(const char*, size_t)>;
+using Emit = std::function<void(Event)>;
+bool validBase(const std::string&);
+std::string prompt(const std::string& model, const std::vector<Message>& log);
+std::string speech(const std::string& text);
+int request(const Job&, const Sink&);
+void run(const Job&, const Emit&);
+void start();
+bool enqueue(Job);
+bool poll(Event&);
+void shutdown();
+} // namespace Net

@@ -1,0 +1,227 @@
+#include "assistant.hpp"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <thread>
+#include <algorithm>
+#include <set>
+using namespace std;
+namespace {
+int x, y, brightness;
+bool down;
+unsigned tick;
+uint16_t pixels[480][800], buf[800 * 32];
+string saved;
+void check(bool ok, string message) {
+    if (!ok) {
+        cerr << "FAIL " << message << " at " << App::page() << endl;
+        exit(2);
+    }
+}
+void run(unsigned ms) {
+    for (unsigned i = 0; i < ms; i += 5) {
+        tick += 5;
+        App::tick();
+        lv_timer_handler();
+    }
+}
+void snap(string name) {
+    ofstream out(name + ".ppm", ios::binary);
+    out << "P6\n800 480\n255\n";
+    for (auto& line : pixels)
+        for (auto p : line) {
+            out.put((p >> 11) * 255 / 31);
+            out.put(((p >> 5) & 63) * 255 / 63);
+            out.put((p & 31) * 255 / 31);
+        }
+}
+void click(int a, int b, string expected = "", bool capture = true) {
+    x = a;
+    y = b;
+    down = true;
+    App::activity();
+    run(90);
+    down = false;
+    run(280);
+    if (expected.size()) {
+        check(expected == App::page(), "expected " + expected);
+        if (capture)
+            snap(expected);
+        cout << expected << " " << flush;
+    }
+}
+void type(string s) {
+    for (char c : s)
+        App::key(c);
+    run(40);
+}
+void init() {
+    lv_init();
+    lv_tick_set_cb([]() { return tick; });
+    auto display = lv_display_create(800, 480);
+    lv_display_set_buffers(display, buf, nullptr, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, [](lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
+        check(a->x1 >= 0 && a->x2 < 800 && a->y1 >= 0 && a->y2 < 480, "flush outside display");
+        int n = (a->x2 - a->x1 + 1) * 2;
+        for (int j = a->y1; j <= a->y2; j++) {
+            memcpy(&pixels[j][a->x1], bytes, n);
+            bytes += n;
+        }
+        lv_display_flush_ready(d);
+    });
+    auto p = lv_indev_create();
+    lv_indev_set_type(p, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(p, [](lv_indev_t*, lv_indev_data_t* d) {
+        d->point = {x, y};
+        d->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+    });
+    App::start();
+    run(450);
+    snap("Welcome");
+}
+void navTest() {
+    click(150, 374, "Editor");
+    click(117, 225);
+    App::key(8);
+    type("Hello BOER");
+    snap("typing");
+    click(694, 39, "Chat");
+    run(3500);
+    snap("reply");
+    click(516, 87, "History");
+    click(114, 148, "Chat", false);
+    click(682, 92, "Chat", false);
+    click(503, 89, "History");
+    click(96, 207, "Chat", false);
+    click(400, 445, "Focus");
+    click(284, 339);
+    run(2100);
+    snap("timer");
+    click(554, 337);
+    click(554, 447, "Music");
+    click(523, 276);
+    click(605, 276);
+    snap("playing");
+    click(713, 446, "System");
+    click(156, 369, "Diagnostics");
+    click(332, 359, "States");
+    set<unsigned> hashes;
+    int i = 0;
+    for (int a : {55, 153, 313, 448, 600, 747}) {
+        click(a, 370);
+        run(100);
+        snap("state" + to_string(i++));
+        unsigned hash = 1;
+        for (int b = 88; b < 320; b++)
+            for (int c = 280; c < 530; c++)
+                hash = hash * 31 + pixels[b][c];
+        hashes.insert(hash);
+    }
+    check(hashes.size() == 6, "distinct states");
+    click(90, 251, "Diagnostics");
+    click(754, 28, "Settings");
+    click(411, 146, "BoerGPT");
+    click(413, 262, "Models");
+    click(616, 89, "Editor", false);
+    type("boer-local");
+    click(695, 40, "BoerGPT");
+    click(752, 28, "Settings");
+    click(103, 208, "Companion");
+    click(622, 27, "Wi-Fi");
+    click(222, 148, "Editor", false);
+    type("Study");
+    click(703, 38, "Wi-Fi");
+    click(546, 277);
+    click(750, 29, "Settings");
+    click(254, 315, "Display");
+    click(358, 151);
+    check(brightness == 80, "brightness");
+    Settings restored;
+    check(decode(restored, saved) && restored.brightness == 80 && restored.ssid == "Study" &&
+              restored.model == "boer-local",
+          "persistence");
+    click(154, 366, "Saver");
+    click(418, 210, "Display");
+    click(682, 31, "Sleep");
+    check(brightness == 0, "screen off");
+    click(396, 244, "Display");
+    check(brightness == 80, "wake");
+    click(73, 451, "Desk");
+    x = 664;
+    y = 372;
+    down = true;
+    run(600);
+    snap("listening");
+    down = false;
+    run(3200);
+    check(string(App::page()) == "Chat", "ptt");
+    snap("voice");
+    click(72, 445, "Desk");
+    auto start = chrono::steady_clock::now();
+    run(10000);
+    cout << "\n200 animation ticks + LVGL in "
+         << chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count()
+         << " ms" << endl;
+}
+void serverTest(string base) {
+    Assistant a;
+    a.cfg.demo = false;
+    a.cfg.server = base;
+    a.resetLink();
+    auto until = [&](auto condition) {
+        for (int i = 0; i < 1100; i++) {
+            a.tick(false);
+            if (condition())
+                return true;
+            tick += 10;
+            this_thread::sleep_for(chrono::milliseconds(5));
+        }
+        return false;
+    };
+    check(until([&] { return !a.probing; }) && !a.connected, "initial failure");
+    check(until([&] { return a.connected; }) && a.cfg.model == "fixture", "automatic recovery");
+    a.ask("hello");
+    check(until([&] { return a.streaming && a.chat().back().text == "Good "; }), "early partial");
+    check(until([&] { return !a.busy; }) && a.chat().back().text == "Good day", "stream");
+    a.ask("again");
+    check(until([&] { return !a.busy; }) && a.chat().back().text == "History OK",
+          "context and JSON fallback");
+    a.ask("truncate");
+    check(until([&] { return !a.busy; }) && a.mood == Mood::Error, "truncated stream");
+    cout << "Network tests passed" << endl;
+}
+} // namespace
+namespace Device {
+void load(Settings& s) {
+    decode(s, saved);
+}
+bool save(const Settings& s) {
+    saved = encode(s);
+    return true;
+}
+void light(int n) {
+    brightness = n;
+}
+bool linked() {
+    return true;
+}
+void join(const string&, const string&) {}
+string info() {
+    return "Headless test / Mouse simulation";
+}
+} // namespace Device
+int main(int argc, char** argv) {
+    check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
+          "reject embedded credentials");
+    init();
+    if (argc > 1)
+        serverTest(argv[1]);
+    else
+        navTest();
+    Net::shutdown();
+    lv_deinit();
+    cout << "PASS" << endl;
+}

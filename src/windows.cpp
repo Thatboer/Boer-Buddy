@@ -1,0 +1,196 @@
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX 1
+#include <windows.h>
+#include <shlobj.h>
+#include <cstring>
+#include <lvgl.h>
+#include "net.hpp"
+namespace {
+uint16_t pixels[480][800], strip[800 * 32];
+struct {
+    BITMAPINFOHEADER bmiHeader;
+    DWORD masks[3];
+} bitmap{{}, {0xf800, 0x7e0, 0x1f}};
+int px = 0, py = 0, brightness = 100;
+bool down = false, pendingDown = false;
+HWND window;
+std::wstring settingsPath() {
+    wchar_t root[MAX_PATH];
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA | CSIDL_FLAG_CREATE, nullptr, 0, root)))
+        return {};
+    std::wstring dir = std::wstring(root) + L"\\BOER-AI";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir + L"\\settings.json";
+}
+void paint(lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
+    int n = a->x2 - a->x1 + 1;
+    for (int y = a->y1; y <= a->y2; y++) {
+        memcpy(&pixels[y][a->x1], bytes, n * 2);
+        bytes += n * 2;
+    }
+    RECT r{a->x1, a->y1, a->x2 + 1, a->y2 + 1};
+    InvalidateRect(window, &r, FALSE);
+    lv_display_flush_ready(d);
+}
+LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    switch (msg) {
+    case WM_LBUTTONDOWN:
+        SetCapture(w);
+        pendingDown = down = true;
+        App::activity();
+        break;
+    case WM_LBUTTONUP:
+        down = false;
+        ReleaseCapture();
+        break;
+    case WM_CAPTURECHANGED:
+        down = false;
+        return 0;
+    case WM_MOUSEMOVE:
+        if (!down)
+            return 0;
+        App::activity();
+        break;
+    case WM_CHAR:
+        if (wp == 22 && OpenClipboard(w)) {
+            auto data = GetClipboardData(CF_UNICODETEXT);
+            if (data) {
+                auto s = static_cast<const wchar_t*>(GlobalLock(data));
+                if (s) {
+                    for (int n = 0; n < 768 && s[n]; n++)
+                        if (s[n] >= 32 && s[n] < 127)
+                            App::key(s[n]);
+                    GlobalUnlock(data);
+                }
+            }
+            CloseClipboard();
+        } else
+            App::key((uint32_t)wp);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(w, &ps);
+        StretchDIBits(dc, 0, 0, 800, 480, 0, 0, 800, 480, pixels, reinterpret_cast<BITMAPINFO*>(&bitmap),
+                      DIB_RGB_COLORS, SRCCOPY);
+        if (brightness < 100) {
+            BLENDFUNCTION f{AC_SRC_OVER, 0, (BYTE)(255 - 255 * brightness / 100), 0};
+            HDC dim = CreateCompatibleDC(dc);
+            auto b = CreateCompatibleBitmap(dc, 1, 1);
+            auto old = SelectObject(dim, b);
+            SetPixel(dim, 0, 0, 0);
+            AlphaBlend(dc, 0, 0, 800, 480, dim, 0, 0, 1, 1, f);
+            SelectObject(dim, old);
+            DeleteObject(b);
+            DeleteDC(dim);
+        }
+        EndPaint(w, &ps);
+        return 0;
+    }
+    default:
+        return DefWindowProcW(w, msg, wp, lp);
+    }
+    px = (short)LOWORD(lp);
+    py = (short)HIWORD(lp);
+    return 0;
+}
+} // namespace
+namespace Device {
+void load(Settings& s) {
+    auto path = settingsPath();
+    s.brightness = 100;
+    HANDLE h =
+        CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h != INVALID_HANDLE_VALUE) {
+        char buf[4096];
+        DWORD n = 0;
+        if (ReadFile(h, buf, sizeof(buf), &n, nullptr))
+            decode(s, std::string(buf, n));
+        CloseHandle(h);
+    }
+}
+bool save(const Settings& s) {
+    auto path = settingsPath();
+    if (path.empty())
+        return false;
+    auto tmp = path + L".tmp";
+    HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    std::string data = encode(s);
+    DWORD n = 0;
+    bool ok = WriteFile(h, data.data(), data.size(), &n, nullptr) && n == data.size();
+    CloseHandle(h);
+    return ok &&
+           MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+}
+void join(const std::string&, const std::string&) {} // Windows retains network ownership
+void light(int p) {
+    brightness = p;
+    InvalidateRect(window, nullptr, FALSE);
+}
+bool linked() {
+    return true;
+}
+std::string info() {
+    return "Windows x64   /   Wi-Fi simulated\nWinHTTP   /   Mouse touch input";
+}
+} // namespace Device
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
+    SetProcessDPIAware();
+    WNDCLASSW w{};
+    w.lpfnWndProc = events;
+    w.hInstance = instance;
+    w.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    w.lpszClassName = L"BoerPanel";
+    RegisterClassW(&w);
+    DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT r{0, 0, 800, 480};
+    AdjustWindowRect(&r, style, FALSE);
+    window = CreateWindowW(w.lpszClassName, L"BOER AI   /   CrowPanel Simulator", style, CW_USEDEFAULT,
+                           CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
+                           nullptr);
+    if (!window)
+        return 1;
+    auto& h = bitmap.bmiHeader;
+    h.biSize = sizeof(h);
+    h.biWidth = 800;
+    h.biHeight = -480;
+    h.biPlanes = 1;
+    h.biBitCount = 16;
+    h.biCompression = BI_BITFIELDS;
+    // BITMAPINFO has space for only one color. Supply the three RGB565 masks separately.
+    lv_init();
+    lv_tick_set_cb([]() -> uint32_t { return GetTickCount(); });
+    auto display = lv_display_create(800, 480);
+    lv_display_set_flush_cb(display, paint);
+    lv_display_set_buffers(display, strip, nullptr, sizeof(strip), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    auto pointer = lv_indev_create();
+    lv_indev_set_type(pointer, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer, [](lv_indev_t*, lv_indev_data_t* d) {
+        d->point = {px, py};
+        d->state = (pendingDown || down) ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        d->continue_reading = pendingDown && !down;
+        pendingDown = false;
+    });
+    App::start();
+    ShowWindow(window, SW_SHOW);
+    MSG msg{};
+    for (;;) {
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                Net::shutdown();
+                return 0;
+            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        App::tick();
+        lv_timer_handler();
+        Sleep(5);
+    }
+}
+#endif

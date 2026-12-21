@@ -1,0 +1,467 @@
+// Original 2x pixel art. A static backplate, a small animated region and an RGB565 scanout.
+#include "scene.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#ifdef ARDUINO
+#include <esp32-hal-psram.h>
+#endif
+namespace Scene {
+namespace {
+using C = unsigned;
+using Pixel = uint16_t;
+constexpr int W = 400, H = 140;
+constexpr C ink = 0x120c28, lilac = 0xb38aff, white = 0xfff5ff, pink = 0xff8fbf;
+Pixel *base, *work, *screen;
+lv_image_dsc_t desc{};
+unsigned seed;
+int rnd(int n) {
+    seed = seed * 1664525u + 1013904223u;
+    return (seed >> 8) % n;
+}
+Pixel rgb(C c) {
+    return ((c >> 8) & 0xf800) | ((c >> 5) & 0x7e0) | ((c >> 3) & 31);
+}
+C mix(C a, C b, int t) {
+    t = std::clamp(t, 0, 256);
+    auto part = [&](C mask) { return (((a & mask) * (256 - t) + (b & mask) * t) >> 8) & mask; };
+    return part(0xff00ff) | part(0xff00);
+}
+void dot(int x, int y, C c) {
+    if (unsigned(x) < W && unsigned(y) < H)
+        work[y * W + x] = rgb(c);
+}
+void box(int x, int y, int w, int h, C c) {
+    int a = std::max(0, x), b = std::min(W, x + w);
+    if (a >= b)
+        return;
+    for (int j = std::max(y, 0); j < std::min(y + h, H); j++)
+        std::fill(work + j * W + a, work + j * W + b, rgb(c));
+}
+void pill(int x, int y, int w, int h, int r, C c) {
+    box(x, y + r, w, h - 2 * r, c);
+    for (int i = 0; i < r; i++) {
+        int d = r - int(sqrtf((float)r * r - (r - i - 0.5f) * (r - i - 0.5f)) + .3f);
+        box(x + d, y + i, w - 2 * d, 1, c);
+        box(x + d, y + h - 1 - i, w - 2 * d, 1, c);
+    }
+}
+void line(int x, int y, int u, int v, int t, C c) {
+    int n = std::max(abs(x - u), abs(y - v));
+    for (int i = 0; i <= n; i++)
+        box(x + (u - x) * i / std::max(n, 1), y + (v - y) * i / std::max(n, 1), t, t, c);
+}
+void glow(int x, int y, int radius, C color, int alpha) {
+    for (int j = std::max(0, y - radius); j < std::min(y + radius, H); j++)
+        for (int i = std::max(0, x - radius); i < std::min(x + radius, W); i++) {
+            int r2 = (x - i) * (x - i) + (y - j) * (y - j);
+            if (r2 >= radius * radius)
+                continue;
+            int a = (radius * radius - r2) * alpha / (radius * radius);
+            Pixel p = work[j * W + i];
+            dot(i, j, mix(((p & 63488) << 8) | ((p & 2016) << 5) | ((p & 31) << 3), color, a * a / 256));
+        }
+}
+void shine(int x, int y, int s, C c) {
+    box(x - s + 1, y, 2 * s - 1, 1, c);
+    box(x, y - s, 1, s * 2 + 1, c);
+    if (s >= 3)
+        box(x - 1, y - 1, 3, 3, c);
+    dot(x, y, white);
+}
+void leaf(int x, int y, int d, int len, C a, C b) {
+    int h = std::max(3, len * 2 / 3);
+    for (int i = 0; i < len; i++) {
+        int w = 1 + h * std::min(i, len - i) * 2 / len;
+        box(x + d * i, y - i / 2 - w / 2, 1, w, a);
+        box(x + d * i, y - i / 2 - w / 2, 1, w / 2, b);
+    }
+}
+void plant(int x, int y, int size) {
+    for (int i = 0; i < 10; i++) {
+        int dx = rnd(size * 2) - size, dy = size + rnd(size);
+        line(x, y, x + dx, y - dy, 1, 0x395271);
+        leaf(x + dx, y - dy, dx > 0 ? 1 : -1, 6 + rnd(size), i % 2 ? 0x235174 : 0x304377,
+             i % 3 ? 0x4292a1 : 0x66c7b1);
+    }
+    pill(x - size, y - 2, size * 2, 2 + size, 3, ink);
+    pill(x - size + 2, y - 2, size * 2 - 4, size, 2, 0x7557a2);
+    box(x - size + 3, y + 1, size - 4, size - 3, 0x463578);
+    box(x - size, y - 2, size * 2, 3, 0xad8ee6);
+    box(x + size - 4, y - 1, 2, size - 3, 0xdc9dcc);
+}
+void vine(int x, int n) {
+    for (int j = 0; j < n; j++) {
+        x += rnd(3) - 1;
+        box(x, j, 1, 2, 0x2a3859);
+        if (j % 4 == 0) {
+            int d = (j / 4) % 2 ? 1 : -1;
+            line(x, j, x + d * 3, j + 3, 3, 0x275571);
+            line(x + 1, j, x + d * 3 + 1, j + 2, 1, 0x4b968e);
+        }
+    }
+}
+void book(int x, int y, int w, int h, C c) {
+    box(x, y, w, h, ink);
+    box(x + 1, y + 1, w - 2, h - 2, c);
+    box(x + 2, y + 1, w - 4, 1, mix(c, white, 85));
+    box(x + 2, y + 3, w - 3, h - 5, 0xcdb4d3);
+    box(x + 2, y + 3, w / 2, h - 5, 0x82648d);
+}
+void room() {
+    seed = 713;
+    // Moonlit window, distant haze and tower lights
+    for (int y = 0; y < 119; y++) {
+        C sky = y < 68 ? mix(0x100c2b, 0x5922ad, y * 256 / 68) : mix(0x5922ad, 0xff7cb1, (y - 68) * 6);
+        for (int x = 0; x < W; x++) {
+            int a = std::clamp((x - 65) * 2 + (y - 75) * 3, 0, 240);
+            dot(x, y, mix(0x100c25, sky, a));
+        }
+    }
+    glow(271, 35, 49, 0xb465ff, 161);
+    for (int i = 0; i < 180; i++) {
+        int x = rnd(355), y = rnd(87);
+        if (x < 112 && y < 69)
+            continue;
+        dot(x, y, i % 4 ? 0x9167d4 : 0xf4d4ff);
+    }
+    for (int i = 0; i < 14; i++)
+        shine(119 + rnd(210), 4 + rnd(58), 1 + rnd(2), 0xe5befd);
+    for (int j = -14; j <= 14; j++) {
+        int w = int(sqrtf(208 - j * j));
+        for (int i = -w; i <= w; i++)
+            if ((i - 7) * (i - 7) + (j + 5) * (j + 5) > 172)
+                dot(273 + i, 33 + j, j > 10 ? 0xffc2df : 0xffeddb);
+    }
+    for (int i = 0; i < 23; i++) {
+        int x = 120 + rnd(212), y = 54 + rnd(32);
+        C c = y > 68 ? 0xa34fce : 0x7639bc;
+        box(x, y, 6 + rnd(32), 1, c);
+        box(x + 5, y - 1, 4 + rnd(15), 1, c);
+    }
+    for (int z = 0; z < 3; z++) {
+        int x = 0;
+        while (x < 342) {
+            int w = 6 + rnd(11), y = 71 + z * 11 + rnd(18);
+            if (x < 100)
+                y += 14;
+            if (rnd(7) == 0)
+                y -= 10;
+            C c = z == 0 ? 0x502699 : z == 1 ? 0x281a62 : 0x181339;
+            if (x < 105)
+                c = mix(0x14102d, c, x * 2);
+            box(x, y, w, 119 - y, c);
+            box(x, y, w, 1, mix(c, lilac, 65));
+            if (rnd(3) == 0) {
+                box(x + 3, y - 3, 4, 3, c);
+                box(x + 4, y - 10, 1, 9, c);
+                dot(x + 4, y - 10, pink);
+            }
+            for (int j = y + 3; j < 112; j += 4)
+                for (int i = x + 2; i < x + w - 1; i += 4)
+                    if (!rnd(3))
+                        box(i, j, 2, 1, x < 92 ? 0x59457d : rnd(4) ? 0xac6de3 : 0xffb073);
+            x += w + 1;
+        }
+    }
+    // Mullions, sill and bookcase
+    for (int x : {129, 307, 334}) {
+        box(x, 0, 6, 114, 0x130e2a);
+        box(x + 6, 0, 1, 114, 0x7143a3);
+        box(x, 0, 1, 114, 0x332258);
+    }
+    box(0, 109, 400, 8, 0x201439);
+    box(0, 109, 400, 1, 0xbb70ed);
+    box(341, 0, 59, 113, 0x19122f);
+    for (int i = 344; i < 400; i += 7)
+        box(i, 0, 1, 114, 0x26194b);
+    for (int i = 0; i < 3; i++) {
+        int x = 330 + i * 14, h = 23 + i % 2 * 5;
+        box(x, 49 - h, 12, h, ink);
+        box(x + 1, 50 - h, 9, h - 2, i == 1 ? 0x8253b8 : 0x483574);
+        box(x + 1, 53 - h, 9, 1, lilac);
+        box(x + 1, 45, 9, 1, 0xa485cc);
+    }
+    plant(383, 36, 13);
+    box(320, 49, 80, 6, 0x463168);
+    box(320, 49, 80, 2, 0x9965c6);
+    box(325, 55, 75, 3, ink);
+    vine(395, 36);
+    vine(374, 21);
+    vine(321, 24);
+    vine(330, 11);
+    vine(11, 18);
+    vine(2, 45);
+    // Desktop
+    for (int y = 115; y < H; y++)
+        box(0, y, W, 1, mix(0x634187, 0x221837, (y - 115) * 10));
+    box(0, 114, W, 2, 0xba73ce);
+    for (int i = 0; i < 100; i++)
+        box(rnd(400), 117 + rnd(22), 3 + rnd(41), 1, rnd(2) ? 0x47265b : 0x744286);
+    box(0, 137, W, 1, 0x9864bc);
+    box(0, 138, W, 2, 0x271538);
+    // Task lamp and cast light
+    glow(80, 105, 47, 0xff8763, 145);
+    for (int i = 0; i < 37; i++) {
+        for (int j = -7 - i / 2; j <= 7 + i / 2; j++) {
+            int x = 83 + j, y = 80 + i;
+            int p = work[y * W + x];
+            dot(x, y,
+                mix(((p & 63488) << 8) | ((p & 2016) << 5) | ((p & 31) << 3), 0xffad64, 92 - i * 2));
+        }
+    }
+    line(45, 117, 31, 92, 5, ink);
+    line(31, 92, 74, 72, 5, ink);
+    line(45, 116, 31, 91, 2, 0x9063af);
+    line(31, 91, 74, 71, 2, 0xd58bb4);
+    pill(29, 89, 9, 9, 4, ink);
+    pill(31, 90, 5, 5, 2, 0x9465ab);
+    pill(34, 116, 25, 5, 2, ink);
+    box(38, 116, 17, 1, 0xcd88a9);
+    pill(74, 69, 18, 12, 5, 0x512956);
+    pill(75, 68, 15, 9, 4, 0xa95076);
+    for (int i = 0; i < 8; i++)
+        box(75 - i, 73 + i, 16 + 2 * i, 1, i > 5 ? 0xf09169 : 0xd76a69);
+    box(68, 80, 30, 2, 0xffd08a);
+    pill(77, 81, 12, 4, 2, 0xfff6bf);
+    glow(83, 82, 17, 0xffce61, 178);
+    book(58, 117, 44, 9, 0xb4577b);
+    book(63, 110, 44, 8, 0x543674);
+    book(59, 103, 41, 8, 0xd98765);
+    plant(11, 111, 16);
+    // Cup with small heart
+    pill(124, 109, 13, 14, 5, ink);
+    pill(125, 111, 10, 10, 4, 0xce95dc);
+    pill(126, 113, 6, 6, 2, 0x573871);
+    pill(106, 106, 23, 21, 4, ink);
+    pill(108, 108, 19, 17, 3, 0xddb7f1);
+    box(108, 109, 3, 13, 0xffefda);
+    box(123, 109, 4, 14, 0x9572c3);
+    box(108, 107, 19, 2, white);
+    box(114, 114, 3, 4, 0xa13e88);
+    box(118, 114, 3, 4, 0xa13e88);
+    box(115, 115, 5, 4, 0xa13e88);
+    box(117, 119, 1, 1, 0xa13e88);
+    // Laptop, slanted lid and prism
+    pill(258, 122, 85, 6, 3, ink);
+    box(263, 123, 76, 2, 0xe6bcff);
+    for (int i = 0; i < 41; i++) {
+        int x = 282 - i / 4;
+        box(x, 83 + i, 69, 1, ink);
+        if (i >= 2 && i < 39)
+            box(x + 2, 83 + i, 65, 1, mix(0x7651a5, 0x352658, i * 5));
+        if (i >= 2 && i < 39)
+            box(x + 3, 83 + i, 1, 1, 0xc790f1);
+    }
+    box(284, 84, 65, 1, 0xf0beff);
+    shine(312, 103, 6, 0xf1cfff);
+    shine(319, 97, 2, white);
+    plant(378, 108, 16);
+    book(355, 124, 45, 9, 0x513288);
+}
+void assistant(int ms, Mood mood) {
+    bool off = mood == Mood::Disconnected, err = mood == Mood::Error, listen = mood == Mood::Listening;
+    bool talk = mood == Mood::Speaking, think = mood == Mood::Processing;
+    C light = off ? 0xa49cb9 : err ? 0xff6585 : listen ? 0x4bf7db : 0xad83ff;
+    int beat = int(2.7f * sinf(ms * .003f)), y = 43 + (off ? 6 : beat);
+    // Seat, torso, arm joints, keyboard
+    pill(156, 83, 88, 37, 14, ink);
+    pill(158, 85, 84, 32, 13, 0x523881);
+    pill(162, 89, 76, 28, 10, 0x251842);
+    pill(168, 96, 64, 30, 10, ink);
+    pill(171, 99, 58, 24, 10, 0xd2bef4);
+    pill(179, 99, 42, 23, 6, 0x8765c9);
+    box(186, 104, 28, 14, 0x4a308b);
+    pill(193, 108, 14, 5, 2, ink);
+    box(195, 109, 10, 2, light);
+    // Antenna
+    box(198, y - 13, 5, 15, ink);
+    box(199, y - 13, 2, 15, 0xe1acff);
+    glow(200, y - 14, 15, light, 185);
+    for (int j = -7; j <= 7; j++) {
+        int w = 7 - abs(j);
+        box(200 - w, y - 14 + j, w * 2 + 1, 1, ink);
+        if (w > 1)
+            box(202 - w, y - 14 + j, w * 2 - 3, 1, light);
+    }
+    shine(200, y - 14, 2, white);
+    // Porcelain shell with shaded bevel
+    pill(154, y, 92, 62, 18, ink);
+    pill(156, y + 2, 88, 57, 16, 0x8767ce);
+    pill(157, y + 2, 86, 53, 16, 0xc4a2fc);
+    pill(159, y + 2, 82, 49, 15, 0xf6eaff);
+    pill(165, y + 3, 65, 11, 5, white);
+    box(180, y + 6, 18, 2, 0xd7cbff);
+    for (int k : {0, 1}) {
+        int x = k ? 239 : 147;
+        pill(x, y + 19, 14, 30, 6, ink);
+        pill(x + 2, y + 21, 10, 25, 4, 0x7444bb);
+        pill(x + 3, y + 22, 8, 19, 3, 0xc69aff);
+        box(x + 5, y + 25, 4, 12, light);
+        box(x + 6, y + 26, 2, 8, white);
+        if (listen || talk) {
+            int h = 4 + int(6 + 6 * sinf(ms * .012f + k));
+            for (int i = 0; i < 3; i++)
+                pill((k ? 256 : 141) + (k ? i : -i) * 5, y + 31 - h / 2 + i, 3, h + 1 - 2 * i, 1, light);
+        }
+    }
+    pill(162, y + 10, 76, 44, 13, 0x9881d1);
+    pill(162, y + 11, 76, 42, 13, ink);
+    pill(165, y + 13, 70, 37, 11, 0x231843);
+    pill(165, y + 16, 70, 34, 10, 0x100c28);
+    line(168, y + 21, 173, y + 16, 2, 0x443469);
+    line(172, y + 21, 176, y + 17, 1, 0x362656);
+    int look = think ? 3 : ((ms / 3000) % 4 == 1 ? -2 : ((ms / 3000) % 4 == 3 ? 2 : 0));
+    for (int k : {0, 1}) {
+        int x = (k ? 215 : 185) + look, cy = y + 31 - (think ? 3 : 0);
+        int h = off || (ms % 3890 < 120 && !err) ? 2 : listen ? 18 : 14;
+        glow(x, cy, 14, light, 118);
+        if (err) {
+            line(x - 4, cy - 4, x + 3, cy + 3, 3, light);
+            line(x + 3, cy - 4, x - 4, cy + 3, 3, light);
+        } else {
+            pill(x - 5, cy - h / 2, 10, h, std::min(5, h / 2), light);
+            if (h > 5) {
+                pill(x - 3, cy - h / 2, 6, h - 2, 3, 0xe3ccff);
+                box(x - 2, cy - h / 2 + 2, 4, 5, white);
+            }
+        }
+        if (!off && !err)
+            box(k ? 221 : 173, y + 39, 6, 2, pink);
+    }
+    int mouth = y + 38;
+    if (think) {
+        for (int k = -1; k <= 1; k++)
+            box(199 + 5 * k, mouth + ((ms / 180) % 3 == k + 1 ? -2 : 0), 3, 3, light);
+    } else if (talk) {
+        pill(195, mouth - 1, 10, 4 + int(2 + 2 * sinf(ms * .024f)), 2, pink);
+    } else if (off || err)
+        box(196, mouth + 1, 8, 2, light);
+    else {
+        box(195, mouth, 2, 3, 0xe8deff);
+        box(203, mouth, 2, 3, 0xe8deff);
+        box(197, mouth + 2, 6, 2, 0xe8deff);
+    }
+    pill(151, 119, 98, 12, 4, ink);
+    pill(153, 118, 94, 10, 3, 0x9270bd);
+    box(155, 126, 90, 2, 0x553680);
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 12; i++)
+            box(158 + i * 7 + j * 2, 119 + j * 4, 5, 3, 0xd9b9fa);
+    for (int k : {0, 1}) {
+        int x = k ? 215 : 162, hand = 109 - ((think || talk) ? ((ms / 160 + k) % 2) * 3 : 0);
+        pill(x, hand, 23, 14, 6, ink);
+        pill(x + 2, hand + 1, 19, 11, 5, 0xbf97e9);
+        pill(x + 3, hand + 1, 17, 8, 4, white);
+        box(x + 7, hand + 7, 1, 4, 0x9270d7);
+        box(x + 14, hand + 7, 1, 4, 0x9270d7);
+    }
+    shine(152, 39 + beat, 2 + ((ms / 500) % 2), 0xffbbff);
+    shine(252, 50 - beat, 2, white);
+}
+void digits(int h, int m) {
+    static const char* maps[] = {"6999996", "2622227", "691248f", "e11611e", "1359f11",
+                                 "f8e1196", "688e996", "f112444", "6996996", "6997116"};
+    int x = 16;
+    for (int n : {h / 10, h % 10, -1, m / 10, m % 10}) {
+        if (n == -1) {
+            box(x + 1, 28, 4, 4, lilac);
+            box(x + 1, 40, 4, 4, lilac);
+            x += 11;
+            continue;
+        }
+        for (int j = 0; j < 7; j++) {
+            char c = maps[n][j];
+            int row = c <= '9' ? c - '0' : 10 + c - 'a';
+            for (int i = 0; i < 4; i++)
+                if (row & (8 >> i))
+                    box(x + i * 4, 22 + j * 4, 4, 4, white);
+        }
+        x += 20;
+    }
+}
+void expand(int a, int b, int c, int d) {
+    for (int y = b; y < d; y++) {
+        Pixel* row = screen + y * 4 * W;
+        for (int x = a; x < c; x++)
+            row[x * 2] = row[x * 2 + 1] = work[y * W + x];
+        memcpy(row + 2 * W + 2 * a, row + 2 * a, (c - a) * 4);
+    }
+}
+void live(uint32_t t, Mood state) {
+    int ms = t % 120000;
+    for (int y = 0; y < 132; y++)
+        memcpy(work + y * W + 105, base + y * W + 105, 165 * 2);
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < 9; i++) {
+            int u = ms / 160 % 10;
+            dot(115 + k * 6 + int(1.7 * sinf((i + u) * .7f)), 103 - i - u / 3, 0xd9b3ef);
+        }
+    assistant(ms, state);
+    expand(105, 0, 270, 132);
+}
+} // namespace
+const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool showTime) {
+    if (!screen) {
+#ifdef ARDUINO
+        base = (Pixel*)ps_malloc(W * H * 12);
+#else
+        base = (Pixel*)malloc(W * H * 12);
+#endif
+        if (!base)
+            return nullptr;
+        work = base + W * H;
+        screen = work + W * H;
+        desc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        desc.header.cf = LV_COLOR_FORMAT_RGB565;
+        desc.header.w = W * 2;
+        desc.header.h = H * 2;
+        desc.header.stride = W * 4;
+        desc.data = (const uint8_t*)screen;
+        desc.data_size = W * H * 8;
+        room();
+        memcpy(base, work, W * H * 2);
+    }
+    memcpy(work, base, W * H * 2);
+    if (showTime)
+        digits(hour, minute);
+    expand(0, 0, W, H);
+    live(ms, state);
+    return &desc;
+}
+const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
+    // Reuse the same animated character in conversations, sampling every other pixel.
+    static Pixel face[64 * 54];
+    static lv_image_dsc_t small{};
+    if (!work && !render(ms, state, 0, 0, false))
+        return nullptr;
+    small.header.magic = LV_IMAGE_HEADER_MAGIC;
+    small.header.cf = LV_COLOR_FORMAT_RGB565;
+    small.header.w = 64;
+    small.header.h = 54;
+    small.header.stride = 128;
+    small.data = (const uint8_t*)face;
+    small.data_size = sizeof(face);
+    box(136, 12, 128, 110, 0x0d0918);
+    assistant(ms % 120000, state);
+    for (int y = 0; y < 54; y++)
+        for (int x = 0; x < 64; x++) {
+            int j = y * 2 + 12;
+            face[y * 64 + x] = (j >= 110 || (j >= 86 && (x < 10 || x > 54))) ? rgb(0x0d0918)
+                                                                             : work[j * W + 136 + 2 * x];
+        }
+    return &small;
+}
+void animate(lv_obj_t* view, uint32_t ms, Mood state) {
+    if (!screen || !view)
+        return;
+    live(ms, state);
+    lv_area_t area;
+    lv_obj_get_coords(view, &area);
+    area.x2 = area.x1 + 539;
+    area.x1 += 210;
+    area.y2 = area.y1 + 263;
+    lv_obj_invalidate_area(view, &area);
+}
+} // namespace Scene

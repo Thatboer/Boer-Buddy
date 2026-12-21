@@ -1,0 +1,143 @@
+"""Exercise the real companion routes with memory audio and loopback STT, TTS and VLC."""
+
+import io
+import json
+import sys
+import threading
+import unittest
+import wave
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+from unittest.mock import patch
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "companion"))
+from boer_pc import Media, Service, serve
+from audio import Audio, SpeechServer
+
+
+class Backend(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, data):
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        self.server.commands.append(self.path)
+        self.reply(
+            b'{"state":"playing","information":{"category":{"meta":{"title":"Track 1","artist":"Test"}}}}'
+        )
+
+    def do_POST(self):
+        payload = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path == "/v1/audio/transcriptions":
+            self.server.audio = payload
+            self.reply(b'{"text":"hello"}')
+        elif self.path == "/v1/audio/speech":
+            self.server.speech = json.loads(payload)
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as w:
+                w.setparams((1, 2, 16000, 0, "NONE", ""))
+                w.writeframes(b"\x04\x00" * 8000)
+            self.reply(buf.getvalue())
+        else:
+            self.send_error(404)
+
+
+class Sound:
+    played = 0
+
+    class RawInputStream:
+        def __init__(self, **kw):
+            self.callback = kw["callback"]
+
+        def start(self):
+            self.callback(bytes(8000), 4000, None, None)
+
+        def stop(self):
+            pass
+
+        def close(self):
+            pass
+
+    class RawOutputStream:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def write(self, data):
+            Sound.played += len(data)
+
+
+class Tests(unittest.TestCase):
+    def start(self, server):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def setUp(self):
+        self.backend = ThreadingHTTPServer(("127.0.0.1", 0), Backend)
+        self.backend.commands = []
+        url = self.start(self.backend)
+        with patch.dict(sys.modules, sounddevice=Sound), patch.dict(
+            "os.environ", {"BOER_VLC_PASSWORD": "fixture", "BOER_SPEECH_KEY": ""}
+        ):
+            speech = SpeechServer(url + "/v1", "bf_emma", "whisper-1", "kokoro")
+            self.audio = Audio(speech)
+            media = Media(self.backend.server_port)
+        self.host = serve("127.0.0.1", 0, {"127.0.0.1"}, Service(media, self.audio))
+        self.base = self.start(self.host)
+
+    def call(self, path, body=None, **headers):
+        req = Request(
+            self.base + path,
+            headers={"Content-Type": "application/json", **headers},
+            data=None if body is None else json.dumps(body).encode(),
+        )
+        with urlopen(req, timeout=4) as result:
+            return json.load(result)
+
+    def test_accounting(self):
+        status = self.call("/status")
+        self.assertEqual(status["track"], "Track 1")
+        for k in ("cpu", "memory", "disk"):
+            self.assertTrue(0 <= status[k] <= 100)
+        for command in Media.commands:
+            self.assertTrue(self.call("/media/" + command, {})["playing"])
+            self.assertIn(Media.commands[command], self.backend.commands[-1])
+
+    def test_voice(self):
+        self.assertTrue(self.call("/voice/start", {})["recording"])
+        self.assertEqual(self.call("/voice/stop", {})["text"], "hello")
+        self.assertIn(b"RIFF", self.backend.audio)
+        self.assertTrue(self.call("/voice/speak", {"text": "Good day"})["played"])
+        self.assertEqual(Sound.played, 16000)
+        self.assertEqual(self.backend.speech["voice"], "bf_emma")
+        self.audio.wake_enabled = True
+        self.audio.pending = ("test wake", float("inf"))
+        self.assertEqual(self.call("/voice/wake")["text"], "test wake")
+        self.assertEqual(self.call("/voice/wake")["text"], "")
+
+    def test_permissions(self):
+        with self.assertRaises(HTTPError) as err:
+            self.call("/voice/start", {}, Origin="http://example.org")
+        self.assertEqual(err.exception.code, 403)
+        self.host.allowed.clear()
+        with self.assertRaises(HTTPError) as err:
+            self.call("/status")
+        self.assertEqual(err.exception.code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

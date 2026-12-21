@@ -1,0 +1,25 @@
+#pragma once
+#include <string>
+#include <cstdint>
+struct Settings {
+    std::string server = "http://127.0.0.1:1234/v1", model = "", host = "http://127.0.0.1:8765", ssid;
+    int brightness = 90, saver = 5, utcMinutes = 0;
+    bool demo = true, voice = false, wake = false, localTime = true;
+};
+std::string encode(const Settings&);
+bool decode(Settings&, const std::string&);
+namespace Device {
+void load(Settings&);
+bool save(const Settings&);
+void join(const std::string& ssid, const std::string& password);
+void light(int percent);
+bool linked();
+std::string info();
+} // namespace Device
+namespace App {
+void start();
+void tick();
+void key(uint32_t code);
+void activity();
+const char* page();
+} // namespace App

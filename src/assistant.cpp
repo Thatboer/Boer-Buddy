@@ -1,0 +1,303 @@
+#include "assistant.hpp"
+#include <ArduinoJson.h>
+#include <algorithm>
+using namespace Net;
+using std::string;
+namespace {
+uint32_t now() {
+    return lv_tick_get();
+}
+bool due(unsigned t) {
+    return int32_t(now() - t) >= 0;
+}
+const char* tracks[] = {"Afterglow", "Lunar Drive", "Violet Hours"};
+string reason(int code) {
+    switch (code) {
+    case 0:
+        return "Server unreachable";
+    case 401:
+    case 403:
+        return "Access denied";
+    case 413:
+        return "Reply too long";
+    case 495:
+        return "Use a local HTTP bridge";
+    case 502:
+        return "Incomplete reply";
+    default:
+        return "HTTP " + std::to_string(code);
+    }
+}
+} // namespace
+void Assistant::notify(const string& text) {
+    notice = text;
+    noticeEnd = now() + 4000;
+}
+void Assistant::set(Mood state) {
+    mood = state;
+    changed = true;
+}
+void Assistant::newChat() {
+    if (busy) {
+        notify("Wait for the current reply");
+        return;
+    }
+    if (!chat().empty())
+        chats.insert(chats.begin(), std::vector<Message>{});
+    if (chats.size() > 5)
+        chats.pop_back();
+    changed = true;
+}
+void Assistant::resetLink() {
+    generation++;
+    models.clear();
+    connected = cfg.demo;
+    probing = checking = wakePending = false;
+    hostOnline = cfg.demo;
+    status = cfg.demo ? "Simulation" : "Offline";
+    companion = cfg.demo ? "Simulated" : "Disconnected";
+    track = cfg.demo ? tracks[song] : "";
+    artist = cfg.demo ? "BOER Radio" : "";
+    playing = false;
+    cpu = ram = disk = 0;
+    set(cfg.demo ? Mood::Idle : Mood::Disconnected);
+    hostAt = wakeAt = now();
+    probeAt = now();
+    if (!cfg.demo)
+        probe();
+}
+void Assistant::probe() {
+    if (cfg.demo || busy || probing)
+        return;
+    if (!Device::linked()) {
+        if (connected || status != "Wi-Fi offline")
+            set(Mood::Disconnected);
+        connected = false;
+        status = "Wi-Fi offline";
+        probeAt = now() + 4000;
+        return;
+    }
+    probing = enqueue({Models, generation, cfg.server + "/models", ""});
+    if (!connected && probing)
+        status = "Connecting";
+    probeAt = now() + 5000;
+}
+void Assistant::fail(const string& message, bool link) {
+    busy = streaming = recording = voiceChat = false;
+    if (link) {
+        connected = false;
+        status = "Offline";
+        probeAt = now() + 5000;
+    }
+    set(link ? Mood::Disconnected : Mood::Error);
+    notify(message);
+}
+void Assistant::ask(string message, bool spoken) {
+    if (busy || message.find_first_not_of(" \t\r\n") == string::npos)
+        return;
+    if (!cfg.demo && !Device::linked()) {
+        fail("Connect to Wi-Fi first", true);
+        return;
+    }
+    busy = true;
+    voiceChat = spoken;
+    set(Mood::Processing);
+    auto& log = chat();
+    if (log.size() >= 12)
+        log.erase(log.begin(), log.begin() + 2);
+    log.push_back({true, message});
+    if (cfg.demo) {
+        demoReply =
+            "This is a simulated reply. Open Settings and choose BoerGPT to connect your local model.";
+        if (message.find("focus") != string::npos)
+            demoReply = "Try a 25-minute focus session, followed by a five-minute break. You can start "
+                        "the timer in Focus.";
+        stepAt = now() + 650;
+    } else if (!enqueue({Chat, generation, cfg.server + "/chat/completions", prompt(cfg.model, log)})) {
+        log.push_back({false, "Request queue full"});
+        fail("Try again shortly");
+        return;
+    }
+    log.push_back({false, ""});
+    streaming = true;
+}
+void Assistant::press() {
+    if (busy)
+        return;
+    if (!cfg.demo && !cfg.voice) {
+        notify("Enable voice in Settings > Companion");
+        return;
+    }
+    if (!cfg.demo && !enqueue({Record, generation, cfg.host + "/voice/start", "{}"})) {
+        notify("Companion busy");
+        return;
+    }
+    busy = recording = true;
+    mood = Mood::Listening;
+}
+void Assistant::release() {
+    if (!recording)
+        return;
+    recording = busy = false;
+    if (cfg.demo) {
+        ask("Help me focus", true);
+        return;
+    }
+    if (enqueue({Transcribe, generation, cfg.host + "/voice/stop", "{}"})) {
+        busy = true;
+        set(Mood::Processing);
+    } else
+        fail("Voice request failed");
+}
+void Assistant::media(const string& cmd) {
+    if (cfg.demo) {
+        if (cmd == "toggle")
+            playing = !playing;
+        if (cmd == "next" || cmd == "previous")
+            song = (song + (cmd == "next" ? 1 : 2)) % 3;
+        if (cmd == "louder" || cmd == "quieter")
+            volume = std::clamp(volume + (cmd == "louder" ? 5 : -5), 0, 100);
+        track = tracks[song];
+        changed = true;
+        return;
+    }
+    if (!enqueue({Media, generation, cfg.host + "/media/" + cmd, "{}"}))
+        notify("Companion busy");
+}
+void Assistant::handle(const Event& e) {
+    if (e.id != generation)
+        return;
+    bool ok = e.status == 200;
+    JsonDocument d;
+    if (ok && e.kind != Chat)
+        ok = !deserializeJson(d, e.data);
+    if (e.kind == Models) {
+        probing = false;
+        bool manual = e.status == 404 || e.status == 405;
+        connected = ok || manual;
+        status = manual ? "Manual model" : (ok ? "Connected" : reason(e.status));
+        if (ok) {
+            models.clear();
+            for (JsonObject m : d["data"].as<JsonArray>()) {
+                string name = m["id"] | "";
+                if (!name.empty() && name.size() < 128)
+                    models.push_back(name);
+                if (models.size() >= 24)
+                    break;
+            }
+            if (cfg.model.empty() && !models.empty())
+                cfg.model = models[0];
+        }
+        if (!busy)
+            mood = connected ? Mood::Idle : e.status == 0 ? Mood::Disconnected : Mood::Error;
+        probeAt = now() + (connected ? 45000 : 7000);
+        changed = true;
+    } else if (e.kind == Chat) {
+        if (!streaming)
+            return;
+        auto& answer = chat().back().text;
+        if (e.partial) {
+            answer += e.data;
+            textChanged = true;
+            return;
+        }
+        streaming = false;
+        if (!ok) {
+            answer += (answer.empty() ? "" : "\n") + string("[") + reason(e.status) + "]";
+            fail(reason(e.status), e.status == 0);
+            return;
+        }
+        status = "Connected";
+        connected = true;
+        if (voiceChat && cfg.voice &&
+            enqueue({Speak, generation, cfg.host + "/voice/speak", speech(answer)})) {
+            set(Mood::Speaking);
+        } else {
+            busy = false;
+            set(Mood::Idle);
+        }
+        voiceChat = false;
+    } else if (e.kind == Status || e.kind == Media) {
+        if (e.kind == Status)
+            checking = false;
+        hostOnline = ok;
+        companion = ok ? "Connected" : reason(e.status);
+        if (ok) {
+            cpu = std::clamp(d["cpu"] | 0, 0, 100);
+            ram = std::clamp(d["memory"] | 0, 0, 100);
+            disk = std::clamp(d["disk"] | 0, 0, 100);
+            track = d["track"] | "System media";
+            artist = d["artist"] | "";
+            playing = d["playing"] | false;
+            if (e.kind == Media)
+                notify(d["result"] | "Command sent");
+        } else if (e.kind == Media)
+            notify("Media unavailable");
+        hostAt = now() + (ok ? 2500 : 8000);
+        changed = true;
+    } else if (e.kind == Record) {
+        if (!ok && recording)
+            fail("No microphone on companion");
+    } else if (e.kind == Transcribe || e.kind == Wake) {
+        if (e.kind == Wake) {
+            wakePending = false;
+            if (!ok || busy || !cfg.wake)
+                return;
+        }
+        busy = false;
+        string text = d["text"] | "";
+        if (!ok || text.empty()) {
+            if (e.kind == Transcribe)
+                fail("No speech received");
+            return;
+        }
+        ask(text, true);
+        openChat = true;
+    } else if (e.kind == Speak) {
+        busy = false;
+        if (ok)
+            set(Mood::Idle);
+        else
+            fail("Speech playback unavailable");
+    }
+}
+void Assistant::tick(bool wantHost) {
+    Event event{};
+    while (poll(event))
+        handle(event);
+    if (!notice.empty() && due(noticeEnd))
+        notice.clear();
+    if (cfg.demo) {
+        cpu = 25 + now() / 1400 % 17;
+        ram = 54 + now() / 3800 % 5;
+        disk = 64;
+        if (streaming && due(stepAt)) {
+            auto& answer = chat().back().text;
+            answer += demoReply.substr(answer.size(), 3);
+            textChanged = true;
+            stepAt = now() + 55;
+            if (answer == demoReply) {
+                streaming = false;
+                set(Mood::Speaking);
+                stepAt = now() + 1450;
+            }
+        } else if (busy && mood == Mood::Speaking && due(stepAt)) {
+            busy = voiceChat = false;
+            set(Mood::Idle);
+        }
+        return;
+    }
+    if (!busy && connected && !Device::linked()) {
+        hostOnline = false;
+        companion = "Disconnected";
+        probe();
+    }
+    if (!busy && due(probeAt))
+        probe();
+    if (!busy && wantHost && !checking && due(hostAt) && Device::linked())
+        checking = enqueue({Status, generation, cfg.host + "/status", ""});
+    if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()) {
+        wakePending = enqueue({Wake, generation, cfg.host + "/voice/wake", ""});
+        wakeAt = now() + 2200;
+    }
+}

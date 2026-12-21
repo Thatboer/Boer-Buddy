@@ -1,0 +1,16 @@
+# Include from an existing LVGL desktop build and call boer_add_simulator(lvgl::lvgl).
+# The existing target supplies its own LVGL headers and lv_conf.h.
+function(boer_add_simulator lvgl_target)
+    if(NOT WIN32 OR NOT TARGET "${lvgl_target}")
+        message(FATAL_ERROR "BOER needs Windows and an existing LVGL CMake target")
+    endif()
+    get_filename_component(boer_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
+    file(GLOB boer_sources CONFIGURE_DEPENDS "${boer_root}/src/*.cpp")
+    add_executable(BoerAI WIN32 ${boer_sources})
+    target_compile_features(BoerAI PRIVATE cxx_std_17)
+    target_include_directories(BoerAI PRIVATE "${boer_root}/include" "${boer_root}/vendor/ArduinoJson/src")
+    target_link_libraries(BoerAI PRIVATE "${lvgl_target}" winhttp user32 gdi32 shell32 msimg32)
+    if(MINGW)
+        target_link_options(BoerAI PRIVATE -static -s)
+    endif()
+endfunction()

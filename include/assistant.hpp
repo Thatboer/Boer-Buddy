@@ -1,0 +1,33 @@
+#pragma once
+#include "net.hpp"
+#include "scene.hpp"
+#include <string>
+#include <vector>
+
+struct Assistant {
+    Settings cfg;
+    std::vector<std::vector<Net::Message>> chats{{}};
+    std::vector<std::string> models;
+    std::string status = "Offline", notice, companion = "Disconnected", track, artist;
+    Mood mood = Mood::Idle;
+    bool busy = false, recording = false, streaming = false, connected = false, probing = false,
+         checking = false;
+    bool wakePending = false, playing = false, hostOnline = false, changed = false, textChanged = false,
+         voiceChat = false, openChat = false;
+    unsigned generation = 0, probeAt = 0, hostAt = 0, stepAt = 0, wakeAt = 0, noticeEnd = 0;
+    int cpu = 0, ram = 0, disk = 0, volume = 50, song = 0;
+    std::string demoReply;
+    void notify(const std::string& s);
+    void resetLink();
+    void probe();
+    void ask(std::string message, bool spoken = false);
+    void press();
+    void release();
+    void media(const std::string& command);
+    void tick(bool wantHost);
+    void handle(const Net::Event& e);
+    void newChat();
+    void fail(const std::string& message, bool link = false);
+    void set(Mood state);
+    std::vector<Net::Message>& chat() { return chats.front(); }
+};
