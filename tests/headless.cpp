@@ -125,23 +125,26 @@ void navTest() {
     click(754, 28, "Settings");
     click(650, 90, "Characters");
     click(400, 207);
-    click(405, 319, "Desk");
+    click(590, 375, "Desk");
     snap("YellowDuck");
     click(754, 28, "Settings");
     click(650, 90, "Characters");
-    click(400, 263);
-    click(405, 319, "Desk");
+    click(654, 230);
+    click(205, 376, "States");
+    click(448, 370);
+    click(90, 251, "Characters");
+    click(590, 375, "Desk");
     snap("VioletCat");
     click(754, 28, "Settings");
-    click(411, 146, "BoerGPT");
+    click(411, 146, "AI connections");
     click(413, 207, "AI backends");
     click(413, 263, "Editor");
     click(695, 40, "AI backends");
-    click(47, 90, "BoerGPT");
+    click(47, 90, "AI connections");
     click(413, 319, "Models");
     click(616, 89, "Editor", false);
     type("boer-local");
-    click(695, 40, "BoerGPT");
+    click(695, 40, "AI connections");
     click(752, 28, "Settings");
     click(103, 208, "Companion");
     click(400, 319, "Editor");
@@ -184,6 +187,30 @@ void navTest() {
     cout << "\n200 animation ticks + LVGL in "
          << chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count()
          << " ms" << endl;
+}
+void connectionSafetyTest() {
+    Assistant a;
+    a.cfg.demo = false;
+    a.cfg.provider = "ChatGPT";
+    a.cfg.model = "stale";
+    a.handle({Net::Models, a.generation, 200,
+              R"({"data":[{"id":"one","display_name":"Friendly model"}],"boer_connection_id":"account-a"})", false});
+    check(a.connected && a.cfg.model == "one" && a.modelLabel("one") == "Friendly model", "eligible model and label");
+    a.chat().push_back({true, "private previous conversation"});
+    a.handle({Net::Models, a.generation, 200,
+              R"({"data":[{"id":"two"}],"boer_connection_id":"account-b"})", false});
+    check(a.connected && a.accountChanged && a.chat().empty() && a.cfg.model == "two", "account change clears chat");
+    a.chat().push_back({true, "private second conversation"});
+    a.handle({Net::Models, a.generation, 401, "", false});
+    check(!a.connected && a.accountTag.empty() && a.chat().empty(), "revoked auth clears chat");
+    a.handle({Net::Models, a.generation, 200, R"({"data":[{"id":"old-helper"}]})", false});
+    check(!a.connected, "older helper without session marker fails closed");
+    a.handle({Net::Models, a.generation, 404, "", false});
+    check(!a.connected, "ChatGPT missing model endpoint is not manual mode");
+    a.cfg.provider = "Custom";
+    a.handle({Net::Models, a.generation, 404, "", false});
+    check(a.connected, "ordinary local backend manual model supported");
+    cout << "Account isolation and catalog checks passed" << endl;
 }
 void serverTest(string base) {
     Assistant a;
@@ -238,6 +265,11 @@ int main(int argc, char** argv) {
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     init();
+    connectionSafetyTest();
+    // Portrait buffers must remain unique and stable when all cards are visible.
+    std::set<const uint8_t*> portraits;
+    for (int c = 0; c < 3; ++c) portraits.insert(Scene::portrait(c)->data);
+    check(portraits.size() == 3, "three independent portrait buffers");
     if (argc > 1)
         serverTest(argv[1]);
     else
@@ -246,3 +278,4 @@ int main(int argc, char** argv) {
     lv_deinit();
     cout << "PASS" << endl;
 }
+
