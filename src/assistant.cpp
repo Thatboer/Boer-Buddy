@@ -65,11 +65,28 @@ void Assistant::resetLink() {
     if (cfg.provider != "ChatGPT") accountTag.clear();
     connected = cfg.demo;
     probing = checking = wakePending = false;
+#ifdef _WIN32
+    hostOnline = false;
+#else
     hostOnline = cfg.demo;
+#endif
     status = cfg.demo ? "Simulation" : "Offline";
+#ifdef _WIN32
+    companion = "Disconnected";
+#else
     companion = cfg.demo ? "Simulated" : "Disconnected";
+#endif
+#ifdef _WIN32
+    track = "";
+#else
     track = cfg.demo ? tracks[song] : "";
+#endif
+#ifdef _WIN32
+    artist = "";
+#else
     artist = cfg.demo ? "BOER Radio" : "";
+#endif
+    mediaSource.clear();sources=0;
     playing = false;
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
@@ -183,6 +200,7 @@ void Assistant::release() {
         fail("Voice request failed");
 }
 void Assistant::media(const string& cmd) {
+#ifndef _WIN32
     if (cfg.demo) {
         if (cmd == "toggle")
             playing = !playing;
@@ -194,6 +212,7 @@ void Assistant::media(const string& cmd) {
         changed = true;
         return;
     }
+    #endif
     if (!enqueue({Media, generation, cfg.host + "/media/" + cmd, "{}"}))
         notify("Companion busy");
 }
@@ -299,6 +318,8 @@ void Assistant::handle(const Event& e) {
             disk = std::clamp(d["disk"] | 0, 0, 100);
             track = d["track"] | "System media";
             artist = d["artist"] | "";
+            mediaSource = d["source"] | "";
+            sources = std::clamp(d["sources"] | 0,0,100);
             playing = d["playing"] | false;
             if (e.kind == Media)
                 notify(d["result"] | "Command sent");
@@ -338,10 +359,17 @@ void Assistant::tick(bool wantHost) {
         handle(event);
     if (!notice.empty() && due(noticeEnd))
         notice.clear();
+#ifdef _WIN32
+    // Music and PC status are independent of the AI demo toggle.
+    if (wantHost && !checking && due(hostAt) && Device::linked())
+        checking = enqueue({Status, generation, cfg.host + "/status", ""});
+#endif
     if (cfg.demo) {
+#ifndef _WIN32
         cpu = 25 + now() / 1400 % 17;
         ram = 54 + now() / 3800 % 5;
         disk = 64;
+#endif
         if (streaming && due(stepAt)) {
             auto& answer = chat().back().text;
             answer += demoReply.substr(answer.size(), 3);
@@ -365,8 +393,10 @@ void Assistant::tick(bool wantHost) {
     }
     if (!busy && due(probeAt))
         probe();
+#ifndef _WIN32
     if (!busy && wantHost && !checking && due(hostAt) && Device::linked())
         checking = enqueue({Status, generation, cfg.host + "/status", ""});
+#endif
     if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()) {
         JsonDocument wake;
         wake["phrase"] = cfg.wakeWord;
@@ -376,5 +406,6 @@ void Assistant::tick(bool wantHost) {
         wakeAt = now() + 2200;
     }
 }
+
 
 
