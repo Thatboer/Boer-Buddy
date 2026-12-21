@@ -126,6 +126,8 @@ int Net::request(const Job& j, const Sink& sink) {
     auto h = esp_http_client_init(&cfg);
     if (!h)
         return 0;
+    if (Net::validPanelKey(j.panelKey))
+        esp_http_client_set_header(h, "X-Boer-Panel-Key", j.panelKey.c_str());
     if (!j.body.empty()) {
         esp_http_client_set_method(h, HTTP_METHOD_POST);
         esp_http_client_set_header(h, "Content-Type", "application/json");

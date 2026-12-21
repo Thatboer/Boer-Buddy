@@ -518,7 +518,6 @@ void music() {
     const char* state = !ai.hostOnline ? "Connecting" : !ai.mediaReady ? "Limited controls" :
         !active ? "No active player" : ai.playing ? "Playing" : "Paused";
     bool hasArtwork=false;
-#ifndef ARDUINO
     hasArtwork=ai.artwork.size()==Net::artworkBytes;
     if (hasArtwork) {
         // The companion supplies an exact 220x220 RGB565 frame; no display-side image decode.
@@ -535,7 +534,6 @@ void music() {
         lv_obj_set_pos(photo,0,0);
         lv_obj_remove_flag(photo,LV_OBJ_FLAG_CLICKABLE);
     }
-#endif
     if (!hasArtwork) {
         for (int j = 0; j < 17; j++) {
             int n = 10 + int(50 * fabs(sin(j * .72)) * sin((j + 1) * .172)) * 2;
@@ -636,6 +634,12 @@ void setEndpoint(bool host, string initialValue = "", string provider = "Custom"
              }
 #endif
              if (host) {
+#ifdef ARDUINO
+                 if (!Net::validPanelBase(value)) {
+                     ai.notify("Enter http://PRIVATE-IP:PORT"); return false;
+                 }
+#endif
+                 if (cfg.host != value) cfg.panelKey.clear();
                  cfg.host = value;
                  cfg.localVoice=false;
                  cfg.voice = cfg.wake = false;
@@ -851,7 +855,20 @@ void companion() {
 #else
     row(0, "Address", cfg.host, [] { setEndpoint(true); });
 #endif
-    row(1, "Push to talk", cfg.voice ? "On" : "Off", [] {
+#ifdef ARDUINO
+    label(root,460,80,310,ai.hostOnline ? "PC connected" : "PC not connected",16,ai.hostOnline ? violet : dim,LV_TEXT_ALIGN_RIGHT);
+    row(1, "Pairing key", cfg.panelKey.empty() ? "Enter PC pairing key" : "Configured (tap to change)", [] {
+        edit("Pairing key", "", [](string key) {
+            if (!Net::validPanelKey(key)) {ai.notify("Enter 32 lowercase hex characters"); return false;}
+            if (!Net::validPanelBase(cfg.host)) {ai.notify("Set PC address first");return false;}
+            cfg.panelKey=key;save();ai.resetLink();return true;
+        },true);
+    });
+    constexpr int offset=1;
+#else
+    constexpr int offset=0;
+#endif
+    row(1+offset, "Push to talk", cfg.voice ? "On" : "Off", [] {
         if (ai.busy)
             return;
         cfg.voice = !cfg.voice;
@@ -863,13 +880,18 @@ void companion() {
         save();
         refresh();
     });
-    row(2, "Wake detection",
+    row(2+offset, "Wake detection",
 #ifdef _WIN32
         cfg.localVoice ? "Needs custom speech companion" :
 #endif
         cfg.wake ? "On" : "Off", [] {
 #ifdef _WIN32
         if(cfg.localVoice){ai.notify("Wake words need a custom speech companion");return;}
+#endif
+#ifdef ARDUINO
+        if (!cfg.wake && !ai.wakeReady) {
+            ai.notify("Wake detection requires an external wake model");return;
+        }
 #endif
         if (!cfg.voice) {
             ai.notify("Enable push to talk first");
@@ -879,7 +901,7 @@ void companion() {
         save();
         refresh();
     });
-    row(3, "Wake word", cfg.wakeWord, [] {
+    row(3+offset, "Wake word", cfg.wakeWord, [] {
         edit("Wake word", cfg.wakeWord, [](string word) {
             if (!Net::validWakeWord(word)) {
                 ai.notify("Use 1-32 letters and single spaces");
@@ -891,6 +913,7 @@ void companion() {
             return true;
         });
     });
+#ifndef ARDUINO
     row(4, "PC link", ai.companion
 #ifdef _WIN32
         + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Voice configured" : " / Voice unavailable") : "")
@@ -901,6 +924,7 @@ void companion() {
 #endif
             ai.hostAt = lv_tick_get();
     });
+#endif
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
@@ -1213,6 +1237,8 @@ void tick() {
     ai.tick(current == System || current == Music || current == Companion
 #ifdef _WIN32
         || (!cfg.demo && cfg.localVoice && cfg.voice && !ai.hostOnline)
+#elif defined(ARDUINO)
+        || (!cfg.demo && cfg.voice)
 #endif
     );
     if(ai.recording&&stateLabel){

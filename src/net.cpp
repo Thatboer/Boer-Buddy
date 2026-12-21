@@ -16,6 +16,7 @@ string encode(const Settings& s) {
     j["server"] = s.server;
     j["model"] = s.model;
     j["companion"] = s.host;
+    j["panelKey"] = s.panelKey;
     j["ssid"] = s.ssid;
     j["brightness"] = s.brightness;
     j["saver"] = s.saver;
@@ -43,6 +44,8 @@ bool decode(Settings& s, const string& text) {
         return false;
     s.server = server;
     s.host = host;
+    string pairKey = j["panelKey"] | "";
+    s.panelKey = Net::validPanelBase(host) && Net::validPanelKey(pairKey) ? pairKey : "";
     s.model = j["model"] | "";
     s.ssid = j["ssid"] | "";
     s.brightness = std::clamp(j["brightness"] | 90, 10, 100);
@@ -71,6 +74,29 @@ bool decode(Settings& s, const string& text) {
     return true;
 }
 namespace Net {
+bool validPanelKey(const string& s) {
+    return s.size() == 32 && s.find_first_not_of("0123456789abcdef") == string::npos;
+}
+bool validPanelBase(const string& s) {
+    if (!validBase(s) || s.rfind("http://", 0) != 0) return false;
+    const auto end = s.find(':', 7);
+    if (end == string::npos || s.find('/', 7) != string::npos) return false;
+    string ip = s.substr(7, end - 7);
+    int octet[4]{};
+    size_t pos = 0;
+    for (int i = 0; i < 4; ++i) {
+        auto next = ip.find('.', pos);
+        if ((i < 3) != (next != string::npos)) return false;
+        auto part = ip.substr(pos, next - pos);
+        if (part.empty() || part.size() > 3 || part.find_first_not_of("0123456789") != string::npos)
+            return false;
+        octet[i] = atoi(part.c_str());
+        if (octet[i] > 255 || std::to_string(octet[i]) != part) return false;
+        pos = next + 1;
+    }
+    return octet[0] == 10 || (octet[0] == 172 && octet[1] >= 16 && octet[1] <= 31) ||
+           (octet[0] == 192 && octet[1] == 168);
+}
 bool validWakeWord(const string& s) {
     if (s.empty() || s.size() > 32 || s.front() == ' ' || s.back() == ' ') return false;
     bool previousSpace = false;
@@ -179,11 +205,11 @@ void run(const Job& job, const Emit& emit) {
         }
     };
     int code = request(job, [&](const char* p, size_t len) {
-        buf.append(p, len);
-        if (buf.size() + plain.size() > (job.kind == Artwork ? artworkBytes : 65536u)) {
+        if (buf.size() + plain.size() + len > (job.kind == Artwork ? artworkBytes : 65536u)) {
             bad = true;
             return false;
         }
+        buf.append(p, len);
         if (job.kind == Chat) {
             size_t i;
             while ((i = buf.find('\n')) != string::npos && !done && !bad) {

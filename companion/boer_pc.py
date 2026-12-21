@@ -6,6 +6,8 @@ import asyncio
 import base64
 import ctypes
 import hashlib
+import hmac
+import re
 import time
 import ipaddress
 import json
@@ -361,6 +363,14 @@ class Handler(BaseHTTPRequestHandler):
             or "Origin" in self.headers
         ):
             return self.answer(403, {})
+        # Every route on a paired listener requires the same independently generated
+        # key, including status, artwork, voice and the optional AI relay.
+        supplied = self.headers.get("X-Boer-Panel-Key", "")
+        if self.server.panel_key and (
+            not re.fullmatch(r"[0-9a-f]{32}", supplied)
+            or not hmac.compare_digest(supplied, self.server.panel_key)
+        ):
+            return self.answer(401, {})
         self.connection.settimeout(16)
         try:
             doc = {}
@@ -388,9 +398,22 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = dispatch
 
 
-def serve(bind, port, allowed, service):
+def private_lan(address):
+    return any(address in ipaddress.IPv4Network(net) for net in (
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"
+    ))
+
+
+def serve(bind, port, allowed, service, panel_key=""):
+    if panel_key and not re.fullmatch(r"[0-9a-f]{32}", panel_key):
+        raise ValueError("Pairing key must be 32 lowercase hexadecimal characters")
+    if not ipaddress.IPv4Address(bind).is_loopback and (
+        not private_lan(ipaddress.IPv4Address(bind)) or not panel_key
+    ):
+        raise ValueError("LAN listener requires a private IPv4 address and pairing key")
     server = ThreadingHTTPServer((bind, port), Handler)
     server.allowed = allowed
+    server.panel_key = panel_key
     server.service = service
     return server
 
@@ -420,15 +443,19 @@ if __name__ == "__main__":
     args = p.parse_args()
     host = ipaddress.IPv4Address(args.bind)
     allowed = {"127.0.0.1"}
+    panel_key = ""
     if not host.is_loopback:
-        if not host.is_private or host.is_unspecified or not args.allow:
+        if not private_lan(host) or not args.allow:
             p.error("Use a private PC address and specify --allow PANEL_IP")
         peer = ipaddress.IPv4Address(args.allow)
-        if not peer.is_private or peer.is_unspecified:
+        if not private_lan(peer) or peer == host:
             p.error("Use a private panel address")
         allowed.add(str(peer))
-    if args.windows_voice and (sys.platform != "win32" or not host.is_loopback or args.speech):
-        p.error("Windows voice is available only on a Windows loopback companion without --speech")
+        panel_key = os.getenv("BOER_PANEL_KEY", "")
+        if not re.fullmatch(r"[0-9a-f]{32}", panel_key):
+            p.error("Set BOER_PANEL_KEY to a random 32-character lowercase hex key")
+    if args.windows_voice and (sys.platform != "win32" or args.speech):
+        p.error("Windows voice requires Windows and cannot be combined with --speech")
     if args.wake_model and not args.speech:
         p.error("Wake mode requires --speech")
     audio = (
@@ -447,7 +474,7 @@ if __name__ == "__main__":
         Media(args.vlc_port), audio, Bridge(args.boer_api) if args.boer_api else None,
         "windows" if args.windows_voice else "external",
     )
-    with serve(str(host), args.port, allowed, service) as server:
+    with serve(str(host), args.port, allowed, service, panel_key) as server:
         if args.parent_pid:
             try:
                 parent = psutil.Process(args.parent_pid)

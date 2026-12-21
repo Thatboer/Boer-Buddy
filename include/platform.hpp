@@ -3,6 +3,7 @@
 #include <cstdint>
 struct Settings {
     std::string server = "http://127.0.0.1:1234/v1", model = "", host = "http://127.0.0.1:8765", ssid;
+    std::string panelKey;
     std::string wakeWord = "boer", provider = "Custom";
     int character = 0;
     bool skinSlim = false;

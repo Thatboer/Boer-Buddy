@@ -108,6 +108,22 @@ class Tests(unittest.TestCase):
         with urlopen(req, timeout=4) as result:
             return json.load(result)
 
+    def test_paired_listener_requires_key_before_side_effects(self):
+        key = "0123456789abcdef" * 2
+        self.host.panel_key = key
+        for headers in ({}, {"X-Boer-Panel-Key": "f"*32},
+                        {"X-Boer-Panel-Key": "é"*32},
+                        {"X-Boer-Panel-Key": key, "Origin": "http://example.com"}):
+            before = list(self.backend.commands)
+            with self.assertRaises(HTTPError) as result:
+                self.call("/media/next", {}, **headers)
+            self.assertIn(result.exception.code, (401, 403))
+            self.assertEqual(before, self.backend.commands)
+        self.assertEqual(self.call("/status", **{"X-Boer-Panel-Key": key})["track"], "Track 1")
+        self.assertTrue(self.call("/media/next", {}, **{"X-Boer-Panel-Key": key})["playing"])
+        with self.assertRaises(ValueError):
+            serve("192.168.1.1", 0, set(), self.host.service)
+
     def test_accounting(self):
         status = self.call("/status")
         self.assertEqual(status["track"], "Track 1")

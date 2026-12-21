@@ -47,6 +47,18 @@ string reason(int code) {
     }
 }
 } // namespace
+bool Assistant::submit(Job job) {
+    if (Net::validPanelBase(cfg.host) && Net::validPanelKey(cfg.panelKey)) {
+        if (job.url.rfind(cfg.host + "/", 0) == 0)
+            job.panelKey = cfg.panelKey;
+    }
+#ifdef ARDUINO
+    // The paired companion requires a key; never send voice or media commands
+    // to an unpaired host.
+    if (job.kind != Models && job.kind != Chat && job.panelKey.empty()) return false;
+#endif
+    return Net::enqueue(std::move(job));
+}
 string Assistant::modelLabel(const string& id) const {
     if (id.empty()) return "Automatic";
     for (size_t i = 0; i < models.size() && i < modelNames.size(); ++i)
@@ -79,31 +91,29 @@ void Assistant::resetLink() {
     if (cfg.provider != "ChatGPT") accountTag.clear();
     connected = cfg.demo;
     probing = checking = wakePending = false;
-#ifdef _WIN32
+ #if defined(_WIN32) || defined(ARDUINO)
     hostOnline = false;
 #else
     hostOnline = cfg.demo;
 #endif
     status = cfg.demo ? "Simulation" : "Offline";
-#ifdef _WIN32
+ #if defined(_WIN32) || defined(ARDUINO)
     companion = "Disconnected";
 #else
     companion = cfg.demo ? "Simulated" : "Disconnected";
 #endif
-#ifdef _WIN32
+ #if defined(_WIN32) || defined(ARDUINO)
     track = "";
 #else
     track = cfg.demo ? tracks[song] : "";
 #endif
-#ifdef _WIN32
+ #if defined(_WIN32) || defined(ARDUINO)
     artist = "";
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;voiceReady=false;recordingReady=false;
-#ifndef ARDUINO
+    mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;voiceReady=false;wakeReady=false;recordingReady=false;
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
-#endif
     playing = false;
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
@@ -123,7 +133,7 @@ void Assistant::probe() {
         probeAt = now() + 4000;
         return;
     }
-    probing = enqueue({Models, generation, cfg.server + "/models", ""});
+    probing = submit({Models, generation, cfg.server + "/models", ""});
     if (!connected && probing)
         status = "Connecting";
     probeAt = now() + 5000;
@@ -175,7 +185,7 @@ void Assistant::ask(string message, bool spoken) {
             body.clear();
             serializeJson(payload, body);
         }
-        if (!enqueue({Chat, generation, cfg.server + "/chat/completions", body})) {
+        if (!submit({Chat, generation, cfg.server + "/chat/completions", body})) {
             log.push_back({false, "Request queue full"});
             fail("Try again shortly");
             return;
@@ -202,7 +212,12 @@ void Assistant::press() {
         if (!voiceReady) {notify("Windows audio unavailable - check PC link");return;}
     }
 #endif
-    if (!cfg.demo && !enqueue({Record, generation, voiceBase(cfg) + "/voice/start", "{}"})) {
+#ifdef ARDUINO
+    if (!cfg.demo && (!hostOnline || !voiceReady)) {
+        hostAt=now(); notify("Pair the PC and enable its microphone"); return;
+    }
+#endif
+    if (!cfg.demo && !submit({Record, generation, voiceBase(cfg) + "/voice/start", "{}"})) {
         notify("Companion busy");
         return;
     }
@@ -218,14 +233,14 @@ void Assistant::release() {
         ask("Help me focus", true);
         return;
     }
-    if (enqueue({Transcribe, generation, voiceBase(cfg) + "/voice/stop", "{}"})) {
+    if (submit({Transcribe, generation, voiceBase(cfg) + "/voice/stop", "{}"})) {
         busy = true;
         set(Mood::Processing);
     } else
         fail("Voice request failed");
 }
 void Assistant::media(const string& cmd) {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(ARDUINO)
     if (cfg.demo) {
         if (cmd == "toggle")
             playing = !playing;
@@ -240,25 +255,23 @@ void Assistant::media(const string& cmd) {
     #endif
     if(mediaPending){notify("Wait for the player");return;}
     if(!hostOnline){notify("Start the PC music link first");return;}
-    mediaPending=enqueue({Media, generation, pcBase(cfg) + "/media/" + cmd, "{}"});
+    mediaPending=submit({Media, generation, pcBase(cfg) + "/media/" + cmd, "{}"});
     if(!mediaPending)notify("Companion busy");
 }
-void Assistant::handle(const Event& e) {
+void Assistant::handle(Event e) {
     if (e.id != generation)
         return;
     bool ok = e.status == 200;
-#ifndef ARDUINO
     if (e.kind == Artwork) {
         artworkPending = false;
         if (artworkRequested == artworkId && !artworkId.empty() &&
             ok && e.data.size() == artworkBytes) {
-            artwork = e.data;
+            artwork = std::move(e.data);
             changed = true;
         }
         artworkAt = now() + (ok ? 1000 : 4000);
         return;
     }
-#endif
     JsonDocument d;
     if (ok && e.kind != Chat)
         ok = !deserializeJson(d, e.data);
@@ -339,7 +352,7 @@ void Assistant::handle(const Event& e) {
         status = "Connected";
         connected = true;
         if (voiceChat && cfg.voice &&
-            enqueue({Speak, generation, voiceBase(cfg) + "/voice/speak", speech(answer)})) {
+            submit({Speak, generation, voiceBase(cfg) + "/voice/speak", speech(answer)})) {
             set(Mood::Speaking);
         } else {
             busy = false;
@@ -355,7 +368,9 @@ void Assistant::handle(const Event& e) {
         hostOnline = ok;
         companion = ok ? "Connected" : reason(e.status);
         bool newVoice=ok && (d["voice_ready"]|false);
-        bool mediaChanged=before!=hostOnline || newVoice!=voiceReady;
+        bool newWake=ok && (d["wake_ready"]|false);
+        bool mediaChanged=before!=hostOnline || newVoice!=voiceReady || newWake!=wakeReady;
+        wakeReady=newWake;
         voiceReady=newVoice;
         if (ok) {
             cpu = std::clamp(d["cpu"] | 0, 0, 100);
@@ -370,7 +385,6 @@ void Assistant::handle(const Event& e) {
                 notify(d["result"] | "Command sent");
         } else if (e.kind == Media)
             notify("Media unavailable");
-#ifndef ARDUINO
         string newArt = ok ? string(d["artwork_id"] | "") : "";
         // Only allow a fixed hash path. Never follow a media provider's arbitrary URL.
         if (newArt.size()!=64 || newArt.find_first_not_of("0123456789abcdef")!=string::npos)
@@ -381,7 +395,6 @@ void Assistant::handle(const Event& e) {
             artworkAt=now();
             mediaChanged=true;
         }
-#endif
         hostAt = now() + (ok ? 1500 : 2500);
         changed |= mediaChanged || e.kind == Media;
     } else if (e.kind == Record) {
@@ -416,23 +429,29 @@ void Assistant::handle(const Event& e) {
 void Assistant::tick(bool wantHost) {
     Event event{};
     while (poll(event))
-        handle(event);
+        handle(std::move(event));
     if (!notice.empty() && due(noticeEnd))
         notice.clear();
-#ifndef ARDUINO
     if (wantHost && hostOnline && !artworkId.empty() && artwork.empty() &&
-        !artworkPending && !mediaPending && due(artworkAt)) {
-        artworkRequested=artworkId;
-        artworkPending=enqueue({Artwork,generation,pcBase(cfg)+"/media/artwork/"+artworkRequested,""});
-    }
+        !artworkPending && !mediaPending && due(artworkAt)
+#ifdef ARDUINO
+        && !busy
 #endif
-#ifdef _WIN32
+        ) {
+        artworkRequested=artworkId;
+        artworkPending=submit({Artwork,generation,pcBase(cfg)+"/media/artwork/"+artworkRequested,""});
+    }
+#if defined(_WIN32) || defined(ARDUINO)
     // Music and PC status are independent of the AI demo toggle.
-    if (wantHost && !checking && !mediaPending && due(hostAt) && Device::linked())
-        checking = enqueue({Status, generation, pcBase(cfg) + "/status", ""});
+    if (wantHost && !checking && !mediaPending && due(hostAt) && Device::linked()
+#ifdef ARDUINO
+        && Net::validPanelKey(cfg.panelKey) && Net::validPanelBase(cfg.host) && !busy
+#endif
+        )
+        checking = submit({Status, generation, pcBase(cfg) + "/status", ""});
 #endif
     if (cfg.demo) {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(ARDUINO)
         cpu = 25 + now() / 1400 % 17;
         ram = 54 + now() / 3800 % 5;
         disk = 64;
@@ -460,20 +479,22 @@ void Assistant::tick(bool wantHost) {
     }
     if (!busy && due(probeAt))
         probe();
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(ARDUINO)
     if (!busy && wantHost && !checking && !mediaPending && due(hostAt) && Device::linked())
-        checking = enqueue({Status, generation, pcBase(cfg) + "/status", ""});
+        checking = submit({Status, generation, pcBase(cfg) + "/status", ""});
 #endif
     if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()
 #ifdef _WIN32
         && !cfg.localVoice
+#elif defined(ARDUINO)
+        && hostOnline && wakeReady
 #endif
         ) {
         JsonDocument wake;
         wake["phrase"] = cfg.wakeWord;
         string body;
         serializeJson(wake, body);
-        wakePending = enqueue({Wake, generation, voiceBase(cfg) + "/voice/wake", body});
+        wakePending = submit({Wake, generation, voiceBase(cfg) + "/voice/wake", body});
         wakeAt = now() + 2200;
     }
 }

@@ -12,13 +12,11 @@ struct Assistant {
     bool accountChanged = false;
     std::string modelLabel(const std::string& id) const;
     std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend;
-    bool mediaReady = false, voiceReady = false, recordingReady = false;
+    bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
     bool mediaPending = false;
-#ifndef ARDUINO
     std::string artworkId, artworkRequested, artwork;
     bool artworkPending = false;
     unsigned artworkAt = 0;
-#endif
     int sources = 0;
     Mood mood = Mood::Idle;
     bool busy = false, recording = false, streaming = false, connected = false, probing = false,
@@ -36,7 +34,8 @@ struct Assistant {
     void release();
     void media(const std::string& command);
     void tick(bool wantHost);
-    void handle(const Net::Event& e);
+    void handle(Net::Event e);
+    bool submit(Net::Job job);
     void newChat();
     void fail(const std::string& message, bool link = false);
     void set(Mood state);

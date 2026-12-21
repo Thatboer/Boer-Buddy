@@ -3,6 +3,8 @@
 #include <vector>
 #include <functional>
 namespace Net {
+bool validPanelBase(const std::string&);
+bool validPanelKey(const std::string&);
 bool validWakeWord(const std::string& word);
 enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake, Artwork };
 constexpr size_t artworkBytes = 220u * 220u * 2u;
@@ -14,6 +16,7 @@ struct Job {
     Kind kind;
     unsigned id;
     std::string url, body;
+    std::string panelKey;
 };
 struct Event {
     Kind kind;

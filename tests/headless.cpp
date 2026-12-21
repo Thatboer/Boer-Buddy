@@ -352,6 +352,18 @@ int main(int argc, char** argv) {
           "reject embedded credentials");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
+    check(Net::validPanelBase("http://192.168.1.10:8765") &&
+          Net::validPanelBase("http://10.0.0.1:8765") &&
+          Net::validPanelBase("http://172.16.0.1:8765") &&
+          !Net::validPanelBase("http://172.32.0.1:8765") &&
+          !Net::validPanelBase("http://192.168.1.10:8765/other") &&
+          !Net::validPanelBase("http://127.0.0.1:8765"), "panel LAN origin validation");
+    Settings paired, restoredPair;
+    paired.host="http://192.168.1.10:8765";
+    paired.panelKey="0123456789abcdef0123456789abcdef";
+    check(decode(restoredPair,encode(paired)) && restoredPair.panelKey==paired.panelKey,"persist valid pairing key");
+    paired.host="http://203.0.113.10:8765";
+    check(decode(restoredPair,encode(paired)) && restoredPair.panelKey.empty(),"discard key outside LAN");
     init();
     typographyTest();
     connectionSafetyTest();
