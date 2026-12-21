@@ -10,6 +10,14 @@ uint32_t now() {
 bool due(unsigned t) {
     return int32_t(now() - t) >= 0;
 }
+string pcBase(const Settings& cfg) {
+#ifdef _WIN32
+    // Windows media is always local to the PC, regardless of AI or voice address.
+    return "http://127.0.0.1:8767";
+#else
+    return cfg.host;
+#endif
+}
 const char* tracks[] = {"Afterglow", "Lunar Drive", "Violet Hours"};
 string reason(int code) {
     switch (code) {
@@ -86,7 +94,7 @@ void Assistant::resetLink() {
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    mediaSource.clear();sources=0;
+    mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;
     playing = false;
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
@@ -213,8 +221,10 @@ void Assistant::media(const string& cmd) {
         return;
     }
     #endif
-    if (!enqueue({Media, generation, cfg.host + "/media/" + cmd, "{}"}))
-        notify("Companion busy");
+    if(mediaPending){notify("Wait for the player");return;}
+    if(!hostOnline){notify("Start the PC music link first");return;}
+    mediaPending=enqueue({Media, generation, pcBase(cfg) + "/media/" + cmd, "{}"});
+    if(!mediaPending)notify("Companion busy");
 }
 void Assistant::handle(const Event& e) {
     if (e.id != generation)
@@ -308,25 +318,29 @@ void Assistant::handle(const Event& e) {
         }
         voiceChat = false;
     } else if (e.kind == Status || e.kind == Media) {
-        if (e.kind == Status)
-            checking = false;
+        if (e.kind == Status) checking = false;
+        else mediaPending=false;
+        // Command rejection is not a disconnected PC. Retain last known status until a poll.
+        if(e.kind==Media&&!ok){notify("Media control failed");hostAt=now();return;}
+        bool before=hostOnline;
         hostOnline = ok;
         companion = ok ? "Connected" : reason(e.status);
+        bool mediaChanged=before!=hostOnline;
         if (ok) {
             cpu = std::clamp(d["cpu"] | 0, 0, 100);
             ram = std::clamp(d["memory"] | 0, 0, 100);
             disk = std::clamp(d["disk"] | 0, 0, 100);
-            track = d["track"] | "System media";
-            artist = d["artist"] | "";
-            mediaSource = d["source"] | "";
-            sources = std::clamp(d["sources"] | 0,0,100);
-            playing = d["playing"] | false;
+            string newTrack=d["track"]|"System media",newArtist=d["artist"]|"",newSource=d["source"]|"",newBackend=d["backend"]|"PC media";
+            int count=std::clamp(d["sources"]|0,0,100);
+            bool newPlaying=d["playing"]|false,ready=d["media_ready"]|true;
+            mediaChanged|=newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady;
+            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;sources=count;playing=newPlaying;mediaReady=ready;
             if (e.kind == Media)
                 notify(d["result"] | "Command sent");
         } else if (e.kind == Media)
             notify("Media unavailable");
-        hostAt = now() + (ok ? 2500 : 8000);
-        changed = true;
+        hostAt = now() + (ok ? 1500 : 2500);
+        changed |= mediaChanged || e.kind == Media;
     } else if (e.kind == Record) {
         if (!ok && recording)
             fail("No microphone on companion");
@@ -361,8 +375,8 @@ void Assistant::tick(bool wantHost) {
         notice.clear();
 #ifdef _WIN32
     // Music and PC status are independent of the AI demo toggle.
-    if (wantHost && !checking && due(hostAt) && Device::linked())
-        checking = enqueue({Status, generation, cfg.host + "/status", ""});
+    if (wantHost && !checking && !mediaPending && due(hostAt) && Device::linked())
+        checking = enqueue({Status, generation, pcBase(cfg) + "/status", ""});
 #endif
     if (cfg.demo) {
 #ifndef _WIN32
@@ -394,8 +408,8 @@ void Assistant::tick(bool wantHost) {
     if (!busy && due(probeAt))
         probe();
 #ifndef _WIN32
-    if (!busy && wantHost && !checking && due(hostAt) && Device::linked())
-        checking = enqueue({Status, generation, cfg.host + "/status", ""});
+    if (!busy && wantHost && !checking && !mediaPending && due(hostAt) && Device::linked())
+        checking = enqueue({Status, generation, pcBase(cfg) + "/status", ""});
 #endif
     if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()) {
         JsonDocument wake;
@@ -406,6 +420,7 @@ void Assistant::tick(bool wantHost) {
         wakeAt = now() + 2200;
     }
 }
+
 
 
 
