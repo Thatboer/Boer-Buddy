@@ -521,7 +521,8 @@ void music() {
     rect(badge, 13, 15, 8, 8, active && ai.playing ? 0x79ddc6 : 0xba9ce3, 4);
     label(badge, 27, 10, 161, state, 16, 0xf0e6ff, LV_TEXT_ALIGN_CENTER);
     string titleText = !ai.hostOnline ? "Connecting to your PC" : ai.track;
-    bool longTitle = lv_text_get_width(titleText.c_str(), titleText.size(), &lv_font_montserrat_24, 0) > 459;
+    string visibleTitle = displayText(titleText,24);
+    bool longTitle = lv_text_get_width(visibleTitle.c_str(), visibleTitle.size(), &lv_font_montserrat_24, 0) > 459;
     auto track = label(card, 266, longTitle ? 15 : 36, 459, titleText, 24, fg, LV_TEXT_ALIGN_CENTER);
     if (longTitle) lv_obj_set_height(track, 62); // Two lines, ellipsis if still longer.
     label(card, 266, 82, 459, !ai.hostOnline ? "Check the PC music link" : ai.artist,
@@ -536,7 +537,7 @@ void music() {
         label(card, 286 + 84 * i, 189, 82, captions[i], 14, dim, LV_TEXT_ALIGN_CENTER);
     }
     if(ai.sources>1){
-        button(card,273,214,441,37,"Switch player ("+to_string(ai.sources)+")",[]{ai.media("source");},
+        button(card,273,214,441,37,"Switch player ("+to_string(ai.sources)+") / "+playerName(ai.mediaSource),[]{ai.media("source");},
             soft,Icon::music);
     }else {
 #ifdef _WIN32
@@ -1172,7 +1173,7 @@ void tick() {
     if (dirty)
         draw();
     if (ai.textChanged && current == Chat && reply && chatList && !ai.chat().empty()) {
-        lv_label_set_text(reply, ai.chat().back().text.c_str());
+        lv_label_set_text(reply, displayText(ai.chat().back().text).c_str());
         lv_obj_update_layout(reply);
         lv_obj_set_height(lv_obj_get_parent(reply), lv_obj_get_height(reply) + 26);
         lv_obj_update_layout(chatList);
@@ -1183,8 +1184,8 @@ void tick() {
         if (ai.notice.empty())
             lv_obj_add_flag(toast, LV_OBJ_FLAG_HIDDEN);
         else if (lv_obj_has_flag(toast, LV_OBJ_FLAG_HIDDEN) ||
-                 ai.notice != lv_label_get_text(toastLabel)) {
-            lv_label_set_text(toastLabel, ai.notice.c_str());
+                 displayText(ai.notice) != lv_label_get_text(toastLabel)) {
+            lv_label_set_text(toastLabel, displayText(ai.notice).c_str());
             lv_obj_remove_flag(toast, LV_OBJ_FLAG_HIDDEN);
         }
     }
