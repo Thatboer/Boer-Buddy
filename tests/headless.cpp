@@ -123,20 +123,35 @@ void navTest() {
     check(hashes.size() == 6, "distinct states");
     click(90, 251, "Diagnostics");
     click(754, 28, "Settings");
-    click(650, 90, "Characters");
-    click(400, 207);
+    click(600, 166, "Characters");
+    click(300, 207);
     click(590, 375, "Desk");
     snap("YellowDuck");
     click(754, 28, "Settings");
-    click(650, 90, "Characters");
-    click(654, 230);
+    click(600, 166, "Characters");
+    click(500, 230);
     click(205, 376, "States");
     click(448, 370);
     click(90, 251, "Characters");
     click(590, 375, "Desk");
     snap("VioletCat");
+    click(754,28,"Settings");
+    click(600,166,"Characters");
+    click(695,220,"Skin preview");
+    click(600,158);
+    click(678,254);
+    snap("CustomSkinPreview");
+    click(600,372,"Characters");
+    click(590,375,"Desk");
+    snap("CustomSkin");
+    Settings savedSkin;
+    check(decode(savedSkin,saved)&&savedSkin.character==3&&savedSkin.skinSlim,"custom avatar persisted");
+    click(754,28,"Settings");
+    click(600,166,"Characters");
+    click(500,230);
+    click(590,375,"Desk");
     click(754, 28, "Settings");
-    click(411, 146, "AI connections");
+    click(220, 166, "AI connections");
     click(413, 207, "AI backends");
     click(413, 263, "Editor");
     click(695, 40, "AI backends");
@@ -146,7 +161,7 @@ void navTest() {
     type("boer-local");
     click(695, 40, "AI connections");
     click(752, 28, "Settings");
-    click(103, 208, "Companion");
+    click(220, 260, "Companion");
     click(400, 319, "Editor");
     for (int n = 0; n < 4; n++) App::key(8);
     type("hey duck");
@@ -157,7 +172,7 @@ void navTest() {
     click(703, 38, "Wi-Fi");
     click(546, 277);
     click(750, 29, "Settings");
-    click(254, 315, "Display");
+    click(220, 350, "Display");
     click(358, 151);
     check(brightness == 80, "brightness");
     Settings restored;
@@ -241,6 +256,18 @@ void serverTest(string base) {
 }
 } // namespace
 namespace Device {
+std::vector<uint8_t> persistedSkin;
+int chooseSkin(){
+    uint8_t p[64*64*4];
+    for(int y=0;y<64;y++)for(int x=0;x<64;x++){
+        auto *q=p+4*(64*y+x);
+        q[0]=uint8_t(x*3+40);q[1]=uint8_t(y*3+40);q[2]=uint8_t((x+y)*2);
+        q[3]=255;
+    }
+    return Scene::setSkin(p,64,64)?1:-1;
+}
+bool loadSkin(){if(persistedSkin.empty()){Scene::clearSkin();return false;}return Scene::setSkin(persistedSkin.data(),64,int(persistedSkin.size()/256));}
+bool saveSkin(){if(!Scene::hasSkin())return false;persistedSkin.assign(Scene::skinData(),Scene::skinData()+256*Scene::skinHeight());return true;}
 void load(Settings& s) {
     decode(s, saved);
 }
@@ -266,6 +293,13 @@ int main(int argc, char** argv) {
               !Net::validWakeWord("bad!"), "wake phrase validation");
     init();
     connectionSafetyTest();
+    std::vector<uint8_t> fixture(128*128*4,255);
+    check(!Scene::setSkin(fixture.data(),65,64),"reject arbitrary PNG dimension");
+    check(Scene::setSkin(fixture.data(),128,128)&&Scene::skinHeight()==64,"HD PNG normalization");
+    check(Scene::setSkin(fixture.data(),64,32)&&Scene::skinHeight()==32,"legacy skin");
+    Scene::setCharacter(3);
+    for(int m=0;m<6;m++)check(Scene::render(600,Mood(m),12,34,true)!=nullptr,"custom skin mood");
+    Scene::clearSkin();Scene::setCharacter(0);
     // Portrait buffers must remain unique and stable when all cards are visible.
     std::set<const uint8_t*> portraits;
     for (int c = 0; c < 3; ++c) portraits.insert(Scene::portrait(c)->data);
@@ -278,4 +312,5 @@ int main(int argc, char** argv) {
     lv_deinit();
     cout << "PASS" << endl;
 }
+
 
