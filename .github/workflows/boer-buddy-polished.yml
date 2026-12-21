@@ -1,0 +1,87 @@
+name: BOER Buddy Polished Windows Preview
+on:
+  push:
+    branches: [feature/polished-preview]
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build libcurl4-openssl-dev
+      - name: Render and test real LVGL screens
+        run: |
+          cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-headless --parallel 4
+          ctest --test-dir build-headless --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boer-polished-visual-checks
+          path: build-headless/*.ppm
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build simulator
+        run: |
+          cmake -S . -B build-preview -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-preview --parallel 2
+          file build-preview/BoerAI.exe | grep 'PE32+'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boer-simulator-build
+          path: build-preview/BoerAI.exe
+          if-no-files-found: error
+          retention-days: 1
+  package:
+    runs-on: windows-latest
+    needs: simulator
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install signing and packaging dependencies
+        run: python -m pip install "PyJWT[crypto]>=2.10,<3" "pyinstaller>=6.11,<7" "psutil>=5.9,<8"
+      - name: Validate sign-in and Responses integration
+        run: |
+          python tests/chatgpt_connection_test.py -v
+          python tests/companion_test.py
+          python -c "import sys; sys.path.insert(0,'companion'); from chatgpt_connect import dpapi; x=b'roundtrip'; assert dpapi(dpapi(x),True)==x"
+      - name: Build connection helper
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name BOER-ChatGPT companion/chatgpt_connect.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: boer-simulator-build
+          path: stage
+      - name: Package Windows preview
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path package
+          Copy-Item stage/BoerAI.exe package/BOER-AI.exe
+          Copy-Item dist/BOER-ChatGPT.exe package/BOER-ChatGPT.exe
+          Copy-Item companion package/companion -Recurse
+          Get-ChildItem package/companion -Directory -Filter __pycache__ -Recurse | Remove-Item -Recurse -Force
+          Copy-Item README.md package/README-project.md
+          @'
+          BOER Buddy - Polished Windows Preview
+          1. Extract everything to one folder.
+          2. Open BOER-AI.exe.
+          3. Settings > AI connections > Backend > Continue with ChatGPT.
+          4. In the connection window, select Continue with ChatGPT and approve eligible plan usage in your browser.
+          5. Keep the helper open. Return to BOER-AI and select a model, then ask a question.
+          New: scalable simulator, character portrait gallery and expression previews, prompt starters, account isolation, named models, and cancellable login.
+          The helper uses official authorization, Windows encrypted storage, and local-only relay.
+          No separate API key. Account eligibility and permission apply. Under 18: parent or guardian consent required.
+          Sign-in and live chat are not tested against a real account. No ESP32 firmware included.
+          '@ | Set-Content package/START-HERE.txt
+          Get-ChildItem package/*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content package/SHA256SUMS.txt
+          python -c "from pathlib import Path; ps=list(Path('package').glob('*.exe')); assert len(ps)==2; assert all(p.read_bytes()[:2]==b'MZ' for p in ps)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-Polished-Windows-Preview
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
