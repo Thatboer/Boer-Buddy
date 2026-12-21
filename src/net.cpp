@@ -177,7 +177,7 @@ void run(const Job& job, const Emit& emit) {
     };
     int code = request(job, [&](const char* p, size_t len) {
         buf.append(p, len);
-        if (buf.size() + plain.size() > 65536) {
+        if (buf.size() + plain.size() > (job.kind == Artwork ? artworkBytes : 65536u)) {
             bad = true;
             return false;
         }
@@ -271,7 +271,7 @@ void start() {
 bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
-    auto& queue=(j.kind==Status||j.kind==Media)?mediaJobs:jobs;
+    auto& queue=(j.kind==Status||j.kind==Media||j.kind==Artwork)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif
