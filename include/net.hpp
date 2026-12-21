@@ -3,6 +3,7 @@
 #include <vector>
 #include <functional>
 namespace Net {
+bool validWakeWord(const std::string& word);
 enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake };
 struct Message {
     bool user;
