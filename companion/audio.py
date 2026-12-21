@@ -6,6 +6,7 @@ from array import array
 import io
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -16,6 +17,16 @@ import wave
 
 RATE = 16000
 MAX_SECONDS = 15
+
+
+def normalize_wake_phrase(phrase):
+    if not isinstance(phrase, str) or len(phrase) > 32 or not re.fullmatch(r"[A-Za-z]+(?: [A-Za-z]+)*", phrase):
+        raise ValueError("Wake phrase must contain 1-32 letters and single spaces")
+    return phrase.lower()
+
+
+def wake_aliases(phrase):
+    return ["boer", "bore"] if phrase == "boer" else [phrase]
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -101,6 +112,8 @@ class Audio:
         self.lease = 0
         self.timer = None
         self.wake_enabled = bool(wake_model)
+        self.wake_phrase = "boer"
+        self.detector_phrase = "boer"
         if wake_model:
             from vosk import Model, KaldiRecognizer
 
@@ -174,10 +187,15 @@ class Audio:
         finally:
             self.playing = False
 
-    def wake(self):
+    def wake(self, phrase=None):
         if not self.wake_enabled:
             raise ValueError("Start companion with --wake-model")
         with self.lock:
+            if phrase is not None:
+                normalized = normalize_wake_phrase(phrase)
+                if normalized != self.wake_phrase:
+                    self.wake_phrase = normalized
+                    self.pending = ("", 0)
             self.lease = time.monotonic() + 5
             text, expiry = self.pending
             self.pending = ("", 0)
@@ -194,6 +212,11 @@ class Audio:
             ):
                 continue
             try:
+                with self.lock:
+                    phrase = self.wake_phrase
+                if self.detector_phrase != phrase:
+                    self.detector.SetGrammar(json.dumps(wake_aliases(phrase) + ["[unk]"]))
+                    self.detector_phrase = phrase
                 self.detector.Reset()
                 audio = bytearray()
                 with self.sd.RawInputStream(
@@ -203,11 +226,12 @@ class Audio:
                         time.monotonic() < self.lease
                         and self.record is None
                         and not self.playing
+                        and self.wake_phrase == phrase
                     ):
                         data = bytes(mic.read(1600)[0])
                         if self.detector.AcceptWaveform(data):
                             word = json.loads(self.detector.Result()).get("text", "")
-                            if word in ("boer", "bore"):
+                            if word in wake_aliases(phrase):
                                 # Allow a pause after BOER, then capture up to six seconds.
                                 silence = 0
                                 for _ in range(60):
@@ -215,6 +239,7 @@ class Audio:
                                         time.monotonic() >= self.lease
                                         or self.record is not None
                                         or self.playing
+                                        or self.wake_phrase != phrase
                                     ):
                                         audio.clear()
                                         break
@@ -231,7 +256,8 @@ class Audio:
                 if audio:
                     text = self.server.transcribe(bytes(audio))
                     with self.lock:
-                        self.pending = (text, time.monotonic() + 8)
+                        if self.wake_phrase == phrase and time.monotonic() < self.lease:
+                            self.pending = (text, time.monotonic() + 8)
             except Exception:
                 print(
                     "Wake audio unavailable. Check microphone and local speech API.",
