@@ -1,7 +1,7 @@
-name: BOER Buddy Visual Polish
+name: BOER Buddy Final Visual Polish
 on:
   push:
-    branches: [feature/visual-polish]
+    branches: [feature/visual-final]
 permissions:
   contents: read
 jobs:
