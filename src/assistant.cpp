@@ -108,7 +108,7 @@ void Assistant::ask(string message, bool spoken) {
     log.push_back({true, message});
     if (cfg.demo) {
         demoReply =
-            "This is a simulated reply. Open Settings and choose BoerGPT to connect your local model.";
+            "This is a simulated reply. Open Settings and choose AI connections to connect your model.";
         if (message.find("focus") != string::npos)
             demoReply = "Try a 25-minute focus session, followed by a five-minute break. You can start "
                         "the timer in Focus.";
@@ -297,7 +297,11 @@ void Assistant::tick(bool wantHost) {
     if (!busy && wantHost && !checking && due(hostAt) && Device::linked())
         checking = enqueue({Status, generation, cfg.host + "/status", ""});
     if (!busy && !wakePending && cfg.wake && cfg.voice && due(wakeAt) && Device::linked()) {
-        wakePending = enqueue({Wake, generation, cfg.host + "/voice/wake", ""});
+        JsonDocument wake;
+        wake["phrase"] = cfg.wakeWord;
+        string body;
+        serializeJson(wake, body);
+        wakePending = enqueue({Wake, generation, cfg.host + "/voice/wake", body});
         wakeAt = now() + 2200;
     }
 }
