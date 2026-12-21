@@ -129,6 +129,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.call("/voice/wake")["text"], "test wake")
         self.assertEqual(self.call("/voice/wake")["text"], "")
 
+    def test_custom_wake(self):
+        self.audio.wake_enabled = True
+        self.audio.pending = ("old phrase", float("inf"))
+        self.assertEqual(self.call("/voice/wake", {"phrase": "Hey Duck"})["text"], "")
+        self.assertEqual(self.audio.wake_phrase, "hey duck")
+        self.audio.pending = ("new phrase", float("inf"))
+        self.assertEqual(self.call("/voice/wake", {"phrase": "HEY DUCK"})["text"], "new phrase")
+        with self.assertRaises(HTTPError):
+            self.call("/voice/wake", {"phrase": "bad  phrase!"})
+        self.assertEqual(self.audio.wake_phrase, "hey duck")
+
     def test_permissions(self):
         with self.assertRaises(HTTPError) as err:
             self.call("/voice/start", {}, Origin="http://example.org")
