@@ -110,6 +110,12 @@ def find_track(track, expected):
             time.sleep(.02)
     raise AssertionError(f"Expected track {track} playing={expected}. Last: {last}")
 
+def settle(seconds=3.5):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        pump()
+        time.sleep(.03)
+
 def click(x, y):
     rect = wintypes.RECT()
     assert user32.GetClientRect(panel, ctypes.byref(rect))
@@ -133,12 +139,23 @@ try:
     click(549, 447)  # music tab must start its packaged companion
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
+    # The independent API may be ready before the simulator finishes its retry/poll.
+    # First verify controls from the packaged service itself, then test the real buttons.
+    for command, track, state in (("next", 2, True), ("previous", 1, True), ("toggle", 1, False), ("toggle", 1, True)):
+        answer = call("/media/" + command, {})
+        print("Direct media control:", command, answer, flush=True)
+        assert answer.get("result") == "Command accepted", answer
+        find_track(track, state)
+    settle()
     click(603, 285)  # next
     find_track(2, True)
+    settle()
     click(435, 285)  # previous
     find_track(1, True)
+    settle()
     click(520, 285)  # pause
     find_track(1, False)
+    settle()
     click(520, 285)  # resume
     find_track(1, True)
     for command in ("louder", "quieter"):
