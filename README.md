@@ -295,7 +295,7 @@ The Linux target is a headless LVGL test harness. It writes PPM captures to its 
 ## Skin and media preview
 Open Settings > Avatars > Custom skin and select a local PNG. Standard Java 64x64 and 64x32 legacy textures, plus integer-scaled versions through 1024px wide, are supported. Choose Classic or Slim arms, then Use this avatar. This is a custom miniature block-art renderer, not a full Minecraft model. Textures are stored on this PC only, in the BOER-AI local app data directory. Arbitrary Bedrock geometry is not supported. The Windows preview does not yet transfer imports to ESP32 firmware.
 
-In Music, select Start PC music link. The bundled PC service binds only to localhost by default. Windows media sessions provide real track title, artist, playback status and track controls for supported apps. If multiple sessions exist, Switch player cycles between them. Play/pause and skip support depends on each app. Volume controls change Windows system volume. Music works while the AI is in simulation mode too. For the ESP32, run the companion on your private LAN with explicit panel IP allowlisting.
+Open Music to start the PC link automatically. If needed, select Reconnect PC link. The packaged simulator uses a dedicated localhost port 8767 independent of AI and voice settings. If the native projection fails, the companion tries the Windows PowerShell media bridge; if neither works it identifies media-key-only mode rather than claiming metadata is live. The bundled PC service binds only to localhost by default. Windows media sessions provide real track title, artist, playback status and track controls for supported apps. If multiple sessions exist, Switch player cycles between them. Play/pause and skip support depends on each app. Volume controls change Windows system volume. Music works while the AI is in simulation mode too. For the ESP32, run the companion on your private LAN with explicit panel IP allowlisting.
 
 
 ### Chibi avatar refinement
@@ -305,3 +305,4 @@ The gallery and skin editor render a native-resolution portrait. Name your custo
 the skin preview, choose Classic or Slim arms, then apply. Existing saved skins still load.
 The skin reacts to listening, processing, speaking, disconnection, and errors. The original
 duck, cat, robot, settings, music, and AI backends are unchanged.
+
