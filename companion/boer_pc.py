@@ -139,6 +139,13 @@ class Service:
             if method == "GET" and route == "/voice/wake":
                 return {"text": self.audio.wake()}
             if method == "POST":
+                if route == "/voice/wake":
+                    from audio import normalize_wake_phrase
+                    try:
+                        phrase = normalize_wake_phrase(body.get("phrase"))
+                    except ValueError:
+                        raise KeyError("Invalid wake phrase")
+                    return {"text": self.audio.wake(phrase)}
                 if route == "/voice/start":
                     self.audio.start()
                     return {"recording": True}
