@@ -123,13 +123,31 @@ void navTest() {
     check(hashes.size() == 6, "distinct states");
     click(90, 251, "Diagnostics");
     click(754, 28, "Settings");
+    click(650, 90, "Characters");
+    click(400, 207);
+    click(405, 319, "Desk");
+    snap("YellowDuck");
+    click(754, 28, "Settings");
+    click(650, 90, "Characters");
+    click(400, 263);
+    click(405, 319, "Desk");
+    snap("VioletCat");
+    click(754, 28, "Settings");
     click(411, 146, "BoerGPT");
-    click(413, 262, "Models");
+    click(413, 207, "AI backends");
+    click(413, 263, "Editor");
+    click(695, 40, "AI backends");
+    click(47, 90, "BoerGPT");
+    click(413, 319, "Models");
     click(616, 89, "Editor", false);
     type("boer-local");
     click(695, 40, "BoerGPT");
     click(752, 28, "Settings");
     click(103, 208, "Companion");
+    click(400, 319, "Editor");
+    for (int n = 0; n < 4; n++) App::key(8);
+    type("hey duck");
+    click(695, 40, "Companion");
     click(622, 27, "Wi-Fi");
     click(222, 148, "Editor", false);
     type("Study");
@@ -141,7 +159,8 @@ void navTest() {
     check(brightness == 80, "brightness");
     Settings restored;
     check(decode(restored, saved) && restored.brightness == 80 && restored.ssid == "Study" &&
-              restored.model == "boer-local",
+              restored.model == "boer-local" && restored.character == 2 &&
+              restored.wakeWord == "hey duck" && restored.provider == "Ollama",
           "persistence");
     click(154, 366, "Saver");
     click(418, 210, "Display");
@@ -216,6 +235,8 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
+    check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
+              !Net::validWakeWord("bad!"), "wake phrase validation");
     init();
     if (argc > 1)
         serverTest(argv[1]);
