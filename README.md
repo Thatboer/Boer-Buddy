@@ -29,6 +29,17 @@ This branch contains new source changes. The packaged `release/BOER-AI.exe` and 
 - Open Settings → AI connections → Backend to choose BoerGPT, LM Studio, Ollama, the existing PC relay, or a custom compatible local endpoint. Confirm the API base address and then select Live. On the panel, replace the example IP with the reachable local server address.
 - Consumer chat subscriptions are not interchangeable with API credentials. The Windows-only ChatGPT plan connection preview is described below. Other direct cloud account sign-ins are not implemented. Integrations must use official provider-supported authorization and comply with age eligibility and safety requirements; no password, session-cookie or browser scraping is used.
 
+## Polished Windows preview
+
+- Resize or maximize the simulator while preserving the CrowPanel's exact 800 × 480 logical layout.
+- Settings → Characters has touch-friendly portrait cards and a live expression preview. The yellow duck has a new feather tuft and speaking animation.
+- Chat has starter prompts. They fill the editor without sending a request automatically.
+- Account controls reopen the existing connection helper rather than starting duplicates; interrupted sign-in can be cancelled.
+- ChatGPT model choices show the account-provided display names. Manual model IDs are unavailable for ChatGPT; local backends still support manual IDs.
+- Account changes, revoked grants and outdated helpers are handled without sending previous account conversations. No silent fallback or additional billing route.
+
+The physical ESP32 firmware has not been rebuilt or tested; this ZIP is a Windows preview only. Live authorization requires an eligible account and user consent.
+
 ## Sign in with ChatGPT (Windows preview)
 
 The ChatGPT preview uses the official Sign in with ChatGPT personal/local client flow. Keep `BOER-AI.exe` and `BOER-ChatGPT.exe` in the same folder. From the new simulator, open **Settings → AI connections → Backend → Continue with ChatGPT**. In the connection window, select Continue with ChatGPT, complete authorization in your default browser and approve eligible plan usage. If under 18, obtain parent or guardian permission before proceeding. OpenAI controls eligibility, authorization, usage limits and account restrictions. No password, cookies, personal API key or existing conversation access is required.
@@ -278,3 +289,4 @@ python3 tests/companion_test.py -v
 The Linux target is a headless LVGL test harness. It writes PPM captures to its working directory. For a manual Windows API test, run `py tests/fixture.py` on a PC where port 1234 is free. Set the live API base to `http://127.0.0.1:1234/v1` and use the **fixture** model. Send `hello`, then `again`, then `truncate` to check streaming, context and error handling. This server produces deterministic test output. Stop it with Ctrl+C before using your actual server.
 
 [Third-party software](docs/THIRD_PARTY.md) · [Build and test details](FINAL_REPORT.md)
+
