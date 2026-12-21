@@ -43,44 +43,124 @@ class Media:
             raise ValueError("Set BOER_VLC_PASSWORD for the VLC web interface")
         self.playing = False
         self.source = ""
+        self.backend = ""
+
+    @staticmethod
+    def media_key(command):
+        key = Media.keys[command]
+        ctypes.windll.user32.keybd_event(key, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(key, 0, 2, 0)
 
     async def windows_status(self, command):
-        # Use the documented Windows media session manager, not guessed track state.
+        # Explicitly load every projection used by media metadata and playback.
+        import winrt.windows.foundation
+        import winrt.windows.foundation.collections
+        import winrt.windows.storage.streams
+        import winrt.windows.media
         from winrt.windows.media.control import (
             GlobalSystemMediaTransportControlsSessionManager as Manager,
             GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
         )
         manager = await Manager.request_async()
-        sessions = list(manager.get_sessions())
+        sessions = list(manager.get_sessions() or [])
         current = manager.get_current_session()
-        session = next((p for p in sessions if p.source_app_user_model_id == self.source), current)
-        if command == "source":
+        session = next((p for p in sessions if p.source_app_user_model_id == self.source), None)
+        if session is None:
+            self.source = ""
+            session = current or (sessions[0] if sessions else None)
+        if command == "source" and sessions:
             ids = [p.source_app_user_model_id for p in sessions]
-            if ids:
-                old = session.source_app_user_model_id if session else ""
-                idx = (ids.index(old) + 1) % len(ids) if old in ids else 0
-                self.source = ids[idx]
-                session = sessions[idx]
-        if command in ("louder", "quieter"):
-            key = self.keys[command]
-            ctypes.windll.user32.keybd_event(key, 0, 0, 0)
-            ctypes.windll.user32.keybd_event(key, 0, 2, 0)
+            old = session.source_app_user_model_id if session else ""
+            idx = (ids.index(old) + 1) % len(ids) if old in ids else 0
+            self.source = ids[idx]
+            session = sessions[idx]
         if session is None:
             return {"playing": False, "track": "Nothing playing",
-                    "artist": "Open a supported music or video app", "source": "", "sources": 0}
+                    "artist": "Start a song in your music app", "source": "", "sources": 0,
+                    "media_ready": True, "backend": "Windows media sessions",
+                    "result": "No active player" if command else ""}
+        info = session.get_playback_info()
+        playing = bool(info and info.playback_status == PlaybackStatus.PLAYING)
+        result = ""
         if command in ("toggle", "next", "previous"):
-            method = {"toggle": session.try_toggle_play_pause_async,
-                      "next": session.try_skip_next_async,
-                      "previous": session.try_skip_previous_async}[command]
-            if not await method():
-                return {"track": "Control unavailable", "artist": "This player does not support that action",
-                        "playing": False, "result": "Control unavailable"}
+            # A session may advertise separate Play/Pause without the toggle command.
+            controls = info.controls if info else None
+            if command == "toggle":
+                if controls and not controls.is_play_pause_toggle_enabled:
+                    method = session.try_pause_async if playing else session.try_play_async
+                else:
+                    method = session.try_toggle_play_pause_async
+            else:
+                method = session.try_skip_next_async if command == "next" else session.try_skip_previous_async
+            try:
+                accepted = await method()
+                result = "Command accepted" if accepted else "Player declined this control"
+            except Exception as error:
+                result = "Control failed: " + type(error).__name__
+            # Give the player's event handler a moment. Subsequent polls pick up delayed updates.
+            if result == "Command accepted":
+                await asyncio.sleep(.18)
         props = await session.try_get_media_properties_async()
         info = session.get_playback_info()
-        return {"playing": info.playback_status == PlaybackStatus.PLAYING,
-                "track": props.title or "Untitled media",
-                "artist": props.artist or props.album_artist or "Windows media",
-                "source": session.source_app_user_model_id, "sources": len(sessions)}
+        playing = bool(info and info.playback_status == PlaybackStatus.PLAYING)
+        return {"playing": playing, "track": (props.title if props else "") or "Untitled media",
+                "artist": (props.artist or props.album_artist if props else "") or "Windows media",
+                "source": session.source_app_user_model_id, "sources": len(sessions),
+                "media_ready": True, "backend": "Windows media sessions", "result": result}
+
+    def windows_fallback(self, command):
+        # Windows PowerShell 5.1 has a separate, OS-provided WinRT projection.
+        # The script is fixed; command and source are passed as JSON, never concatenated into code.
+        from media_windows import SCRIPT
+        script = base64.b64encode(SCRIPT.encode("utf-16-le")).decode("ascii")
+        exe = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe")
+        response = subprocess.run(
+            [exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
+            input=json.dumps({"command": command, "source": self.source}).encode("utf-8"),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=True)
+        state = json.loads(response.stdout.decode("utf-8-sig"))
+        if command == "source": self.source = state.get("source", "")
+        return state
+
+    def windows_media(self, command):
+        # In the event that the native projection cannot even enumerate sessions, try the OS bridge.
+        # Never retry an uncertain playback action: a second skip could advance two tracks.
+        if command in ("louder", "quieter"):
+            self.media_key(command)
+            state = self.windows_media("")
+            state["result"] = "Windows volume key sent"
+            return state
+        try:
+            if self.backend == "powershell":
+                return self.windows_fallback(command)
+            state = asyncio.run(asyncio.wait_for(self.windows_status(command), timeout=5))
+            self.backend = "winrt"
+            return state
+        except Exception as error:
+            kind = type(error).__name__
+            if self.backend in ("winrt", "powershell") and command in ("toggle", "next", "previous"):
+                return {"track": "Refreshing player", "artist": "Control result uncertain; checking again",
+                        "playing": False, "media_ready": False, "backend": "Windows media sessions",
+                        "result": "Control not confirmed", "error": kind}
+            try:
+                # Probe the fallback first and choose it without sending a duplicate control.
+                state = self.windows_fallback("")
+                self.backend = "powershell"
+                if command:
+                    if command in ("toggle", "next", "previous"):
+                        state["result"] = "Player connected; tap control again"
+                    else:
+                        state = self.windows_fallback(command)
+                return state
+            except Exception as fallback_error:
+                self.backend = ""
+                if command in self.keys:
+                    self.media_key(command)
+                return {"track": "Windows media keys", "artist": "Metadata unavailable: " + kind,
+                        "playing": False, "source": "", "sources": 0, "media_ready": False,
+                        "backend": "Media keys", "error": kind + "/" + type(fallback_error).__name__,
+                        "result": "Media key sent (unconfirmed)" if command in self.keys else ""}
 
     def status(self, command=""):
         if command and command not in self.commands and not (command == "source" and sys.platform == "win32" and not self.port):
@@ -101,7 +181,7 @@ class Media:
                 "artist": tags.get("artist", "VLC"),
             }
         if sys.platform == "win32":
-            return asyncio.run(asyncio.wait_for(self.windows_status(command), timeout=4))
+            return self.windows_media(command)
         if shutil.which("playerctl"):
 
             def ctl(*args):
@@ -149,19 +229,20 @@ class Service:
         with self.media_lock:
             try:
                 meta = self.media.status(cmd)
-            except Exception:
+            except Exception as error:
                 if cmd:
                     raise
-                meta = {"track": "Player offline", "artist": "Check media integration", "playing": False, "source": "", "sources": 0}
+                meta = {"track": "Player offline", "artist": "Media connection failed: " + type(error).__name__, "playing": False, "source": "", "sources": 0, "media_ready": False}
             return dict(
                 cpu=round(psutil.cpu_percent(interval=0.12)),
                 memory=round(psutil.virtual_memory().percent),
                 disk=round(psutil.disk_usage(str(Path.home())).percent),
+                protocol=2,
                 **meta,
             )
 
     def handle(self, method, route, body):
-        if method == "GET" and route == "/status":
+        if method == "GET" and route in ("/status", "/media/status"):
             return self.status()
         if method == "POST" and route.startswith("/media/"):
             return self.status(route[7:])
@@ -206,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
             or "Origin" in self.headers
         ):
             return self.answer(403, {})
-        self.connection.settimeout(6)
+        self.connection.settimeout(16)
         try:
             doc = {}
             if self.command == "POST":
@@ -291,4 +372,5 @@ if __name__ == "__main__":
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
 
