@@ -117,6 +117,17 @@ class Tests(unittest.TestCase):
             self.assertTrue(self.call("/media/" + command, {})["playing"])
             self.assertIn(Media.commands[command], self.backend.commands[-1])
 
+    def test_windows_disk_path_type(self):
+        import psutil
+        actual = psutil.disk_usage
+        def require_string(path):
+            self.assertIsInstance(path, str)
+            return actual(path)
+        with patch("psutil.disk_usage", require_string):
+            status = self.call("/status")
+        self.assertEqual(status["track"], "Track 1")
+        self.assertTrue(0 <= status["disk"] <= 100)
+
     def test_voice(self):
         self.assertTrue(self.call("/voice/start", {})["recording"])
         self.assertEqual(self.call("/voice/stop", {})["text"], "hello")
@@ -152,3 +163,4 @@ class Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
