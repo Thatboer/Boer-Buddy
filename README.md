@@ -290,3 +290,9 @@ The Linux target is a headless LVGL test harness. It writes PPM captures to its 
 
 [Third-party software](docs/THIRD_PARTY.md) · [Build and test details](FINAL_REPORT.md)
 
+
+
+## Skin and media preview
+Open Settings > Avatars > Custom skin and select a local PNG. Standard Java 64x64 and 64x32 legacy textures, plus integer-scaled versions through 1024px wide, are supported. Choose Classic or Slim arms, then Use this avatar. This is a custom miniature block-art renderer, not a full Minecraft model. Textures are stored on this PC only, in the BOER-AI local app data directory. Arbitrary Bedrock geometry is not supported. The Windows preview does not yet transfer imports to ESP32 firmware.
+
+In Music, select Start PC music link. The bundled PC service binds only to localhost by default. Windows media sessions provide real track title, artist, playback status and track controls for supported apps. If multiple sessions exist, Switch player cycles between them. Play/pause and skip support depends on each app. Volume controls change Windows system volume. Music works while the AI is in simulation mode too. For the ESP32, run the companion on your private LAN with explicit panel IP allowlisting.
