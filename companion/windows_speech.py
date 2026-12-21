@@ -41,7 +41,7 @@ if ($req.action -eq 'synthesize') {
     $recognizer = $recognizers | Where-Object {$_.Culture.Name -eq $culture} | Select-Object -First 1
     if (!$recognizer) { $recognizer = $recognizers | Where-Object {$_.Culture.Name -like 'en-*'} | Select-Object -First 1 }
     if (!$recognizer) { $recognizer = $recognizers[0] }
-    $engine = New-Object System.Speech.Recognition.SpeechRecognitionEngine -ArgumentList $recognizer
+    $engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new($recognizer)
     $audio = New-Object System.IO.MemoryStream
     try {
         $bytes = [Convert]::FromBase64String([string]$req.wav)
@@ -50,13 +50,12 @@ if ($req.action -eq 'synthesize') {
         $engine.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
         $engine.SetInputToWaveStream($audio)
         $engine.InitialSilenceTimeout = [TimeSpan]::FromSeconds(3)
-        $parts = @()
-        for ($i=0; $i -lt 16; $i++) {
-            $result = $engine.Recognize()
-            if (!$result) { break }
-            if ($result.Text -and $result.Confidence -ge 0.20) { $parts += $result.Text }
-        }
-        @{text=($parts -join ' ')} | ConvertTo-Json -Compress
+        $engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(1000)
+        $engine.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(1200)
+        $result = $engine.Recognize()
+        $text = ""
+        if ($result -and $result.Text -and $result.Confidence -ge 0.20) { $text = $result.Text }
+        @{text=$text} | ConvertTo-Json -Compress
     } finally { $engine.Dispose(); $audio.Dispose() }
 } elseif ($req.action -eq 'probe') {
     $speaker = New-Object System.Speech.Synthesis.SpeechSynthesizer
