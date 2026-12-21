@@ -15,6 +15,23 @@ bool down;
 unsigned tick;
 uint16_t pixels[480][800], buf[800 * 32];
 string saved;
+std::vector<uint8_t> skinFixture(){
+    std::vector<uint8_t> p(64*64*4,0);
+    auto r=[&](int u,int v,int w,int h,unsigned color,uint8_t a=255){
+        for(int j=v;j<v+h;j++)for(int i=u;i<u+w;i++){auto* q=&p[4*(j*64+i)];q[0]=color>>16;q[1]=color>>8;q[2]=color;q[3]=a;}
+    };
+    r(0,0,32,16,0xcba172);r(8,0,8,8,0x44334e);
+    r(8,8,8,2,0x44334e);r(8,10,1,2,0x44334e);r(15,10,1,2,0x44334e);
+    r(9,12,2,1,0x24182e);r(13,12,2,1,0x24182e);r(11,14,2,1,0x83534f);
+    r(16,8,8,4,0x44334e);r(40,8,3,1,0x885bd5);
+    r(16,16,24,16,0x673aa4);r(22,22,4,5,0xe7caff);
+    r(40,16,16,16,0x673aa4);r(44,29,4,3,0xcba172);
+    r(0,16,16,16,0x314b61);r(0,30,16,2,0x242237);
+    r(16,48,16,16,0x314b61);r(16,62,16,2,0x242237);
+    r(32,48,16,16,0x673aa4);r(36,61,4,3,0xcba172);
+    r(20,36,2,2,0xe7caff,128);
+    return p;
+}
 void check(bool ok, string message) {
     if (!ok) {
         cerr << "FAIL " << message << " at " << App::page() << endl;
@@ -140,14 +157,23 @@ void navTest() {
     click(695,220,"Skin preview");
     click(600,158);
     click(678,254);
+    click(600,312,"Editor");
+    for(int n=0;n<11;++n)App::key(8);
+    type("Violet Builder");
+    click(695,40,"Skin preview");
     snap("CustomSkinPreview");
     click(600,372,"Characters");
     click(590,375,"Desk");
     snap("CustomSkin");
     Settings savedSkin;
-    check(decode(savedSkin,saved)&&savedSkin.character==3&&savedSkin.skinSlim,"custom avatar persisted");
+    check(decode(savedSkin,saved)&&savedSkin.character==3&&savedSkin.skinSlim&&savedSkin.skinName=="Violet Builder","custom avatar persisted");
     click(754,28,"Settings");
     click(600,166,"Characters");
+    click(695,220,"Skin preview");
+    click(480,254);
+    click(46,90,"Characters");
+    Settings afterCancel;
+    check(decode(afterCancel,saved)&&afterCancel.skinSlim&&afterCancel.skinName=="Violet Builder","cancel preserves saved avatar");
     click(500,230);
     click(590,375,"Desk");
     click(754, 28, "Settings");
@@ -258,13 +284,8 @@ void serverTest(string base) {
 namespace Device {
 std::vector<uint8_t> persistedSkin;
 int chooseSkin(){
-    uint8_t p[64*64*4];
-    for(int y=0;y<64;y++)for(int x=0;x<64;x++){
-        auto *q=p+4*(64*y+x);
-        q[0]=uint8_t(x*3+40);q[1]=uint8_t(y*3+40);q[2]=uint8_t((x+y)*2);
-        q[3]=255;
-    }
-    return Scene::setSkin(p,64,64)?1:-1;
+    auto p=skinFixture();
+    return Scene::setSkin(p.data(),64,64)?1:-1;
 }
 bool loadSkin(){if(persistedSkin.empty()){Scene::clearSkin();return false;}return Scene::setSkin(persistedSkin.data(),64,int(persistedSkin.size()/256));}
 bool saveSkin(){if(!Scene::hasSkin())return false;persistedSkin.assign(Scene::skinData(),Scene::skinData()+256*Scene::skinHeight());return true;}
@@ -299,6 +320,25 @@ int main(int argc, char** argv) {
     check(Scene::setSkin(fixture.data(),64,32)&&Scene::skinHeight()==32,"legacy skin");
     Scene::setCharacter(3);
     for(int m=0;m<6;m++)check(Scene::render(600,Mood(m),12,34,true)!=nullptr,"custom skin mood");
+    auto artSkin=skinFixture();
+    check(Scene::setSkin(artSkin.data(),64,64),"load original test avatar");
+    Scene::setSlim(false);Scene::setCharacter(3);
+    auto* full=Scene::render(900,Mood::Idle,12,34,true);
+    auto to565=[](unsigned c){return uint16_t(((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31));};
+    auto* image=reinterpret_cast<const uint16_t*>(full->data);
+    check(image[2*55*800+2*169]==to565(0xcba172),"face texels preserve imported color");
+    check(image[2*33*800+2*161]==to565(0x885bd5),"hat overlay rendered");
+    check(image[2*55*800+2*218]!=image[2*55*800+2*169],"side face shading");
+    const auto* custom=Scene::portrait(3);
+    check(custom&&custom->header.w==128&&custom->header.h==112,"native resolution skin preview");
+    check(custom->data_size==128*112*2,"preview buffer size");
+    std::set<unsigned> skins;
+    for(int m=0;m<6;m++){
+        auto* frame=Scene::render(900,Mood(m),12,34,true);
+        unsigned hash=0;for(unsigned k=0;k<frame->data_size;k++)hash=hash*31+frame->data[k];
+        skins.insert(hash);
+    }
+    check(skins.size()>=5,"distinct animated custom states");
     Scene::clearSkin();Scene::setCharacter(0);
     // Portrait buffers must remain unique and stable when all cards are visible.
     std::set<const uint8_t*> portraits;
@@ -312,5 +352,6 @@ int main(int argc, char** argv) {
     lv_deinit();
     cout << "PASS" << endl;
 }
+
 
 
