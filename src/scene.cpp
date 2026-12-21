@@ -465,52 +465,80 @@ void animal(int ms, Mood mood) {
     if (off || err) pill(197, 103, 6, 6, 3, off ? 0xaaa0b8 : signal);
 }
 #ifndef ARDUINO
-C skinPixel(int u, int v, int ou, int ov) {
-    const uint8_t* p = skin + 4*(64*v+u);
-    C c = p[0]<<16 | p[1]<<8 | p[2];
-    if (!p[3]) c = 0x473950;
-    if (ou >= 0 && ov >= 0 && ov < textureHeight) {
-        const auto* q = skin + 4*(64*ov+ou);
-        c = mix(c, q[0]<<16 | q[1]<<8 | q[2], q[3]*256/255);
+// Minecraft UV atlas: sample the user's own texels; never infer or redraw facial features.
+// Each rectangular face is projected using nearest-neighbour sampling at native scene resolution.
+struct UV { int u,v,w,h,ou=-1,ov=-1; bool mirror=false; };
+C skinPixel(const UV& patch,int i,int j) {
+    const int k=patch.mirror?patch.w-1-i:i;
+    const int u=patch.u+k,v=patch.v+j;
+    if(u<0||u>=64||v<0||v>=textureHeight)return 0x473950;
+    const uint8_t* p=skin+4*(64*v+u);
+    C c=p[0]<<16|p[1]<<8|p[2];
+    if(!p[3])c=0x473950;
+    int ou=patch.ou+k,ov=patch.ov+j;
+    if(patch.ou>=0&&patch.ov>=0&&ou>=0&&ou<64&&ov>=0&&ov<textureHeight){
+        const auto* q=skin+4*(64*ov+ou);
+        c=mix(c,q[0]<<16|q[1]<<8|q[2],q[3]*256/255);
     }
     return c;
 }
-void texture(int x,int y,int u,int v,int w,int h,int sx,int sy,int ou=-1,int ov=-1,int shade=0,int slope=0,bool mirror=false) {
-    for(int j=0;j<h;j++) for(int i=0;i<w;i++) {
-        int k=mirror?w-1-i:i;
-        C c=skinPixel(u+k,v+j,ou<0?-1:ou+k,ov<0?-1:ov+j);
-        box(x+i*sx,y+j*sy-i*slope,sx,sy,mix(c,0x140e25,shade));
+void face(const UV& uv,int x,int y,int w,int h,int shade=0,int rise=0,int swing=0) {
+    // Horizontal shear projects the far side; vertical shear animates arms at the shoulder.
+    for(int j=0;j<h;j++)for(int i=0;i<w;i++){
+        C c=skinPixel(uv,i*uv.w/w,j*uv.h/h);
+        dot(x+i+swing*j/h,y+j-rise*i/w,mix(c,0x181124,shade));
+    }
+}
+void headCap(int x,int y,int width,int depth,int rise) {
+    // A small continuous cap joins both sides, rather than a detached diagonal strip.
+    UV top{8,0,8,8,40,0};
+    for(int j=0;j<rise;j++)for(int i=0;i<width;i++){
+        int dx=(rise-j)*depth/rise;
+        dot(x+i+dx,y-rise+j,mix(skinPixel(top,i*8/width,(rise-j-1)*8/rise),0x181124,20));
     }
 }
 void blockAvatar(int ms,Mood mood) {
-    int b=int(2*sinf(ms*.004f));
-    int y=21+b, x=177;
-    bool moving=mood==Mood::Speaking||mood==Mood::Listening;
-    int wave=moving?int(4+4*sinf(ms*.012f)):0;
-    bool modern=textureHeight==64;
-    int aw=skinny&&modern?3:4;
-    int arm=aw*3;
-    pill(166,106,72,7,3,0x211331);
-    // Compact chibi body, shaded side faces, and layered skin clothing.
-    texture(x+12,y+67,4,20,4,12,3,1,modern?4:-1,36);
-    texture(x+24,y+67,modern?20:4,modern?52:20,4,12,3,1,modern?4:-1,52,0,0,!modern);
-    texture(x+8-arm,y+43-wave,44,20,aw,12,3,2,modern?44:-1,36);
-    texture(x+40,y+43+wave,modern?36:44,modern?52:20,aw,12,3,2,modern?52:-1,52,0,0,!modern);
-    texture(x+12,y+43,20,20,8,12,3,2,modern?20:-1,36);
-    texture(x+36,y+43,28,20,4,12,2,2,modern?28:-1,36,65,1);
-    // Head is drawn last, giving the miniature figure its oversized block face.
-    texture(x,y,8,8,8,8,5,5,40,8);
-    texture(x+40,y,16,8,8,8,2,5,48,8,70,1);
-    for(int i=0;i<8;i++) for(int j=0;j<8;j++)
-        box(x+i*5+j*2,y-8+j,5,1,mix(skinPixel(8+i,j,40+i,j),0xe8dcff,36));
-    if(mood==Mood::Processing) for(int i=0;i<3;i++)
-        pill(x+54+i*5,y-3-(ms/180%3==i?3:0),3,3,1,lilac);
-    if(moving) for(int i=0;i<3;i++) {
-        int h=3+int(5*(1+sinf(ms*.013f+i)));
-        pill(x+60+i*4,y+16-h/2,2,h,1,0x76ecea);
+    const bool modern=textureHeight==64;
+    const int aw=skinny&&modern?3:4;
+    const bool listening=mood==Mood::Listening,speaking=mood==Mood::Speaking;
+    const bool thinking=mood==Mood::Processing;
+    const int phase=(ms/240)%4;
+    const int turn=thinking?3:(phase==0?-1:phase==2?1:0);
+    const int bob=speaking?(ms/150%2):listening?1:phase==1?1:0;
+    const int foot=119,headH=58,torsoH=18,legH=12;
+    const int bodyY=foot-torsoH-legH,headY=bodyY-headH-bob;
+    const int frontW=56+turn,sideW=29-turn,headX=200-(frontW+sideW)/2;
+    const int bx=headX+12,bodyW=34,bodyDepth=13;
+    const int armW=aw==3?10:13,armDepth=8;
+    const int swing=listening?-3:speaking?(ms/160%2?3:-3):0;
+    // A contact shadow stays on the desk while head and arms move.
+    pill(160,118,80,6,3,0x211331);
+    // Legs and trousers occupy only the lower twelve pixels of the silhouette.
+    face({4,20,4,12,modern?4:-1,36},bx,foot-legH,bodyW/2,legH);
+    face({modern?20:4,modern?52:20,4,12,modern?4:-1,52,!modern},bx+bodyW/2,foot-legH,bodyW/2,legH,9);
+    face({modern?24:8,modern?52:20,4,12,modern?8:-1,52,!modern},bx+bodyW,foot-legH,bodyDepth,legH,49,2);
+    // Arms, shirt and sleeve overlays follow the same compact projection.
+    face({44,20,aw,12,modern?44:-1,36},bx-armW,bodyY,armW,torsoH,8,0,-swing);
+    face({20,20,8,12,modern?20:-1,36},bx,bodyY,bodyW,torsoH);
+    face({28,20,4,12,modern?28:-1,36},bx+bodyW,bodyY,bodyDepth,torsoH,45,2);
+    face({modern?36:44,modern?52:20,aw,12,modern?52:-1,52,!modern},bx+bodyW,bodyY+2,armW,torsoH-2,0,0,swing);
+    face({modern?36+aw:44+aw,modern?52:20,4,12,modern?52+aw:-1,52,!modern},
+         bx+bodyW+armW,bodyY+2,armDepth,torsoH-2,52,2,swing);
+    // Large face, broad side, short body. Keep the front and side flush, with a tiny cap.
+    constexpr int rise=3;
+    headCap(headX,headY,frontW,sideW,rise);
+    face({16,8,8,8,48,8},headX+frontW,headY,sideW,headH,52,rise);
+    face({8,8,8,8,40,8},headX,headY,frontW,headH);
+    // Neck overlap prevents a one-pixel gap during breathing.
+    if(bob) face({20,20,8,12,modern?20:-1,36},bx,bodyY-bob,bodyW,bob);
+    if(thinking) for(int i=0;i<3;i++)
+        pill(245+i*5,headY+2-(ms/180%3==i?3:0),3,3,1,lilac);
+    if(listening||speaking) for(int i=0;i<3;i++){
+        int h=4+int(5*(1+sinf(ms*.013f+i)));
+        pill(246+i*5,headY+24-h/2,2,h,1,0x76ecea);
     }
     if(mood==Mood::Disconnected||mood==Mood::Error)
-        pill(x+19,y+80,6,6,3,mood==Mood::Error?0xff779d:0xaaa0b8);
+        pill(251,foot-4,5,5,2,mood==Mood::Error?0xff779d:0xaaa0b8);
 }
 #endif
 void assistant(int ms, Mood mood) {
@@ -631,8 +659,8 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
     for (int y = 0; y < 54; y++)
         for (int x = 0; x < 64; x++) {
             int j = y * 2 + 12;
-            face[y * 64 + x] = (j >= 110 || (j >= 86 && (x < 10 || x > 54))) ? rgb(0x0d0918)
-                                                                             : work[j * W + 136 + 2 * x];
+            face[y * 64 + x] = (character != 3 && (j >= 110 || (j >= 86 && (x < 10 || x > 54))))
+                                  ? rgb(0x0d0918) : work[j * W + 136 + 2 * x];
         }
     return &small;
 }
@@ -645,8 +673,25 @@ const lv_image_dsc_t* portrait(int selected) {
 #else
     selected = std::clamp(selected, 0, 2);
 #endif
+#ifndef ARDUINO
+    // Custom preview is drawn at native resolution (128 x 112), not a blurry enlargement
+    // of the 64 x 54 conversation thumbnail. Own buffer keeps gallery images independent.
+    if(selected==3){
+        static Pixel native[128*112];
+        static lv_image_dsc_t custom{};
+        if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;
+        box(136,12,128,112,0x0d0918);
+        blockAvatar(900,Mood::Idle);
+        for(int y=0;y<112;y++)memcpy(native+y*128,work+(y+12)*W+136,128*sizeof(Pixel));
+        custom.header.magic=LV_IMAGE_HEADER_MAGIC;
+        custom.header.cf=LV_COLOR_FORMAT_RGB565;
+        custom.header.w=128;custom.header.h=112;custom.header.stride=256;
+        custom.data=reinterpret_cast<const uint8_t*>(native);custom.data_size=sizeof(native);
+        return &custom;
+    }
+#endif
     auto& card = cards[selected];
-    if (!card.data || selected == 3) {
+    if (!card.data) {
         int old = character;
         character = selected;
         const auto* image = avatar(900, Mood::Idle);
@@ -670,5 +715,6 @@ void animate(lv_obj_t* view, uint32_t ms, Mood state) {
     lv_obj_invalidate_area(view, &area);
 }
 } // namespace Scene
+
 
 
