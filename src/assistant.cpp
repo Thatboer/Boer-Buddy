@@ -18,6 +18,8 @@ string reason(int code) {
     case 401:
     case 403:
         return "Access denied";
+    case 429:
+        return "Usage limit - manage account";
     case 413:
         return "Reply too long";
     case 495:
@@ -305,3 +307,4 @@ void Assistant::tick(bool wantHost) {
         wakeAt = now() + 2200;
     }
 }
+
