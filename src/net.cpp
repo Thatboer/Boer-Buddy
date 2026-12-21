@@ -209,7 +209,8 @@ std::deque<Job> jobs;
 std::deque<Event> events;
 std::atomic<bool> running{false};
 #ifndef ARDUINO
-std::thread worker;
+std::thread worker, mediaWorker;
+std::deque<Job> mediaJobs;
 #endif
 void pauseWorker() {
 #ifdef ARDUINO
@@ -218,14 +219,19 @@ void pauseWorker() {
     std::this_thread::sleep_for(std::chrono::milliseconds(8));
 #endif
 }
-void pump() {
+void pump(bool media=false) {
     while (running) {
         Job job{};
         {
             std::lock_guard<std::mutex> guard(lock);
-            if (!jobs.empty()) {
-                job = std::move(jobs.front());
-                jobs.pop_front();
+#ifndef ARDUINO
+            auto& queue=media?mediaJobs:jobs;
+#else
+            auto& queue=jobs;
+#endif
+            if (!queue.empty()) {
+                job = std::move(queue.front());
+                queue.pop_front();
             }
         }
         if (job.url.empty()) {
@@ -258,14 +264,19 @@ void start() {
             "boer-net", 12288, nullptr, 1, nullptr, 0) != pdPASS)
         running = false;
 #else
-    worker = std::thread(pump);
+    worker = std::thread([]{pump(false);});
+    mediaWorker=std::thread([]{pump(true);});
 #endif
 }
 bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
-    if (!running || jobs.size() >= 5)
-        return false;
-    jobs.push_back(std::move(j));
+#ifndef ARDUINO
+    auto& queue=(j.kind==Status||j.kind==Media)?mediaJobs:jobs;
+#else
+    auto& queue=jobs;
+#endif
+    if(!running||queue.size()>=5)return false;
+    queue.push_back(std::move(j));
     return true;
 }
 bool poll(Event& e) {
@@ -279,10 +290,11 @@ bool poll(Event& e) {
 void shutdown() {
     running = false;
 #ifndef ARDUINO
-    if (worker.joinable())
-        worker.join();
+    if (worker.joinable()) worker.join();
+    if(mediaWorker.joinable())mediaWorker.join();
 #endif
 }
 } // namespace Net
+
 
 
