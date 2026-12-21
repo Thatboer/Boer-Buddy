@@ -14,6 +14,8 @@ constexpr Color bg = 0x0d0918, panel = 0x1d162e, soft = 0x2a2141, stroke = 0x382
 inline lv_color_t col(Color c) {
     return lv_color_hex(c);
 }
+// Display-only conversion for the small built-in fonts. Raw messages remain unchanged.
+std::string displayText(const std::string& s, int size = 16);
 Obj reset();
 void fill(Obj o, Color c);
 void outline(Obj o, Color c);
@@ -27,3 +29,4 @@ Obj button(Obj p, int x, int y, int w, int h, const std::string& s, Fn f, Color 
 Obj list(Obj p, int x, int y, int w, int h);
 void logo(Obj p);
 } // namespace UI
+
