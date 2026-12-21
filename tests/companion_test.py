@@ -117,6 +117,34 @@ class Tests(unittest.TestCase):
             self.assertTrue(self.call("/media/" + command, {})["playing"])
             self.assertIn(Media.commands[command], self.backend.commands[-1])
 
+    def test_media_status_alias(self):
+        self.assertEqual(self.call("/media/status")["track"], "Track 1")
+        self.assertEqual(self.call("/media/status")["protocol"], 2)
+
+    def test_media_fallback_and_uncertain_control(self):
+        media = Media()
+        response = {"track": "Live track", "playing": True, "media_ready": True}
+        async def broken(command):
+            raise ImportError("projection missing")
+        with patch.object(media, "windows_status", broken), patch.object(media, "windows_fallback", return_value=response) as fallback:
+            self.assertEqual(media.windows_media("")["track"], "Live track")
+            self.assertEqual(media.backend, "powershell")
+            media.windows_media("next")
+            self.assertEqual(fallback.call_args_list[-1].args, ("next",))
+            fallback.side_effect = RuntimeError("uncertain")
+            self.assertEqual(media.windows_media("next")["result"], "Control not confirmed")
+            self.assertEqual(fallback.call_count, 3)
+
+    def test_media_key_fallback(self):
+        media = Media()
+        async def broken(command):
+            raise ImportError("projection missing")
+        with patch.object(media, "windows_status", broken), patch.object(media, "windows_fallback", side_effect=RuntimeError("unavailable")), patch.object(media, "media_key") as key:
+            self.assertFalse(media.windows_media("")["media_ready"])
+            state = media.windows_media("next")
+            self.assertEqual(state["result"], "Media key sent (unconfirmed)")
+            key.assert_called_once_with("next")
+
     def test_windows_disk_path_type(self):
         import psutil
         actual = psutil.disk_usage
@@ -163,4 +191,5 @@ class Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
