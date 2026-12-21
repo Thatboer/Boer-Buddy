@@ -1,0 +1,33 @@
+name: BOER Buddy Windows Preview
+on:
+  push:
+    branches: [feature/characters-and-connections]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Windows cross compiler
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build
+      - name: Compile new Windows app
+        run: |
+          cmake -S . -B build-preview -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-preview --parallel 2
+      - name: Package new executable and companion
+        run: |
+          mkdir -p package
+          cp build-preview/BoerAI.exe package/BOER-AI.exe
+          file package/BOER-AI.exe | grep 'PE32+'
+          cp -r companion package/
+          cp README.md package/README-project.md
+          printf '%s\n' 'BOER Buddy Windows Preview' 'Extract everything and open BOER-AI.exe. Start in Simulation mode. Settings > Characters: choose Yellow Duck, Violet Cat or BOER robot.' 'No new ESP32 firmware is included.' > package/START-HERE.txt
+          (cd package && sha256sum BOER-AI.exe > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-Windows-Preview
+          path: package/
+          if-no-files-found: error
+          retention-days: 14
