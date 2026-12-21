@@ -24,6 +24,9 @@ string encode(const Settings& s) {
     j["voice"] = s.voice;
     j["wake"] = s.wake;
     j["local"] = s.localTime;
+    j["character"] = s.character;
+    j["wakeWord"] = s.wakeWord;
+    j["provider"] = s.provider;
     string out;
     serializeJson(j, out);
     return out;
@@ -46,9 +49,23 @@ bool decode(Settings& s, const string& text) {
     s.voice = j["voice"] | false;
     s.wake = j["wake"] | false;
     s.localTime = j["local"] | true;
+    s.character = std::clamp(j["character"] | 0, 0, 2);
+    string wake = j["wakeWord"] | "boer";
+    s.wakeWord = Net::validWakeWord(wake) ? wake : "boer";
+    string provider = j["provider"] | "Custom";
+    s.provider = provider.size() <= 32 ? provider : "Custom";
     return true;
 }
 namespace Net {
+bool validWakeWord(const string& s) {
+    if (s.empty() || s.size() > 32 || s.front() == ' ' || s.back() == ' ') return false;
+    bool previousSpace = false;
+    for (char c : s) {
+        if (c == ' ') { if (previousSpace) return false; previousSpace = true; }
+        else { if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return false; previousSpace = false; }
+    }
+    return true;
+}
 bool validBase(const string& s) {
     if (s.size() > 192 || (s.rfind("http://", 0) != 0 && s.rfind("https://", 0) != 0))
         return false;
