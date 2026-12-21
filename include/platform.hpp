@@ -5,6 +5,7 @@ struct Settings {
     std::string server = "http://127.0.0.1:1234/v1", model = "", host = "http://127.0.0.1:8765", ssid;
     std::string wakeWord = "boer", provider = "Custom";
     int character = 0;
+    bool skinSlim = false;
     int brightness = 90, saver = 5, utcMinutes = 0;
     bool demo = true, voice = false, wake = false, localTime = true;
 };
@@ -13,6 +14,12 @@ bool decode(Settings&, const std::string&);
 namespace Device {
 #ifdef _WIN32
 bool chatgptConnect();
+bool startCompanion();
+#endif
+#ifndef ARDUINO
+int chooseSkin(); // 1 imported, 0 canceled, -1 invalid
+bool loadSkin();
+bool saveSkin();
 #endif
 void load(Settings&);
 bool save(const Settings&);
@@ -28,4 +35,5 @@ void key(uint32_t code);
 void activity();
 const char* page();
 } // namespace App
+
 
