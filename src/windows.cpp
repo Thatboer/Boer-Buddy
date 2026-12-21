@@ -166,14 +166,27 @@ bool chatgptConnect() {
 }
 
 bool startCompanion() {
+    // Use a separate port from an older/voice companion and keep one launch in flight.
+    static HANDLE process=nullptr;
+    if(process){
+        if(WaitForSingleObject(process,0)==WAIT_TIMEOUT)return true;
+        CloseHandle(process);process=nullptr;
+    }
     wchar_t path[32768];
     DWORD n=GetModuleFileNameW(nullptr,path,32768);
-    if(!n||n>=32768) return false;
+    if(!n||n>=32768)return false;
     std::wstring dir(path,n);
     auto slash=dir.find_last_of(L"\\/");
-    if(slash==std::wstring::npos) return false;
+    if(slash==std::wstring::npos)return false;
     dir.resize(slash);
-    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",(dir+L"\\BOER-PC.exe").c_str(),nullptr,dir.c_str(),SW_HIDE))>32;
+    auto exe=dir+L"\\BOER-PC.exe";
+    std::wstring args=L"\""+exe+L"\" --port 8767";
+    STARTUPINFOW si{};si.cb=sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,
+                       nullptr,dir.c_str(),&si,&pi))return false;
+    CloseHandle(pi.hThread);process=pi.hProcess;
+    return true;
 }
 std::wstring skinPath() {
     auto p=settingsPath();
@@ -326,6 +339,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     }
 }
 #endif
+
 
 
 
