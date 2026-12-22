@@ -1,7 +1,7 @@
 name: BOER Buddy Control Center
 on:
   push:
-    branches: [feature/buddy-control-center]
+    branches: [main, feature/buddy-control-center]
 permissions:
   contents: read
 jobs:
