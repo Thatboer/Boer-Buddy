@@ -52,10 +52,16 @@ if ($req.action -eq 'synthesize') {
         $engine.InitialSilenceTimeout = [TimeSpan]::FromSeconds(3)
         $engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(1000)
         $engine.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(1200)
-        $result = $engine.Recognize()
-        $text = ""
-        if ($result -and $result.Text -and $result.Confidence -ge 0.20) { $text = $result.Text }
-        @{text=$text} | ConvertTo-Json -Compress
+        # A single Recognize call stops at the first sentence or pause. Keep
+        # subsequent phrases in the user's bounded memory recording.
+        $parts = New-Object System.Collections.Generic.List[string]
+        for ($i=0; $i -lt 8; $i++) {
+            $result = $engine.Recognize()
+            if (!$result) { break }
+            if ($result.Text -and $result.Confidence -ge 0.20) { $parts.Add([string]$result.Text) }
+            if ($audio.Position -ge $audio.Length) { break }
+        }
+        @{text=[string]::Join(" ",$parts)} | ConvertTo-Json -Compress
     } finally { $engine.Dispose(); $audio.Dispose() }
 } elseif ($req.action -eq 'probe') {
     $speaker = New-Object System.Speech.Synthesis.SpeechSynthesizer
@@ -74,7 +80,7 @@ class WindowsSpeech:
             [str(exe), "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
             input=json.dumps(dict(action=action, **payload), ensure_ascii=True).encode("utf-8"),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=28, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            timeout=8 if action == "probe" else 28, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         doc = json.loads(result.stdout.decode("utf-8-sig"))
         if not isinstance(doc, dict):
@@ -100,3 +106,12 @@ class WindowsSpeech:
         if not 44 <= len(data) <= 12 * 1024 * 1024:
             raise ValueError("Invalid synthesized WAV")
         return data
+
+    def play_audio(self, data):
+        # Windows MM audio can consume the synthesized WAV straight from memory,
+        # independent of PortAudio output format support.
+        with wave.open(io.BytesIO(data), "rb") as src:
+            if src.getsampwidth() != 2 or src.getnchannels() not in (1, 2) or not src.getnframes():
+                raise ValueError("Expected 16-bit PCM WAV")
+        import winsound
+        winsound.PlaySound(data, winsound.SND_MEMORY | winsound.SND_NODEFAULT)

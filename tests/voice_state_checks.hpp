@@ -1,0 +1,43 @@
+#pragma once
+#include "assistant.hpp"
+
+// Exercises real saved-settings compatibility and asynchronous voice state
+// without needing a physical microphone or an external speech service.
+template<typename Check>
+void voiceStateChecks(Check check) {
+    Settings old, explicitVoice, externalVoice, customWake;
+    check(decode(old,R"({"voice":true,"localVoice":false,"companion":"http://127.0.0.1:8765"})")
+        && old.voice && old.localVoice,"old default external voice migrates to Windows mic");
+    check(decode(explicitVoice,R"({"voice":true,"localVoice":false,"voiceSelectionExplicit":true,"companion":"http://127.0.0.1:8765"})")
+        && !explicitVoice.localVoice && explicitVoice.voiceSelectionExplicit,"explicit external voice is preserved");
+    Settings again;
+    check(decode(again,encode(explicitVoice))&&!again.localVoice&&again.voiceSelectionExplicit,"explicit voice selection persists");
+    check(decode(externalVoice,R"({"voice":true,"localVoice":false,"companion":"http://192.168.1.10:8765"})")
+        && !externalVoice.localVoice,"paired external voice stays external");
+    check(decode(customWake,R"({"voice":true,"wake":true,"localVoice":false,"companion":"http://127.0.0.1:8765"})")
+        && !customWake.localVoice&&customWake.wake,"custom wake companion stays external");
+
+    Assistant voice;
+    voice.generation=1000;
+    voice.cfg.demo=false;
+    voice.cfg.voice=true;
+    voice.recording=voice.busy=true;
+    // Simulate releasing while the helper is still opening the microphone.
+    voice.release();
+    check(voice.releasePending&&!voice.recording&&voice.busy,"release waits for capture acknowledgement");
+    voice.handle({Net::Record,1000,503,R"({"error":"Check microphone privacy and default input; retry"})",false});
+    check(!voice.releasePending&&!voice.recordingReady&&!voice.busy&&voice.notice=="Check microphone privacy and default input; retry",
+        "failed capture after release reports actual diagnostic and unlocks");
+    voice.handle({Net::VoiceStatus,1000,200,R"({"voice_ready":false,"voice_error":"Install a Windows speech language"})",false});
+    check(!voice.voiceReady&&voice.voiceIssue=="Install a Windows speech language","voice status carries actionable speech readiness");
+    voice.handle({Net::VoiceStatus,1000,200,R"({"voice_ready":true,"voice_error":""})",false});
+    check(voice.voiceReady&&voice.voiceIssue.empty(),"successful readiness clears prior diagnostic");
+
+    Assistant music;
+    music.handle({Net::Media,0,200,R"({"volume_kind":"spotify","app_volume":60,"result":"Command accepted"})",false});
+    check(music.notice.empty()&&music.volumeKind=="spotify"&&music.volume==60,"music success stays quiet with provider-specific volume");
+    music.handle({Net::Media,0,200,R"({"result":"OBS streaming started"})",false});
+    check(music.notice=="OBS streaming started","observable OBS result is retained");
+    music.handle({Net::Media,0,200,R"({"result":"Player declined this control"})",false});
+    check(music.notice=="Player declined this control","media rejection visible");
+}

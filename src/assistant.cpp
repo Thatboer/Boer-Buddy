@@ -1,6 +1,7 @@
 #include "assistant.hpp"
 #include <ArduinoJson.h>
 #include <algorithm>
+#include <iterator>
 using namespace Net;
 using std::string;
 namespace {
@@ -23,6 +24,11 @@ string voiceBase(const Settings& cfg) {
     if (cfg.localVoice) return pcBase(cfg);
 #endif
     return cfg.host;
+}
+string voiceDiagnostic(const JsonDocument& d, const char* key, const string& fallback) {
+    string issue = d[key] | "";
+    if(issue.empty() || issue.size()>80 || std::any_of(issue.begin(),issue.end(),[](unsigned char c){return c<32||c>126;})) return fallback;
+    return issue;
 }
 const char* tracks[] = {"Afterglow", "Lunar Drive", "Violet Hours"};
 string reason(int code) {
@@ -115,7 +121,8 @@ void Assistant::resetLink() {
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    mediaSource.clear();mediaBackend.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;voiceReady=false;wakeReady=false;recordingReady=false;
+    mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
+    voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;voiceIssue="Checking microphone";
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
     playing = false;
     cpu = ram = disk = 0;
@@ -142,7 +149,7 @@ void Assistant::probe() {
     probeAt = now() + 5000;
 }
 void Assistant::fail(const string& message, bool link) {
-    busy = streaming = recording = voiceChat = false;
+    busy = streaming = recording = voiceChat = recordingReady = releasePending = false;
     if (link) {
         connected = false;
         status = "Offline";
@@ -214,17 +221,16 @@ void Assistant::press() {
 #ifdef _WIN32
     if (!cfg.demo && cfg.localVoice) {
         if (!Device::startCompanion()) {notify("PC link missing: extract the full ZIP");return;}
-        if (!hostOnline) {hostAt=now();notify("Starting PC voice - try again shortly");return;}
-        if (!voiceReady) {notify("Windows audio unavailable - check PC link");return;}
+        if (!voiceReady) {voiceAt=now();notify(voiceIssue.empty()?"Checking Windows microphone":voiceIssue);return;}
     }
 #endif
 #ifdef ARDUINO
     if (!cfg.demo && (!hostOnline || !voiceReady)) {
-        hostAt=now(); notify("Pair the PC and enable its microphone"); return;
+        hostAt=now(); notify(hostOnline ? voiceIssue : "Pair the PC and enable its microphone"); return;
     }
 #endif
 #ifdef _WIN32
-    if(!cfg.demo&&!cfg.localVoice&&!voiceReady){voiceAt=now();notify("External voice link unavailable - check Voice & PC link");return;}
+    if(!cfg.demo&&!cfg.localVoice&&!voiceReady){voiceAt=now();notify(voiceIssue.empty() ? "Check external voice source in Settings" : voiceIssue);return;}
 #endif
     if (!cfg.demo && !submit({Record, generation, voiceBase(cfg) + "/voice/start", "{}"})) {
         notify("Companion busy");
@@ -232,26 +238,42 @@ void Assistant::press() {
     }
     busy = recording = true;
     recordingReady=cfg.demo;
+    releasePending=false;
     mood = Mood::Listening;
 }
 void Assistant::release() {
     if (!recording)
         return;
-    recording = busy = false;
+    recording = false;
     if (cfg.demo) {
+        busy=false;
         ask("Help me focus", true);
         return;
     }
+    // Release can precede the asynchronous capture acknowledgement. Never
+    // process or lose that acknowledgement, and stop capture immediately
+    // after it arrives rather than leaving the PC recording until its timer.
+    releasePending=true;
+    stopAt=now();
+    stopDeadline=now()+15000;
+    set(Mood::Processing);
+    if(recordingReady)stopVoice();
+}
+void Assistant::stopVoice() {
+    if(!releasePending||!recordingReady)return;
     if (submit({Transcribe, generation, voiceBase(cfg) + "/voice/stop", "{}"})) {
-        busy = true;
+        releasePending=recordingReady=false;
         set(Mood::Processing);
-    } else
-        fail("Voice request failed");
+    } else if(due(stopDeadline)) fail("Voice request failed; try again");
+    else stopAt=now()+100;
 }
 void Assistant::media(const string& cmd) {
+    const char* allowed[]={"toggle","next","previous","louder","quieter","source","calculator","notepad",
+                          "obs_open","obs_start_stream","obs_stop_stream","obs_start_record","obs_stop_record"};
+    if(std::find_if(std::begin(allowed),std::end(allowed),[&](const char* s){return cmd==s;})==std::end(allowed))return;
 #if !defined(_WIN32) && !defined(ARDUINO)
     if (cfg.demo) {
-        if(cmd=="calculator"||cmd=="notepad"){notify("Requires Windows PC link");return;}
+        if(cmd=="calculator"||cmd=="notepad"||cmd.rfind("obs_",0)==0){notify("Requires Windows PC link");return;}
         if (cmd == "toggle")
             playing = !playing;
         if (cmd == "next" || cmd == "previous")
@@ -264,7 +286,7 @@ void Assistant::media(const string& cmd) {
     }
     #endif
     if(mediaPending){notify("Wait for the player");return;}
-    if(!hostOnline){notify("Start the PC music link first");return;}
+    if(!hostOnline){notify("Start the PC link first");return;}
     JsonDocument req;req["source"]=mediaSource;string body;serializeJson(req,body);
     mediaPending=submit({Media, generation, pcBase(cfg) + "/media/" + cmd, body});
     if(!mediaPending)notify("Companion busy");
@@ -286,6 +308,8 @@ void Assistant::handle(Event e) {
     JsonDocument d;
     if (ok && e.kind != Chat)
         ok = !deserializeJson(d, e.data);
+    else if(e.status==503 && (e.kind==Record||e.kind==Transcribe||e.kind==Speak) && !e.data.empty())
+        deserializeJson(d,e.data);
     if (e.kind == Models) {
         probing = false;
         const bool chatgpt = cfg.provider == "ChatGPT";
@@ -379,16 +403,16 @@ void Assistant::handle(Event e) {
         hostOnline = ok;
         companion = ok ? "Connected" : reason(e.status);
         bool newVoice=ok && (d["voice_ready"]|false);
-#ifdef _WIN32
-        if(!cfg.localVoice)newVoice=voiceReady;
-#endif
         bool newWake=ok && (d["wake_ready"]|false);
+        string newIssue=voiceDiagnostic(d,"voice_error",newVoice?"":ok?"Check microphone permissions and speech language":"PC voice link offline");
 #ifdef _WIN32
-        if(!cfg.localVoice)newWake=wakeReady;
+        // Desktop /voice/status checks the actual selected source independent
+        // of media status (which can lag while player services are refreshing).
+        newVoice=voiceReady;newWake=wakeReady;newIssue=voiceIssue;
 #endif
-        bool mediaChanged=before!=hostOnline || newVoice!=voiceReady || newWake!=wakeReady;
+        bool mediaChanged=before!=hostOnline || newVoice!=voiceReady || newWake!=wakeReady || newIssue!=voiceIssue;
         wakeReady=newWake;
-        voiceReady=newVoice;
+        voiceReady=newVoice;voiceIssue=newIssue;
         if (ok) {
             cpu = std::clamp(d["cpu"] | 0, 0, 100);
             ram = std::clamp(d["memory"] | 0, 0, 100);
@@ -397,11 +421,17 @@ void Assistant::handle(Event e) {
             int count=std::clamp(d["sources"]|0,0,100);
             int newVolume=d["app_volume"].is<int>()?std::clamp(d["app_volume"].as<int>(),0,100):-1;
             bool newPlaying=d["playing"]|false,ready=d["media_ready"]|true;
-            mediaChanged|=newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady||newVolume!=volume;
-            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;sources=count;playing=newPlaying;mediaReady=ready;volume=newVolume;
-            if (e.kind == Media)
-                notify(d["result"] | "Command sent");
-        } else { volume=-1; if(e.kind==Media) notify("Media unavailable"); }
+            string newVolumeKind=d["volume_kind"]|"unavailable";
+            if(newVolumeKind!="spotify"&&newVolumeKind!="windows_mixer"&&newVolumeKind!="vlc"&&newVolumeKind!="playerctl")newVolumeKind="unavailable";
+            mediaChanged|=newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady||newVolume!=volume||newVolumeKind!=volumeKind;
+            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;volumeKind=newVolumeKind;sources=count;playing=newPlaying;mediaReady=ready;volume=newVolume;
+            if (e.kind == Media){
+                string result=d["result"]|"";
+                bool simple=result.empty()||result=="Command accepted"||result=="Command sent";
+                if((result.rfind("App volume ",0)==0||result.rfind("Spotify volume ",0)==0||result.rfind("Volume ",0)==0)&&result.back()=='%')simple=true;
+                if(!simple)notify(result);
+            }
+        } else { volume=-1; volumeKind="unavailable"; if(e.kind==Media) notify("Media unavailable"); }
         string newArt = ok ? string(d["artwork_id"] | "") : "";
         // Only allow a fixed hash path. Never follow a media provider's arbitrary URL.
         if (newArt.size()!=64 || newArt.find_first_not_of("0123456789abcdef")!=string::npos)
@@ -426,15 +456,28 @@ void Assistant::handle(Event e) {
     } else if(e.kind==VoiceStatus){
         voiceChecking=false;
         bool ready=ok&&(d["voice_ready"]|false),wake=ok&&(d["wake_ready"]|false);
-        changed|=ready!=voiceReady||wake!=wakeReady;
-        voiceReady=ready;wakeReady=wake;voiceAt=now()+(ok?4000:2500);
+        string issue=voiceDiagnostic(d,"voice_error",ready?"":ok?"External voice service not configured":"Choose Windows mic or check external source");
+#ifdef _WIN32
+        if(cfg.localVoice){
+            if(!ok)issue="Starting local PC voice; retry shortly";
+            else if(string(d["voice_backend"]|(d["backend"]|""))!="windows"){
+                ready=wake=false;issue="Update PC helper for Windows voice";
+            }
+        }
+#endif
+        changed|=ready!=voiceReady||wake!=wakeReady||issue!=voiceIssue;
+        voiceReady=ready;wakeReady=wake;voiceIssue=issue;voiceAt=now()+(ok?4000:2500);
     } else if (e.kind == Chime) {
         if(!ok)notify("Focus finished - PC chime unavailable");
     } else if (e.kind == Record) {
-        if (recording) recordingReady=ok;
-        if (!ok && recording)
-            fail(e.status == 404 ? "Voice service not configured" : e.status == 0 ?
-                "Voice PC link unavailable" : "Check Windows mic permissions / input");
+        if(recording||releasePending){
+            recordingReady=ok&&(d["recording"]|false);
+            if(!recordingReady){
+                voiceIssue=voiceDiagnostic(d,"error",e.status==404?"Voice service not configured":e.status==0?"Voice PC link unavailable":"Check microphone privacy and input");
+                voiceReady=false;hostAt=voiceAt=now();
+                fail(voiceIssue);
+            }else if(releasePending)stopVoice();
+        }
     } else if (e.kind == Transcribe || e.kind == Wake) {
         if (e.kind == Wake) {
             wakePending = false;
@@ -445,8 +488,8 @@ void Assistant::handle(Event e) {
         string text = d["text"] | "";
         if (!ok || text.empty()) {
             if (e.kind == Transcribe)
-                fail(e.status == 404 ? "Voice service not configured" : e.status == 0 ?
-                    "Voice PC link unavailable" : !ok ? "Speech failed - check installed speech language" : "No speech detected - hold and speak");
+                fail(voiceDiagnostic(d,"error",e.status == 404 ? "Voice service not configured" : e.status == 0 ?
+                    "Voice PC link unavailable" : !ok ? "Speech failed - check installed speech language" : "No speech detected - hold and speak"));
             return;
         }
         ask(text, true);
@@ -456,13 +499,14 @@ void Assistant::handle(Event e) {
         if (ok)
             set(Mood::Idle);
         else
-            fail("Speech playback unavailable");
+            fail(voiceDiagnostic(d,"error","Speech playback unavailable"));
     }
 }
 void Assistant::tick(bool wantHost) {
     Event event{};
     while (poll(event))
         handle(std::move(event));
+    if(releasePending&&recordingReady&&due(stopAt))stopVoice();
     if (!notice.empty() && due(noticeEnd))
         notice.clear();
     if (wantHost && hostOnline && !artworkId.empty() && artwork.empty() &&
@@ -484,8 +528,11 @@ void Assistant::tick(bool wantHost) {
         checking = submit({Status, generation, pcBase(cfg) + "/status", ""});
 #endif
 #ifdef _WIN32
-    if(!cfg.demo&&cfg.voice&&!cfg.localVoice&&!busy&&!voiceChecking&&due(voiceAt)&&Device::linked())
-        voiceChecking=submit({VoiceStatus,generation,voiceBase(cfg)+"/voice/status",""});
+    if(!cfg.demo&&cfg.voice&&!busy&&!voiceChecking&&due(voiceAt)&&Device::linked()){
+        if(cfg.localVoice&&!Device::startCompanion()){
+            voiceIssue="PC helper missing; extract the full ZIP";voiceReady=false;changed=true;voiceAt=now()+4000;
+        }else voiceChecking=submit({VoiceStatus,generation,voiceBase(cfg)+"/voice/status",""});
+    }
 #endif
     // No weather lookup unless the user explicitly selected a city and live backdrop.
 #if defined(_WIN32) || defined(ARDUINO)

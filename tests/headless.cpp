@@ -1,6 +1,7 @@
 #include "assistant.hpp"
 #include "widgets.hpp"
 #include "chime.hpp"
+#include "voice_state_checks.hpp"
 #include "vision.hpp"
 #include <chrono>
 #include <cstdio>
@@ -135,28 +136,22 @@ void navTest() {
     click(503, 89, "History");
     click(96, 207, "Chat", false);
     click(330,445,"Focus");
-    click(24+17+5*120+55,131+126+24); // +10
-    click(24+17+4*120+55,131+126+24); // +5
-    click(24+17+3*120+55,131+126+24); // +1
-    check(hasLabel(lv_screen_active(),"41:00"),"timer +10 +5 +1 exact");
+    click(690,275); // +5 minutes
+    check(hasLabel(lv_screen_active(),"30:00"),"timer +5 minutes exact");
     App::rotateFocus(3);run(50);
-    check(hasLabel(lv_screen_active(),"44:00"),"encoder increments dial");
+    check(hasLabel(lv_screen_active(),"30:30"),"encoder ten-second increments");
     App::rotateFocus(-3);run(50);
-    check(hasLabel(lv_screen_active(),"41:00"),"encoder decrements dial");
-    // Touch the circular control itself, not only the discrete controls.
-    click(154,158);
-    check(!hasLabel(lv_screen_active(),"41:00"),"touch dial changes timer");
-    App::rotateFocus(-95);run(60);App::rotateFocus(40);run(60);
-    check(hasLabel(lv_screen_active(),"41:00"),"dial adjustment clamps and restores");
-    snap("Focus-Additions");
-    click(284, 339);
-    run(2100);
-    snap("timer");
-    click(554, 337);
-    // Finish a one-minute session on another page. The chime must trigger exactly once.
-    App::rotateFocus(-95);run(50);
-    click(284,339);click(72,445,"Desk");
-    tick+=62000;run(80);check(chimes==1,"completion plays single audible chime off focus page");
+    check(hasLabel(lv_screen_active(),"30:00"),"encoder decrements");
+    x=400;y=359;down=true;run(80);x=422;run(80);down=false;run(100);
+    check(hasLabel(lv_screen_active(),"30:20"),"wide slider precisely adds twenty seconds");
+    App::rotateFocus(-570);run(60);App::rotateFocus(245);run(60);
+    check(hasLabel(lv_screen_active(),"41:00"),"scrub adjustment clamps and restores");
+    snap("Focus-Precision");
+    click(284,275);run(2100);snap("timer");
+    click(554,275);
+    App::rotateFocus(-570);run(50);
+    click(284,275);click(72,445,"Desk");
+    tick+=12000;run(80);check(chimes==1,"completion plays single audible chime off focus page");
     run(1200);check(chimes==1,"completion is not repeated");
 
     click(466,447,"Music");
@@ -166,7 +161,7 @@ void navTest() {
     click(730,446,"Deck");
     click(650,90);
     click(99,180,"Edit deck");
-    click(390,348,"Deck"); // assign Music page (index 10)
+    click(390,363,"Deck"); // assign Music page (index 10)
     Settings deckSettings;check(decode(deckSettings,saved)&&deckSettings.deck[0]==10,"deck tile persisted");
     click(650,90);click(99,180,"Music");
     click(598,446,"System");
@@ -199,6 +194,10 @@ void navTest() {
     click(90, 251, "Characters");
     click(590, 375, "Desk");
     snap("MoonCat");
+    click(754,28,"Settings");click(600,166,"Characters");click(645,90);
+    click(180,200);click(590,375,"Desk");snap("CopperFox");
+    click(754,28,"Settings");click(600,166,"Characters");click(590,200);click(590,375,"Desk");snap("MintFrog");
+    click(754,28,"Settings");click(600,166,"Characters");click(643,90);click(500,230);click(590,375,"Desk");
     click(754,28,"Settings");
     click(600,166,"Characters");
     click(695,220,"Skin preview");
@@ -271,6 +270,12 @@ void navTest() {
     click(677,289,"Saver");snap("Minimal-Saver");click(400,240,"Desk & clock");
     click(24+193+2*183+87,221);click(677,289,"Saver");snap("Analog-Saver");click(400,240,"Desk & clock");
     click(24+193+52,156);click(24+193+87,221);
+    click(350,90,"Desk clock");click(600,175);
+    check(decode(style,saved)&&style.deskClockStyle==1,"desk clock style saved separately");
+    click(44,90,"Desk & clock");click(44,90,"Display");click(750,28,"Settings");click(70,445,"Desk");snap("Desk-Minimal");
+    click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");
+    click(350,90,"Desk clock");click(190,310);click(44,90,"Desk & clock");
+    check(decode(style,saved)&&style.deskClockStyle==2,"analog desk clock saved");
     click(750,28,"Settings");click(620,91,"Theme");
     for(int i=0;i<UI::themeCount;i++){
         click(24+(i%4)*191+89,126+(i/4)*91+40);
@@ -404,8 +409,8 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
-    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.background=5;themeTest.chimeVolume=35;
-    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.background==5&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
+    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=5;themeTest.chimeVolume=35;
+    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.deskClockStyle==1&&themeReload.background==5&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     check(Net::validPanelBase("http://192.168.1.10:8765") &&
@@ -428,6 +433,7 @@ int main(int argc, char** argv) {
     check(silent.size()==quiet.size()&&silent[0]=='R'&&silent[8]=='W',"valid PCM WAV header");
     check(std::all_of(silent.begin()+44,silent.end(),[](uint8_t x){return x==0;})&&quiet!=silent,"volume scales generated chime");
     init();
+    voiceStateChecks(check);
     typographyTest();
     connectionSafetyTest();
     artworkSafetyTest();
@@ -459,8 +465,8 @@ int main(int argc, char** argv) {
     Scene::clearSkin();Scene::setCharacter(0);
     // Portrait buffers must remain unique and stable when all cards are visible.
     std::set<const uint8_t*> portraits;
-    for (int c = 0; c < 3; ++c) portraits.insert(Scene::portrait(c)->data);
-    check(portraits.size() == 3, "three independent portrait buffers");
+    for (int c : {0,1,2,4,5}) portraits.insert(Scene::portrait(c)->data);
+    check(portraits.size() == 5, "five independent built-in portrait buffers");
     if (argc > 1)
         serverTest(argv[1]);
     else

@@ -19,12 +19,14 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import Request, build_opener
-from audio import Audio, SpeechServer, NoRedirect
+from audio import Audio, AudioError, SpeechServer, NoRedirect
 import psutil
 from bridge import Bridge
 from artwork import panel_artwork, MAX_IMAGE_BYTES
 from windows_speech import WindowsSpeech
-from app_volume import windows_app_volume
+from app_volume import windows_app_volume, executable_for_source
+from spotify_player import SpotifyVolume
+from obs_control import OBSControl, OBSError, COMMANDS as OBS_COMMANDS, open_obs
 
 
 class Media:
@@ -44,6 +46,8 @@ class Media:
     def __init__(self, vlc_port=0, deck_apps=False):
         self.port = vlc_port
         self.deck_apps = deck_apps
+        self.spotify = SpotifyVolume()
+        self.obs = OBSControl()
         self.password = os.getenv("BOER_VLC_PASSWORD", "")
         if self.port and not self.password:
             raise ValueError("Set BOER_VLC_PASSWORD for the VLC web interface")
@@ -219,6 +223,14 @@ class Media:
                         "result": "Media key sent (unconfirmed)" if command in self.keys else ""}
 
     def status(self, command="", expected_source=""):
+        if command == "obs_open" or command in OBS_COMMANDS:
+            if sys.platform != "win32" or not self.deck_apps:
+                return dict(self.status(), result="OBS deck actions are not enabled")
+            try:
+                result = open_obs() if command == "obs_open" else self.obs.request(command)
+            except OBSError as error:
+                result = str(error)
+            return dict(self.status(), result=result)
         if command in ("calculator", "notepad"):
             if sys.platform != "win32" or not self.deck_apps:
                 return dict(self.status(), result="PC app launching is not enabled")
@@ -246,7 +258,7 @@ class Media:
                 "playing": state["state"] == "playing",
                 "track": tags.get("title") or tags.get("filename", "VLC"),
                 "artist": tags.get("artist", "VLC"),
-                "source": "vlc.exe", "sources": 1,
+                "source": "vlc.exe", "sources": 1, "volume_kind": "vlc",
                 "app_volume": max(0, min(100, round(state["volume"]*100/256))) if isinstance(state.get("volume"), (int,float)) else None,
             }
         if sys.platform == "win32":
@@ -258,10 +270,20 @@ class Media:
                 state["result"] = "Player changed; try again"
             elif is_volume and state.get("media_ready") and source:
                 delta = 5 if command == "louder" else -5
-            volume = windows_app_volume(source, delta) if state.get("media_ready") and source else None
+            if state.get("media_ready") and source and executable_for_source(source) == "spotify.exe" and self.spotify.configured():
+                volume, error = self.spotify.volume(delta)
+                state["volume_kind"] = "spotify" if volume is not None else "unavailable"
+                state["volume_error"] = error
+                if is_volume and not state.get("result") and error:
+                    state["result"] = error
+                elif is_volume and delta and not state.get("result"):
+                    state["result"] = "Spotify volume " + str(volume) + "%"
+            else:
+                volume = windows_app_volume(source, delta) if state.get("media_ready") and source else None
+                state["volume_kind"] = "windows_mixer" if volume is not None else "unavailable"
+                if is_volume and not state.get("result"):
+                    state["result"] = ("App volume " + str(volume) + "%") if volume is not None and delta else "App volume unavailable"
             state["app_volume"] = volume
-            if is_volume and not state.get("result"):
-                state["result"] = ("App volume " + str(volume) + "%") if volume is not None and delta else "App volume unavailable"
             return state
         if shutil.which("playerctl"):
 
@@ -289,6 +311,7 @@ class Media:
                 "track": ctl("metadata", "title"),
                 "artist": ctl("metadata", "artist"),
                 "app_volume": max(0,min(100,round(float(ctl("volume"))*100))),
+                "volume_kind": "playerctl",
             }
         if command:
             raise RuntimeError("No media player")
@@ -296,20 +319,29 @@ class Media:
             "track": "No player",
             "artist": "Use VLC or playerctl",
             "playing": False,
+            "volume_kind": "unavailable",
         }
 
 
 class Service:
-    def __init__(self, media, audio=None, bridge=None, audio_backend="external"):
+    def __init__(self, media, audio=None, bridge=None, audio_backend="external", voice_error=""):
         self.bridge = bridge
         self.media = media
         self.audio = audio
         self.audio_backend = audio_backend
+        self.voice_error = voice_error
         self.media_lock = threading.Lock()
         self.chime_lock = threading.Lock()
         from weather import Weather
         self.weather = Weather()
         psutil.cpu_percent()
+
+    def voice_status(self):
+        details = self.audio.status() if self.audio else {
+            "voice_ready": False, "voice_error": self.voice_error or "Enable PC microphone in companion setup"
+        }
+        return dict(details, voice_backend=self.audio_backend if self.audio or self.voice_error else "",
+                    wake_ready=bool(self.audio and self.audio.wake_enabled))
 
     def status(self, cmd="", expected_source=""):
         with self.media_lock:
@@ -324,9 +356,7 @@ class Service:
                 memory=round(psutil.virtual_memory().percent),
                 disk=round(psutil.disk_usage(str(Path.home())).percent),
                 protocol=3,
-                voice_ready=self.audio is not None,
-                voice_backend=self.audio_backend if self.audio else "",
-                wake_ready=bool(self.audio and self.audio.wake_enabled),
+                **self.voice_status(),
                 **meta,
             )
 
@@ -356,9 +386,8 @@ class Service:
             finally:
                 self.chime_lock.release()
         if method == "GET" and route == "/voice/status":
-            return {"voice_ready": self.audio is not None,
-                    "backend": self.audio_backend if self.audio else "",
-                    "wake_ready": bool(self.audio and self.audio.wake_enabled)}
+            details = self.voice_status()
+            return dict(details, backend=details["voice_backend"])
         if self.audio:
             if method == "GET" and route == "/voice/wake":
                 return {"text": self.audio.wake()}
@@ -428,6 +457,8 @@ class Handler(BaseHTTPRequestHandler):
             result = self.server.service.handle(self.command, self.path, doc)
         except KeyError:
             return self.answer(404, {})
+        except AudioError as error:
+            return self.answer(503, {"error": str(error)})
         except Exception as error:
             print("BOER PC request failed:", type(error).__name__, file=sys.stderr, flush=True)
             return self.answer(503, {"error": "Check companion configuration"})
@@ -464,7 +495,7 @@ if __name__ == "__main__":
     p.add_argument("--allow", help="One panel IPv4 address")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
-    p.add_argument("--deck-apps", action="store_true", help="Allow the two fixed Calculator and Notepad launch actions")
+    p.add_argument("--deck-apps", action="store_true", help="Allow fixed Calculator, Notepad and OBS actions")
     p.add_argument("--windows-voice", action="store_true", help="Use installed Windows speech and the default microphone")
     p.add_argument("--vlc-port", type=int, default=0)
     p.add_argument(
@@ -504,14 +535,16 @@ if __name__ == "__main__":
         if args.speech
         else None
     )
+    voice_error = ""
     if args.windows_voice:
         try:
             audio = Audio(WindowsSpeech())
         except Exception as error:
+            voice_error = "Windows audio unavailable; check microphone permissions"
             print("Windows audio initialization unavailable:", type(error).__name__, file=sys.stderr, flush=True)
     service = Service(
         Media(args.vlc_port, args.deck_apps), audio, Bridge(args.boer_api) if args.boer_api else None,
-        "windows" if args.windows_voice else "external",
+        "windows" if args.windows_voice else "external", voice_error,
     )
     with serve(str(host), args.port, allowed, service, panel_key) as server:
         if args.parent_pid:

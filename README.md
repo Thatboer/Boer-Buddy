@@ -12,16 +12,15 @@
 ## Download
 
 > [!NOTE]
-> **Development preview · Build #5** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). You are viewing the new test-release source. This is not a stable release.
+> **Development preview** — this branch contains the latest test revision. Install only from a successful build run; the default branch remains the earlier application code.
 
-| Platform | Package |
+| Platform | Latest successful build |
 | :--- | :--- |
-| Windows desktop | **[Download Windows ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222/artifacts/17602321745)** |
-| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222/artifacts/17601318605)** |
-| Build status and all artifacts | [Build #5 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222) |
-| Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
+| Windows desktop | [Test builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) → **BOER-Buddy-Control-Center-Windows** |
+| CrowPanel ESP32-S3 | [Test builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) → **BOER-Buddy-Control-Center-Firmware** |
+| Previous tested build | [Build #5](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222) |
 
-GitHub artifact downloads may require sign-in and expire. If a ZIP is unavailable, check the test-branch build history. The older binaries in `release/` are not the current build.
+GitHub artifact downloads may require sign-in and expire. The older binaries in `release/` are not the current build.
 
 ### Get started on Windows
 
@@ -34,23 +33,24 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 ## Features
 
 <div align="center">
-  <img src="docs/next-test-preview.jpg" alt="Six real BOER Buddy screens: characters, focus timer, backdrop options, analog clock, color themes, and deck editor" width="800" />
-  <br /><sub>Real screens from build #5's LVGL simulator — not concept renders.</sub>
+  <img src="docs/next-test-preview-v2.jpg" alt="New LVGL screens showing the desk characters, focus scrubber, customizable clock, Music, and Deck" width="800" />
+  <br /><sub>Real screens rendered by the new headless LVGL simulator — not concept renders.</sub>
 </div>
 
 | Your desk | Your controls |
 | :--- | :--- |
-| **Personality** — animated robot, yellow duck, moon cat, or imported Java Minecraft skin on Windows. | **Quick Deck** — eight editable shortcuts with custom names, colors and ordering. |
-| **AI chat** — keyboard and opt-in microphone; connect your own compatible model. | **Music** — album art, playback control, player switching and per-app volume. |
-| **Focus** — rotary timer dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
-| **Make it yours** — 12 themes, three clock styles and weather-aware desk backgrounds. | **Ask about your screen** — review an explicit capture before sending it to a configured local vision model on Windows. |
+| **Personality** — animated robot, yellow duck, moon cat, copper fox, mint frog, or imported Java Minecraft skin on Windows. | **Quick Deck** — eight customizable shortcuts, including authenticated OBS stream and recording controls. |
+| **AI chat** — keyboard and opt-in microphone; connect your own compatible model. | **Music** — album art, playback control, player switching, and optional native Spotify volume. |
+| **Focus** — precision ten-second scrubber, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
+| **Make it yours** — 12 themes, independent desk and screensaver clocks plus weather-aware backgrounds. | **Ask about your screen** — review an explicit capture before sending it to a configured local vision model on Windows. |
 
-### What's new in build #5
+### Latest revision
 
 - Restored BOER robot and redesigned duck and moon cat.
-- Rotary focus dial and separate chime volume.
-- Twelve themes, three clocks and optional city-based weather.
-- Deck tile customization and a Windows local app picker.
+- Full-width ten-second focus scrubber, soothing three-note chime and separate chime volume.
+- Twelve distinct themes, independent desk clock settings, brighter daylight and optional city-based weather.
+- Two new desk companions, stable custom Minecraft skin motion and keyboard details.
+- Optional OBS and native Spotify control via the Windows integration setup.
 - Opt-in screen analysis with compatible local vision models.
 
 ## Hardware
@@ -76,6 +76,7 @@ BOER Buddy uses **C++17 / LVGL** for the UI, **PlatformIO** for firmware, and **
 | Documentation | Purpose |
 | --- | --- |
 | [Setup & controls](docs/GETTING-STARTED.md) | Full configuration, AI, music, focus and deck instructions |
+| [OBS & Spotify setup](docs/INTEGRATIONS.md) | Optional native playback and streaming controls |
 | [PC companion](docs/COMPANION.md) | Windows media, pairing and helper configuration |
 | [Build workflow](.github/workflows/boer-buddy-control-center.yml) | Compiler, firmware and automated verification |
 
@@ -85,7 +86,7 @@ cd Boer-Buddy
 git switch --track origin/feature/boer-next-test-release
 ```
 
-**Verified for build #5:** firmware compilation and image checks, headless LVGL UI, 24 companion/account tests, and packaged Windows media-session testing. Real CrowPanel operation, live microphone, account authorization and a real local vision model still need device-level testing.
+The test workflow checks firmware, headless LVGL UI, companion/account/voice/integration tests and packaged Windows media sessions. Real CrowPanel operation, live microphone, Spotify consent, OBS streaming and a real local vision model still need device-level testing.
 
 ### Privacy and limitations
 

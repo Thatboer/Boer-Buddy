@@ -29,12 +29,12 @@ enum Page {
     Saver,
     Appearance,
     Backends,
-    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview
+    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview"};
-const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock"};
+const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
 Assistant ai;
@@ -54,7 +54,9 @@ lv_image_dsc_t screenDesc{};
 void discardScreen(){std::fill(screenPixels.begin(),screenPixels.end(),0);std::fill(screenImage.begin(),screenImage.end(),'\0');screenPixels.clear();screenImage.clear();}
 #endif
 int previousTab = -1;
-int deckSlot=-1;
+int deckSlot=-1,deckActionPage=0,avatarPage=0;
+int scrubStart=0;
+Obj deskClockHour=nullptr,deskClockMinute=nullptr;
 Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
 unsigned lastTouch = 0, lastFrame = 0, lastSec = 0, frames = 0, fps = 0;
 string draft, fieldName, initial, ssid, password;
@@ -65,28 +67,27 @@ Obj root = nullptr, mini = nullptr, art = nullptr, ta = nullptr, toast = nullptr
     clockLabel = nullptr, frameLabel = nullptr;
 Obj bars[3]{}, percents[3]{};
 struct Timer {
-    int minutes[2] = {25, 5};
+    int seconds[2] = {1500, 300};
     int mode = 0;
     bool running = false;
     unsigned remaining = 1500000, anchor = 0;
     void reset() {
         running = false;
-        remaining = minutes[mode] * 60000;
+        remaining = seconds[mode] * 1000;
     }
     unsigned left() const {
         auto elapsed = lv_tick_get() - anchor;
         return running ? (elapsed < remaining ? remaining - elapsed : 0) : remaining;
     }
-    void adjust(int delta) {
-        unsigned before = left();
-        int nextMinutes = std::clamp(minutes[mode] + delta, 1, 95);
-        int appliedDelta = nextMinutes - minutes[mode];
-        minutes[mode] = nextMinutes;
-        remaining = unsigned(std::clamp<int64_t>(
-            int64_t(before) + int64_t(appliedDelta) * 60000, 1000,
-            int64_t(nextMinutes) * 60000));
-        anchor = lv_tick_get();
+    void adjustSeconds(int delta) {
+        unsigned before=left();
+        int next=std::clamp(seconds[mode]+delta,10,5700);
+        int applied=next-seconds[mode];seconds[mode]=next;
+        remaining=unsigned(std::clamp<int64_t>(int64_t(before)+int64_t(applied)*1000,
+            1000,int64_t(next)*1000));
+        anchor=lv_tick_get();
     }
+    void adjust(int minutes){adjustSeconds(minutes*60);}
     void toggle(){
         if(running){remaining=left();running=false;}
         else {if(!remaining)reset();running=true;anchor=lv_tick_get();}
@@ -138,7 +139,7 @@ void go(Page p) {
     dirty = true;
     lastTouch = lv_tick_get();
 }
-string avatarName(int i) { return i==3 ? cfg.skinName : characters[std::clamp(i,0,2)]; }
+string avatarName(int i) { return i==3 ? cfg.skinName : characters[std::clamp(i,0,5)]; }
 void save() {
     if (!Device::save(cfg))
         ai.notify("Settings could not be saved");
@@ -175,22 +176,38 @@ void updateClock(bool paint) {
     last = clock;
     if (art) {
         auto img =
-            Scene::render(lv_tick_get(), current == States ? preview : ai.mood, h, m, clock != "--:--");
+            Scene::render(lv_tick_get(), current == States ? preview : ai.mood, h, m, clock != "--:--" && cfg.deskClockStyle==0);
         if (img)
             lv_image_set_src(art, img);
         lv_obj_invalidate(art);
     }
     if (dateLabel)
         lv_label_set_text(dateLabel, date.c_str());
-    if (clockLabel)
-        lv_label_set_text(clockLabel, clock.c_str());
+    if (clockLabel) lv_label_set_text(clockLabel, clock.c_str());
+    if(deskClockHour&&deskClockMinute){
+        lv_obj_set_style_transform_rotation(deskClockHour,(h%12)*300+m*5,0);
+        lv_obj_set_style_transform_rotation(deskClockMinute,m*60,0);
+        lv_obj_set_style_opa(deskClockHour,clock=="--:--"?LV_OPA_TRANSP:LV_OPA_COVER,0);
+        lv_obj_set_style_opa(deskClockMinute,clock=="--:--"?LV_OPA_TRANSP:LV_OPA_COVER,0);
+    }
 }
 void scene() {
     Scene::setBackground(cfg.background==5?ai.weatherBackground:cfg.background);
     art = lv_image_create(root);
     lv_obj_set_pos(art, 0, 56);
-    dateLabel = label(root, 32, 169, 201, "", 20, 0xe7d9ff);
-    label(root,32,200,250,cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background],14,0xe7d9ff);
+    if(cfg.deskClockStyle==1){
+        auto plate=rect(root,20,83,223,83,0x151025,18);outline(plate,0x483361);
+        clockLabel=label(plate,0,15,223,"--:--",48,fg,LV_TEXT_ALIGN_CENTER);
+    }else if(cfg.deskClockStyle==2){
+        auto face=rect(root,65,73,111,111,0x151025,56);outline(face,violet);
+        for(int i=0;i<12;i++){float a=i*3.14159265f/6;rect(face,54+int(46*sinf(a)),54-int(46*cosf(a)),3,3,i%3?violet:fg,2);}
+        deskClockHour=rect(face,52,23,7,32,fg,4);deskClockMinute=rect(face,54,13,4,42,violet,2);
+        lv_obj_set_style_transform_pivot_x(deskClockHour,3,0);lv_obj_set_style_transform_pivot_y(deskClockHour,32,0);
+        lv_obj_set_style_transform_pivot_x(deskClockMinute,2,0);lv_obj_set_style_transform_pivot_y(deskClockMinute,42,0);
+        rect(face,52,52,7,7,fg,4);
+    }
+    if(cfg.deskClockStyle!=3)dateLabel = label(root,32,cfg.deskClockStyle==2?188:169,201,"",20,0xe7d9ff);
+    label(root,32,cfg.deskClockStyle==3?93:cfg.deskClockStyle==2?218:200,250,cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background],14,0xe7d9ff);
 }
 void sleep(bool saver = false) {
     if (ai.recording)
@@ -490,45 +507,40 @@ void focus() {
     title("Focus timer");
     for(int i=0;i<2;i++) button(root,500+140*i,68,136,46,i?"Break":"Focus",[i]{
         if(timer.mode!=i){timer.mode=i;timer.reset();refresh();}
-    },timer.mode==i?soft:panel,nullptr,timer.mode==i?violet:dim);
-    auto card=rect(root,24,131,752,264,panel,18);
-    outline(card,stroke);
-    focusDial=lv_arc_create(card);
-    lv_obj_remove_style_all(focusDial);
-    lv_obj_set_pos(focusDial,30,6);lv_obj_set_size(focusDial,119,119);
-    lv_arc_set_rotation(focusDial,135);lv_arc_set_bg_angles(focusDial,0,270);
-    lv_arc_set_range(focusDial,1,95);lv_arc_set_value(focusDial,timer.minutes[timer.mode]);
-    lv_obj_set_style_arc_width(focusDial,9,LV_PART_MAIN);
-    lv_obj_set_style_arc_color(focusDial,col(soft),LV_PART_MAIN);
-    lv_obj_set_style_arc_width(focusDial,9,LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(focusDial,col(violet),LV_PART_INDICATOR);
-    lv_obj_set_style_bg_color(focusDial,col(fg),LV_PART_KNOB);
-    lv_obj_set_style_bg_opa(focusDial,LV_OPA_COVER,LV_PART_KNOB);
-    lv_obj_set_style_pad_all(focusDial,3,LV_PART_KNOB);
-    focusMinutes=label(card,38,48,103,to_string(timer.minutes[timer.mode])+" min",20,fg,LV_TEXT_ALIGN_CENTER);
-    label(card,40,77,99,"Drag dial",14,dim,LV_TEXT_ALIGN_CENTER);
-    countdown=label(card,156,18,420,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
-    focusStatus=label(card,156,76,420,timer.running?"Session running":!timer.remaining?"Session complete":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
-    label(card,580,30,146,"CHIME",14,dim,LV_TEXT_ALIGN_CENTER);
-    button(card,581,51,145,42,cfg.chimeVolume?to_string(cfg.chimeVolume)+"%":"Muted",[]{go(DeskStyle);},soft,Icon::settings);
-    auto progress=rect(card,156,106,512,5,soft,3);
-    unsigned max=unsigned(timer.minutes[timer.mode])*60000;
-    focusProgress=rect(progress,0,0,std::max(1,int(std::min<uint64_t>(512,(uint64_t(timer.left())*512/max)))),5,violet,3);
+    },timer.mode==i?accent:panel,nullptr,timer.mode==i?fg:dim);
+    auto card=rect(root,24,126,752,273,panel,20);outline(card,stroke);
+    countdown=label(card,160,12,432,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
+    focusStatus=label(card,160,72,432,timer.running?"Session running":!timer.remaining?"Session complete":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
+    button(card,589,14,143,43,"Chime",[]{go(DeskStyle);},soft,Icon::settings,fg,14);
+    auto progress=rect(card,22,103,708,5,soft,3);
+    unsigned max=unsigned(timer.seconds[timer.mode])*1000;
+    focusProgress=rect(progress,0,0,std::max(1,int(std::min<uint64_t>(708,uint64_t(timer.left())*708/max))),5,violet,3);
+    button(card,22,125,117,47,"-5 min",[]{timer.adjust(-5);refresh();},soft);
+    button(card,150,125,290,47,timer.running?"Pause":timer.remaining?"Start":"Restart",[]{timer.toggle();refresh();},accent,timer.running?Icon::pause:Icon::play);
+    button(card,451,125,149,47,"Reset",[]{timer.reset();refresh();},soft);
+    button(card,611,125,119,47,"+5 min",[]{timer.adjust(5);refresh();},soft);
+    label(card,20,185,712,"Slide left or right  /  10 sec per step",14,dim,LV_TEXT_ALIGN_CENTER);
+    // Spring-return relative scrub: half travel equals five minutes; a small drag is ten seconds.
+    focusDial=lv_slider_create(card);lv_obj_remove_style_all(focusDial);
+    lv_obj_set_pos(focusDial,43,225);lv_obj_set_size(focusDial,666,16);
+    lv_slider_set_range(focusDial,-30,30);lv_slider_set_mode(focusDial,LV_SLIDER_MODE_SYMMETRICAL);
+    lv_slider_set_value(focusDial,0,LV_ANIM_OFF);
+    lv_obj_set_style_radius(focusDial,8,LV_PART_MAIN);
+    lv_obj_set_style_bg_color(focusDial,col(soft),LV_PART_MAIN);lv_obj_set_style_bg_opa(focusDial,LV_OPA_COVER,LV_PART_MAIN);
+    lv_obj_set_style_bg_color(focusDial,col(violet),LV_PART_INDICATOR);lv_obj_set_style_bg_opa(focusDial,LV_OPA_COVER,LV_PART_INDICATOR);
+    lv_obj_set_style_radius(focusDial,16,LV_PART_KNOB);lv_obj_set_style_pad_all(focusDial,9,LV_PART_KNOB);
+    lv_obj_set_style_bg_color(focusDial,col(fg),LV_PART_KNOB);lv_obj_set_style_bg_opa(focusDial,LV_OPA_COVER,LV_PART_KNOB);
+    lv_obj_set_ext_click_area(focusDial,12);lv_obj_add_flag(focusDial,LV_OBJ_FLAG_PRESS_LOCK);
+    scrubStart=0;
     bind(focusDial,[]{
-        int delta=lv_arc_get_value(focusDial)-timer.minutes[timer.mode];
-        if(!delta)return;
-        timer.adjust(delta);
+        int step=lv_slider_get_value(focusDial),delta=step-scrubStart;scrubStart=step;
+        if(!delta)return;timer.adjustSeconds(delta*10);
         lv_label_set_text(countdown,timer.value().c_str());
-        lv_label_set_text(focusMinutes,(to_string(timer.minutes[timer.mode])+" min").c_str());
-        if(focusStatus)lv_label_set_text(focusStatus,timer.running?"Session running":"Duration adjusted");
+        lv_label_set_text(focusStatus,timer.running?"Session running":"Duration adjusted");
     },LV_EVENT_VALUE_CHANGED);
-    const int amounts[]={-10,-5,-1,1,5,10};
-    for(int i=0;i<6;i++){
-        int delta=amounts[i];string caption=(delta>0?"+":"")+to_string(delta)+" min";
-        button(card,17+i*120,126,116,48,caption,[delta]{timer.adjust(delta);refresh();},delta>0?soft:0x21192f,nullptr,delta>0?violet:dim);
-    }
-    button(card,151,190,284,56,timer.running?"Pause":timer.remaining?"Start":"Restart",[]{timer.toggle();refresh();},accent,timer.running?Icon::pause:Icon::play);
-    button(card,451,190,150,56,"Reset",[]{timer.reset();refresh();},soft);
+    auto release=[] {scrubStart=0;lv_slider_set_value(focusDial,0,LV_ANIM_OFF);};
+    bind(focusDial,release,LV_EVENT_RELEASED);bind(focusDial,release,LV_EVENT_PRESS_LOST);
+    label(card,23,249,90,"-5 min",14,dim);label(card,639,249,90,"+5 min",14,dim,LV_TEXT_ALIGN_RIGHT);
 }
 string playerName(string source) {
     // Display recognizable player names while keeping the original Windows ID for switching.
@@ -616,7 +628,8 @@ void music() {
     bool available=ai.hostOnline&&ai.volume>=0;
     button(volumeCard,8,9,55,46,"",[]{if(ai.volume>=0)ai.media("quieter");else ai.notify("App volume unavailable");},soft,Icon::minus,available?fg:dim);
     button(volumeCard,396,9,55,46,"",[]{if(ai.volume>=0)ai.media("louder");else ai.notify("App volume unavailable");},soft,Icon::plus,available?fg:dim);
-    string v=available?"App volume  "+to_string(ai.volume)+"%":"App volume unavailable";
+    string volumeName=ai.volumeKind=="spotify"?"Spotify volume":ai.volumeKind=="vlc"?"VLC volume":ai.volumeKind=="playerctl"?"Player volume":"Windows mixer";
+    string v=available?volumeName+"  "+to_string(ai.volume)+"%":"Volume unavailable";
     label(volumeCard,70,9,319,v,16,available?fg:dim,LV_TEXT_ALIGN_CENTER);
     auto meter=rect(volumeCard,79,40,301,8,soft,4);
     if(available&&ai.volume>0)rect(meter,0,0,std::max(1,301*ai.volume/100),8,violet,4);
@@ -680,8 +693,8 @@ void themePage(){
     }
     
 }
-const char* deckNames[]={"Play / pause","Previous track","Next track","App volume -","App volume +","Focus timer","Add 5 minutes","Screensaver","Open calculator","Open Notepad","Music page","PC monitor","Open selected app"};
-const Image deckIcons[]={Icon::play,Icon::prev,Icon::next,Icon::minus,Icon::plus,Icon::focus,Icon::plus,Icon::moon,Icon::keyboard,Icon::chat,Icon::music,Icon::monitor,Icon::monitor};
+const char* deckNames[]={"Play / pause","Previous track","Next track","App volume -","App volume +","Focus timer","Add 5 minutes","Screensaver","Open calculator","Open Notepad","Music page","PC monitor","Open selected app","Open OBS","Start stream","Stop stream","Start recording","Stop recording"};
+const Image deckIcons[]={Icon::play,Icon::prev,Icon::next,Icon::minus,Icon::plus,Icon::focus,Icon::plus,Icon::moon,Icon::keyboard,Icon::chat,Icon::music,Icon::monitor,Icon::monitor,Icon::monitor,Icon::play,Icon::pause,Icon::play,Icon::pause};
 void deckAction(int action,int slot){
     switch(action){
     case 0:ai.media("toggle");break;case 1:ai.media("previous");break;case 2:ai.media("next");break;
@@ -690,6 +703,9 @@ void deckAction(int action,int slot){
     case 7:sleep(true);break;
     case 8:ai.media("calculator");break;case 9:ai.media("notepad");break;
     case 10:go(Music);break;case 11:go(System);break;
+    case 13:ai.media("obs_open");break;case 14:ai.media("obs_start_stream");break;
+    case 15:ai.media("obs_stop_stream");break;case 16:ai.media("obs_start_record");break;
+    case 17:ai.media("obs_stop_record");break;
 #ifdef _WIN32
     case 12:
         if(slot<0||slot>=8||!Device::launchApplication(cfg.deckApps[slot]))ai.notify("App unavailable - edit tile");
@@ -700,6 +716,9 @@ void deckAction(int action,int slot){
 }
 void deckPage(){
     title("Quick deck");
+#ifdef _WIN32
+    button(root,280,68,224,46,"Integrations",[]{if(!Device::openIntegrations())ai.notify("Integration helper missing");},panel,Icon::settings);
+#endif
     button(root,516,68,260,46,deckSlot==-2?"Done editing":"Edit tiles",[]{deckSlot=deckSlot==-2?-1:-2;refresh();},soft,Icon::settings);
     for(int i=0;i<8;i++){
         int a=cfg.deck[i],x=24+(i%4)*191,y=129+(i/4)*137;
@@ -707,8 +726,8 @@ void deckPage(){
         auto badge=rect(tile,14,13,48,48,soft,12);icon(badge,12,12,deckIcons[a],violet);
         if(cfg.deckColors[i])lv_obj_set_style_bg_color(badge,lv_color_hex(themeSwatch(cfg.deckColors[i]-1)),0);
         label(tile,12,72,155,cfg.deckLabels[i].empty()?deckNames[a]:cfg.deckLabels[i],16,fg,LV_TEXT_ALIGN_LEFT);
-        label(tile,12,97,155,deckSlot==-2?"Tap to assign":a<=4||a==8||a==9?"PC link":"On device",14,dim);
-        bind(tile,[i,a]{if(deckSlot==-2){deckSlot=i;go(DeckEdit);}else deckAction(a,i);});
+        label(tile,12,97,155,deckSlot==-2?"Tap to assign":a<=4||a==8||a==9||a>=13?"PC link":"On device",14,dim);
+        bind(tile,[i,a]{if(deckSlot==-2){deckSlot=i;deckActionPage=0;go(DeckEdit);}else deckAction(a,i);});
     }
 }
 void deckEdit(){
@@ -735,13 +754,24 @@ void deckEdit(){
         cfg.deckLabels[selected]=name.substr(0,24);save();deckSlot=-2;go(DeckPage);
     },accent,nullptr,fg,14);
 #endif
-    for(int a=0;a<12;a++){
-        int x=24+(a%3)*254,y=126+(a/3)*65;
-        button(root,x,y,242,55,deckNames[a],[a]{
+    button(root,24,126,366,38,"Media & device",[]{deckActionPage=0;refresh();},deckActionPage==0?accent:soft);
+    button(root,404,126,372,38,"OBS Studio & apps",[]{deckActionPage=1;refresh();},deckActionPage==1?accent:soft);
+    int actions=deckActionPage?5:12;
+    for(int i=0;i<actions;i++){
+        int a=deckActionPage?13+i:i;
+        int x=24+(i%3)*254,y=171+(i/3)*56;
+        button(root,x,y,242,49,deckNames[a],[a]{
             if(deckSlot>=0&&deckSlot<8){cfg.deck[deckSlot]=a;save();}
             deckSlot=-2;go(DeckPage);
-        },cfg.deck[std::clamp(deckSlot,0,7)]==a?soft:panel,deckIcons[a],fg,14);
+        },cfg.deck[std::clamp(deckSlot,0,7)]==a?accent:panel,deckIcons[a],fg,14);
     }
+    if(deckActionPage){
+        label(root,26,294,746,"OBS: enable WebSocket in OBS and configure the local integration.",14,dim,LV_TEXT_ALIGN_CENTER,true);
+#ifdef _WIN32
+        button(root,259,332,282,49,"Configure integrations",[]{if(!Device::openIntegrations())ai.notify("Integration helper missing");},soft,Icon::settings);
+#endif
+    }
+
 }
 void setEndpoint(bool host, string initialValue = "", string provider = "Custom") {
     edit(host ? "Companion address" : "AI API base", initialValue.empty() ? (host ? cfg.host : cfg.server) : initialValue,
@@ -766,8 +796,8 @@ void setEndpoint(bool host, string initialValue = "", string provider = "Custom"
 #endif
                  if (cfg.host != value) cfg.panelKey.clear();
                  cfg.host = value;
-                 cfg.localVoice=false;
-                 cfg.voice = cfg.wake = false;
+                 cfg.localVoice=false;cfg.voiceSelectionExplicit=true;
+                 cfg.wake=false;
              } else {
                  if (cfg.server != value || cfg.provider != provider) {
                      cfg.server = value;
@@ -823,15 +853,17 @@ void skinEditor() {
 #endif
 void appearance() {
     title("Characters", SettingsPage, true);
-    const Color accents[] = {0xb38aff, 0xffd34e, 0xd7abff,0x65e3cd};
+    const Color accents[] = {0xb38aff,0xffd34e,0xd7abff,0x65e3cd,0xffa46d,0x83efba};
+    button(root,520,68,256,46,avatarPage?"Original companions":"More companions",[]{avatarPage=1-avatarPage;refresh();},soft,Icon::right);
 #ifdef ARDUINO
-    const int count=3,width=244,step=254;
+    const int count=avatarPage?2:3,width=avatarPage?370:244,step=avatarPage?382:254;
 #else
-    const int count=4,width=179,step=191;
+    const int count=avatarPage?2:4,width=avatarPage?370:179,step=avatarPage?382:191;
 #endif
-    for (int i = 0; i < count; i++) {
+    for (int j=0;j<count;j++){
+        int i=avatarPage?j+4:j;
         const bool selected = cfg.character == i;
-        auto card = rect(root, 24 + i * step, 124, width, 218, selected ? 0x30204b : panel, 16);
+        auto card = rect(root, 24 + j * step, 124, width, 218, selected ? 0x30204b : panel, 16);
         outline(card, selected ? accents[i] : stroke);
         auto artBox = rect(card, (width-134)/2, 14, 134, 132, 0x0d0918, 15);
         bool ready=true;
@@ -971,11 +1003,11 @@ void modelList() {
 void companion() {
     title("Companion", SettingsPage, true);
 #ifdef _WIN32
-    row(0, "Voice source", cfg.localVoice?"Windows microphone (offline)":cfg.host, [] {
+    row(0, "Voice source", cfg.localVoice?"Windows microphone":("External: "+cfg.host), [] {
         if(ai.busy)return;
         if(cfg.localVoice) {setEndpoint(true);return;}
-        cfg.localVoice=true;cfg.wake=false;cfg.voice=false;save();
-        ai.hostAt=lv_tick_get();Device::startCompanion();refresh();
+        cfg.localVoice=true;cfg.voiceSelectionExplicit=true;cfg.wake=false;save();
+        ai.resetLink();ai.hostAt=lv_tick_get();Device::startCompanion();refresh();
     });
 #else
     row(0, "Address", cfg.host, [] { setEndpoint(true); });
@@ -997,6 +1029,7 @@ void companion() {
         if (ai.busy)
             return;
         cfg.voice = !cfg.voice;
+        ai.resetLink();
 #ifdef _WIN32
         if(cfg.voice&&cfg.localVoice){Device::startCompanion();ai.hostAt=lv_tick_get();}
 #endif
@@ -1041,7 +1074,7 @@ void companion() {
 #ifndef ARDUINO
     row(4, "PC link", ai.companion
 #ifdef _WIN32
-        + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Voice configured" : " / Voice unavailable") : "")
+        + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Mic ready" : " / "+ai.voiceIssue) : "")
 #endif
         , [] {
 #ifdef _WIN32
@@ -1174,6 +1207,7 @@ void display() {
 }
 void deskStyle(){
     title("Desk & clock",Display,true);
+    button(root,270,68,165,46,"Desk clock",[]{go(DeskClockStyle);},soft,Icon::focus,fg,14);
     button(root,445,68,331,46,cfg.background==5?"Weather: "+cfg.weatherCity:"Live weather (optional)",[]{
         edit("Weather city (Open-Meteo)",cfg.weatherCity,[](string value){
             if(value.size()<2||value.size()>64||value.find_first_of("\r\n")!=string::npos){ai.notify("Enter a city, 2-64 characters");return false;}
@@ -1195,11 +1229,21 @@ void deskStyle(){
     button(row3,486,7,85,46,"+",[]{cfg.saverBrightness=std::min(100,cfg.saverBrightness+10);save();refresh();},soft);
     button(row3,578,7,165,46,"Preview",[]{sleep(true);},accent,Icon::moon);
     auto row4=rect(root,24,327,752,68,panel,12);
-    label(row4,16,12,240,"Focus chime",20);label(row4,16,38,230,"Gentle two-note sound",14,dim);
+    label(row4,16,12,240,"Focus chime",20);label(row4,16,38,230,"Soft three-note bell",14,dim);
     label(row4,350,23,130,cfg.chimeVolume?to_string(cfg.chimeVolume)+"%":"Muted",20,violet,LV_TEXT_ALIGN_CENTER);
     button(row4,260,11,85,46,"-",[]{cfg.chimeVolume=std::max(0,cfg.chimeVolume-10);save();refresh();},soft);
     button(row4,486,11,85,46,"+",[]{cfg.chimeVolume=std::min(100,cfg.chimeVolume+10);save();refresh();},soft);
     button(row4,578,11,165,46,"Preview",[]{playFocusChime();},accent,Icon::play);
+}
+void deskClockStyle(){
+    title("Desk clock",DeskStyle,true);
+    const char* labels[]={"Pixel digital","Minimal digital","Analog","Hide clock"};
+    const char* hints[]={"Original pixel display","Clean rounded typography","Classic clock face","Just your companion"};
+    for(int i=0;i<4;i++){
+        auto card=rect(root,24+(i%2)*382,126+(i/2)*132,370,119,panel,16);outline(card,cfg.deskClockStyle==i?violet:stroke);
+        label(card,18,22,334,labels[i],24,fg);label(card,18,62,334,hints[i],16,dim);
+        bind(card,[i]{cfg.deskClockStyle=i;save();refresh();});
+    }
 }
 void diagnostics() {
     title("Diagnostics", SettingsPage, true);
@@ -1232,7 +1276,7 @@ void update() {
     updateClock(false);
     if (countdown)
         lv_label_set_text(countdown, timer.value().c_str());
-    if(focusProgress)lv_obj_set_width(focusProgress,std::max(1,int(std::min<uint64_t>(512,uint64_t(timer.left())*512/(unsigned(timer.minutes[timer.mode])*60000)))));
+    if(focusProgress)lv_obj_set_width(focusProgress,std::max(1,int(std::min<uint64_t>(708,uint64_t(timer.left())*708/(unsigned(timer.seconds[timer.mode])*1000)))));
     if (frameLabel)
         lv_label_set_text(frameLabel, fps ? (to_string(fps) + " frames/s").c_str() : "Measuring...");
     if (current == System) {
@@ -1305,6 +1349,7 @@ void saverView(Obj cover){
 void draw() {
     root = reset();
     focusProgress=focusDial=focusMinutes=focusStatus=nullptr;
+    deskClockHour=deskClockMinute=nullptr;
     dirty = false;
     mini = art = ta = toast = toastLabel = chatList = reply = countdown = stateLabel = dateLabel =
         clockLabel = frameLabel = nullptr;
@@ -1376,6 +1421,7 @@ void draw() {
         case DeckPage:deckPage();break;
         case DeckEdit:deckEdit();break;
         case DeskStyle:deskStyle();break;
+        case DeskClockStyle:deskClockStyle();break;
 #ifdef _WIN32
         case ScreenPreview:screenPreview();break;
 #endif
@@ -1390,13 +1436,10 @@ void draw() {
         nav();
     }
     // Keep Music notifications out of the playback controls and source selector.
-    bool settingsToast = current==Appearance || current==SkinEditor || current==Companion || current==Wireless;
-    int toastWidth = current == Music ? 256 : settingsToast ? 416 : 444;
-    toast = rect(root, current == Music ? 260 : settingsToast ? 360 : 178,
-                 current == Editor ? 166 : (current == Music || settingsToast) ? 67 : 290,
-                 toastWidth, 46, 0x392056, 12);
+    int toastWidth=620;
+    toast=rect(root,90,current==Editor?165:current==Music?338:290,toastWidth,58,0x392056,12);
     outline(toast, violet);
-    toastLabel = label(toast, 8, 12, toastWidth - 18, "", 16, fg, LV_TEXT_ALIGN_CENTER);
+    toastLabel = label(toast,10,8,toastWidth-20,"",16,fg,LV_TEXT_ALIGN_CENTER,true);
     lv_obj_add_flag(toast, LV_OBJ_FLAG_HIDDEN);
     updateClock(true);
     update();
@@ -1432,7 +1475,7 @@ void activity() {
 }
 void rotateFocus(int steps) {
     if(current!=Focus||!steps)return;
-    activity();timer.adjust(std::clamp(steps,-95,95));refresh();
+    activity();timer.adjustSeconds(std::clamp(steps,-570,570)*10);refresh();
 }
 void key(uint32_t code) {
     activity();
@@ -1486,7 +1529,7 @@ void tick() {
             go(Chat);
     }
     if (ai.changed) {
-        if (current != Editor && !ai.recording && current != Asleep && current != Saver)
+        if (current != Editor && !ai.recording && current != Asleep && current != Saver && !(current==Focus&&focusDial&&lv_obj_has_state(focusDial,LV_STATE_PRESSED)))
             refresh();
         ai.changed = false;
     }

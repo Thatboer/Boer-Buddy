@@ -1,14 +1,14 @@
 # BOER Buddy — setup and controls
 
-Detailed instructions for the next-test build.
+Detailed instructions for the next-test build. For new optional PC features, see [Spotify and OBS integrations](INTEGRATIONS.md).
 
 [Back to project overview](../README.md)
 
 ## Download and try it
 
-1. Open the [latest Control Center build](https://github.com/Thatboer/Boer-Buddy/actions/workflows/boer-buddy-control-center.yml) and select [build #5](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222) or a newer successful run from the next-test branch.
+1. Open the [test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) and select the latest successful run.
 2. Download the **BOER-Buddy-Control-Center-Windows** artifact. Extract the entire ZIP into one folder.
-3. Run **BOER-AI.exe**. The app is branded BOER Buddy; the executable name stays the same for compatibility. Keep BOER-PC.exe and BOER-ChatGPT.exe alongside it.
+3. Run **BOER-AI.exe**. The app is branded BOER Buddy; the executable name stays the same for compatibility. Keep BOER-PC.exe, BOER-ChatGPT.exe and BOER-Integrations.exe alongside it.
 4. The simulator opens in demo mode on a clean installation. Connect a real AI backend only if you want live replies.
 
 > Windows artifacts are unsigned development builds. Check the SHA256 manifest, inspect the source and do not disable Windows security. GitHub may require sign-in to download CI artifacts. Older binaries already committed under release/ are not the current build.
@@ -17,25 +17,25 @@ Detailed instructions for the next-test build.
 
 | Page | What you can do |
 |---|---|
-| Desk | Animated pixel-art robot, yellow duck, moon cat or a Minecraft skin imported on Windows |
+| Desk | Animated robot, duck, cat, fox, frog or a Minecraft skin imported on Windows |
 | Chat | Keyboard or optional PC microphone; local compatible AI backend |
-| Focus | Touch rotary dial, focus and break intervals, minute adjustments and a gentle completion chime |
-| Music | Live selected player, album art, play/pause, next/previous, switch player and per-application volume |
+| Focus | Precision horizontal scrubber with ten-second increments, focus and break intervals, and a gentle three-note completion chime |
+| Music | Live selected player, album art, play/pause, next/previous, switch player and native Spotify or application mixer volume |
 | System | PC CPU, memory and storage |
-| Quick deck | Eight customizable tiles for media, application volume, focus, screensaver and approved PC shortcuts |
-| Settings | 12 color themes, desk atmospheres, three clock styles, chime volume and existing connections |
+| Quick deck | Eight customizable tiles for media, application volume, focus, screensaver and approved PC shortcuts and authenticated OBS controls |
+| Settings | 12 color themes, desk atmospheres, independent desk and saver clock styles, chime volume and existing connections |
 
 ### Explore the controls
 
 - **Theme:** Settings → Theme (top right). Choose Purple, Blue, Green, Red, Yellow, Orange, Cyan, Rose, Slate, Lavender, Lime or Copper. The theme is saved.
-- **Avatar:** Settings → Avatars. Choose a built-in character; Windows also supports a Java skin PNG and classic/slim arm styles. Uploaded skin storage on ESP32 is not ready.
-- **Music:** Start a song on Windows, then open Music. The PC link starts automatically. The percentage controls the selected application's Windows mixer session, not master volume or necessarily the app's own internal slider. If a session cannot be matched, volume is unavailable instead of changing unrelated audio.
-- **Quick deck:** Tap Deck, choose Edit tiles, select a tile and assign an action. Rename, color or move a tile. On Windows, Choose app opens a file picker for an explicit local .exe shortcut, without command arguments. Paired panel launches remain limited to the two approved Calculator and Notepad actions. No arbitrary remote command execution.
-- **Screensaver:** Tap the moon for the clock. Tap anywhere to wake. Settings → Display & clock → Desk & clock style changes the clock between pixel digital, minimal digital and analog, plus adjustable saver brightness.
-- **Focus:** Select Focus or Break. Drag the rotary dial, scroll the mouse wheel while on Focus, or adjust in ±1, ±5 or ±10 minute increments, then Start. The gentle completion chime has its own volume and does not change system volume. A physical rotary encoder needs confirmed board pins; the UI-thread input hook is ready. CrowPanel sound uses the paired PC.
+- **Avatar:** Settings → Avatars. Choose one of five built-in characters (Robot, Duck, Cat, Fox, Frog); the More companions button shows Fox and Frog. Windows also supports a Java skin PNG and classic/slim arm styles. Uploaded skin storage on ESP32 is not ready.
+- **Music:** Start a song on Windows, then open Music. The PC link starts automatically. The volume label identifies the active backend. Configure Spotify through [BOER-Integrations](INTEGRATIONS.md) to change its native player volume; this requires Spotify Premium, an eligible developer app and consent. Without that setup, Windows mixer volume is explicitly labeled. If a session cannot be matched, volume is unavailable instead of changing unrelated audio.
+- **Quick deck:** Tap Deck, choose Edit tiles, select a tile and assign an action. Rename, color or move a tile. For OBS, open the OBS Studio & apps action category, connect the authenticated localhost OBS WebSocket through [BOER-Integrations](INTEGRATIONS.md), and assign Open OBS, Start/Stop Stream or Start/Stop Recording. On Windows, Choose app opens a file picker for an explicit local .exe shortcut, without command arguments. On a paired panel, arbitrary app paths are disabled; predefined Calculator, Notepad and configured OBS actions are available only when enabled in the PC helper. No arbitrary remote command execution.
+- **Screensaver:** Tap the moon for the clock. Tap anywhere to wake. Settings → Display & clock → Desk & clock style changes the clock between pixel digital, minimal digital and analog, plus adjustable saver brightness. The Desk clock button separately changes the clock on the animated desk (pixel, minimal, analog or hidden).
+- **Focus:** Select Focus or Break. Drag the horizontal scrubber from its center: each step adds or removes ten seconds, up to five minutes per drag. It returns to center on release. Use the -5/+5 minute buttons for larger changes or the mouse wheel for ten-second steps, then Start. The gentle three-note completion chime has its own volume and does not change system volume. A physical rotary encoder needs confirmed board pins; the UI-thread input hook is ready. CrowPanel sound uses the paired PC.
 
 - **Desk background:** Choose Midnight, Sunny day, Rainy evening, Sunset or Follow clock from Desk & clock style. Choose Live weather and enter a city only if you want the app to send that city to Open-Meteo via the PC helper. Weather is cached for 15 minutes and falls back to the local clock when unavailable. The resolved city and temperature are displayed. Weather data: [Open-Meteo](https://open-meteo.com/), free non-commercial API.
-- **Voice:** AI connection and microphone readiness are separate. In Settings → Voice & PC link, enable Push to talk and use Windows microphone (offline) or explicitly configure the external voice service. In demo mode no microphone is recorded.
+- **Voice:** AI connection and microphone readiness are separate. In Settings → Voice & PC link, enable Push to talk and use Windows microphone or explicitly configure the external speech service. Check the PC link for microphone/speech language diagnostics. Windows Settings must allow desktop microphone access. In demo mode no microphone is recorded.
 
 - **Ask about my screen (Windows):** Open Chat → Screen, capture the primary display, review the in-memory frame, enter a question, then explicitly send it to your configured local OpenAI-compatible vision model. There is no continuous screenshot capture, no automatic cloud upload, and no stored screenshot. Choose a model that supports images. The ChatGPT plan relay and CrowPanel screen capture are not supported by this preview.
 

@@ -5,9 +5,9 @@
 namespace UI {
 namespace {
 int activeTheme=0;
-constexpr Color primary[]={0x8f00ff,0x245de1,0x147c53,0xc33848,0xa57408,0xbb531b,0x087b87,0xae3d83,0x496e82,0x6d579f,0x597e32,0x8b5d45};
-constexpr Color bright[]={0xbf8aff,0x91bdff,0x88e5af,0xff9ca8,0xffdb77,0xffb17a,0x86e3eb,0xffa6d6,0xb6d4e1,0xd6c4ff,0xc2e58c,0xeab99d};
-constexpr float hues[]={274,215,148,351,46,24,186,325,200,260,85,20};
+constexpr Color primary[]={0x8f00ff,0x2359ee,0x168553,0xc33848,0xa57408,0xf07019,0x007c91,0xae3d83,0x526074,0x9274e1,0x597e32,0x9b5439};
+constexpr Color bright[]={0xbf8aff,0x72a1ff,0x88e5af,0xff9ca8,0xffdb77,0xffab55,0x5bf0f0,0xffa6d6,0xa0aabb,0xe8d5ff,0xc2e58c,0xdca080};
+constexpr float hues[]={274,221,148,351,46,28,179,325,220,270,85,15};
 const char* themeNames[]={"Purple","Blue","Green","Red","Yellow","Orange","Cyan","Rose","Slate","Lavender","Lime","Copper"};
 std::deque<Fn> actions;
 std::deque<lv_image_dsc_t> images;
@@ -45,6 +45,11 @@ Color themeColor(Color c) {
     if(h<239||h>321) return c;
     h=hues[activeTheme]+(h-274)*.22f;
     if(h>=360)h-=360;if(h<0)h+=360;
+    // Slate is intentionally neutral steel, lavender soft and light, copper earthy and subdued.
+    float chroma=activeTheme==8?d*.20f:activeTheme==9?d*.50f:activeTheme==11?d*.64f:d;
+    if(activeTheme==9){low=std::min(1.f-chroma,low+(d-chroma)*.46f);}
+    else if(activeTheme==8||activeTheme==11){low=std::min(1.f-chroma,low+(d-chroma)*.28f);}
+    d=chroma;
     float x=d*(1-fabsf(fmodf(h/60.f,2.f)-1));float nr=0,ng=0,nb=0;
     switch(int(h/60)){case 0:nr=d;ng=x;break;case 1:nr=x;ng=d;break;case 2:ng=d;nb=x;break;
     case 3:ng=x;nb=d;break;case 4:nr=x;nb=d;break;default:nr=d;nb=x;}

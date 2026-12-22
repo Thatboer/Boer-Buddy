@@ -18,7 +18,7 @@ $arguments = @('--bind', $pc, '--allow', $panel, '--port', '8765')
 if ((Read-Host 'Allow push-to-talk through the PC microphone? (y/N)') -eq 'y') {
     $arguments += '--windows-voice'
 }
-if ((Read-Host 'Allow Calculator and Notepad quick deck tiles? (y/N)') -eq 'y') {
+if ((Read-Host 'Allow fixed Calculator, Notepad and OBS quick deck tiles? (y/N)') -eq 'y') {
     $arguments += '--deck-apps'
 }
 if ((Read-Host 'Connect the local LM Studio API at port 1234? (y/N)') -eq 'y') {

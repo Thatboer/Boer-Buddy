@@ -80,7 +80,8 @@ int Net::request(const Job& j, const Sink& sink) {
     DWORD status = 0, size = sizeof(status);
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &status,
                         &size, nullptr);
-    if (status != 200)
+    bool voiceError = status == 503 && (j.kind == Record || j.kind == Transcribe || j.kind == Speak);
+    if (status != 200 && !voiceError)
         return status;
     char buffer[2048];
     DWORD count;
@@ -105,11 +106,13 @@ namespace {
 struct ResponseStream {
     const Net::Sink* sink;
     bool stop;
+    bool voice;
 };
 esp_err_t incoming(esp_http_client_event_t* e) {
     auto& s = *static_cast<ResponseStream*>(e->user_data);
     if (!s.stop && e->event_id == HTTP_EVENT_ON_DATA &&
-        esp_http_client_get_status_code(e->client) == 200)
+        (esp_http_client_get_status_code(e->client) == 200 ||
+         (s.voice && esp_http_client_get_status_code(e->client) == 503)))
         s.stop = !(*s.sink)(static_cast<char*>(e->data), e->data_len);
     return ESP_OK;
 }
@@ -119,7 +122,7 @@ int Net::request(const Job& j, const Sink& sink) {
         return 0;
     if (j.url.rfind("http://", 0) != 0)
         return 495;
-    ResponseStream stream{&sink, false};
+    ResponseStream stream{&sink, false, j.kind == Record || j.kind == Transcribe || j.kind == Speak};
     esp_http_client_config_t cfg{};
     cfg.url = j.url.c_str();
     cfg.disable_auto_redirect = true;

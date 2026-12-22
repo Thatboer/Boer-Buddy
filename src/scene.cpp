@@ -121,10 +121,10 @@ void room(int atmosphere) {
     seed = 713;
     // Moonlit window, distant haze and tower lights
     for (int y = 0; y < 119; y++) {
-        const C upper[]={0x100c2b,0x255f93,0x202d48,0x48264b}, middle[]={0x5922ad,0x77b9e4,0x526b86,0xb65565}, lower[]={0xff7cb1,0xe1edda,0x8299b5,0xffbd79};
+        const C upper[]={0x100c2b,0x559bd5,0x526579,0x9d4b59}, middle[]={0x5922ad,0xa3d6f5,0x8195ad,0xe6836e}, lower[]={0xff7cb1,0xeef6ea,0xa4b9c8,0xffce8c};
         C sky = y < 68 ? mix(upper[atmosphere], middle[atmosphere], y * 256 / 68) : mix(middle[atmosphere], lower[atmosphere], (y - 68) * 6);
         for (int x = 0; x < W; x++) {
-            int a = std::clamp((x - 65) * 2 + (y - 75) * 3, 0, 240);
+            int a=atmosphere==1?std::clamp((x-98)*10+125,60,256):std::clamp((x-65)*2+(y-75)*3,0,240);
             dot(x, y, mix(0x100c25, sky, a));
         }
     }
@@ -145,7 +145,7 @@ void room(int atmosphere) {
     }
     for (int i = 0; i < 23; i++) {
         int x = 120 + rnd(212), y = 54 + rnd(32);
-        C c = y > 68 ? 0xa34fce : 0x7639bc;
+        C c=atmosphere==1?(y>68?0xb1ccdb:0xa3c3d4):atmosphere==3?(y>68?0xd18c8e:0xf1ab92):y>68?0xa34fce:0x7639bc;
         box(x, y, 6 + rnd(32), 1, c);
         box(x + 5, y - 1, 4 + rnd(15), 1, c);
     }
@@ -157,7 +157,7 @@ void room(int atmosphere) {
                 y += 14;
             if (rnd(7) == 0)
                 y -= 10;
-            C c = z == 0 ? 0x502699 : z == 1 ? 0x281a62 : 0x181339;
+            C c=atmosphere==1?(z==0?0x8eafc8:z==1?0x63879e:0x476579):atmosphere==3?(z==0?0xa4778d:z==1?0x74586f:0x49394f):z==0?0x502699:z==1?0x281a62:0x181339;
             if (x < 105)
                 c = mix(0x14102d, c, x * 2);
             box(x, y, w, 119 - y, c);
@@ -170,7 +170,7 @@ void room(int atmosphere) {
             for (int j = y + 3; j < 112; j += 4)
                 for (int i = x + 2; i < x + w - 1; i += 4)
                     if (!rnd(3))
-                        box(i, j, 2, 1, x < 92 ? 0x59457d : rnd(4) ? 0xac6de3 : 0xffb073);
+                        box(i,j,2,1,atmosphere==1?mix(c,0xeaf7ff,78):x<92?0x59457d:rnd(4)?0xac6de3:0xffb073);
             x += w + 1;
         }
     }
@@ -215,13 +215,13 @@ void room(int atmosphere) {
     box(0, 137, W, 1, 0x9864bc);
     box(0, 138, W, 2, 0x271538);
     // Task lamp and cast light
-    glow(80, 105, 47, 0xff8763, 145);
+    if(atmosphere!=1)glow(80,105,47,0xff8763,145);
     for (int i = 0; i < 37; i++) {
         for (int j = -7 - i / 2; j <= 7 + i / 2; j++) {
             int x = 83 + j, y = 80 + i;
             int p = work[y * W + x];
             dot(x, y,
-                mix(((p & 63488) << 8) | ((p & 2016) << 5) | ((p & 31) << 3), 0xffad64, 92 - i * 2));
+                mix(((p & 63488) << 8) | ((p & 2016) << 5) | ((p & 31) << 3), 0xffad64, atmosphere==1?0:92-i*2));
         }
     }
     line(45, 117, 31, 92, 5, ink);
@@ -238,7 +238,7 @@ void room(int atmosphere) {
         box(75 - i, 73 + i, 16 + 2 * i, 1, i > 5 ? 0xf09169 : 0xd76a69);
     box(68, 80, 30, 2, 0xffd08a);
     pill(77, 81, 12, 4, 2, 0xfff6bf);
-    glow(83, 82, 17, 0xffce61, 178);
+    if(atmosphere!=1)glow(83,82,17,0xffce61,178);
     book(58, 117, 44, 9, 0xb4577b);
     book(63, 110, 44, 8, 0x543674);
     book(59, 103, 41, 8, 0xd98765);
@@ -271,7 +271,16 @@ void room(int atmosphere) {
     shine(312, 103, 6, 0xf1cfff);
     shine(319, 97, 2, white);
     plant(378, 108, 16);
-    book(355, 124, 45, 9, 0x513288);
+    book(355,124,45,9,0x513288);
+    if(atmosphere==1||atmosphere==3){
+        // Bounce light changes the furniture and trim, not only the window's sky.
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            Pixel p=work[y*W+x];C c=((p&63488)<<8)|((p&2016)<<5)|((p&31)<<3);
+            const C ambient=atmosphere==1?0xf8e6cf:0xffb084;
+            int amount=atmosphere==1?(x<112?26:63):(x<112?12:35);
+            dot(x,y,mix(c,ambient,amount));
+        }
+    }
 }
 // Native pixel-art, angled silhouettes and deliberately contrasting material planes.
 struct Pt {int x,y;};
@@ -411,6 +420,13 @@ void creatureEyes(int ms,Mood mood,int y,C light) {
         }
     }
 }
+void deskKeyboard(int ms,Mood mood,C keyColor){
+    pill(166,116,68,12,5,ink);
+    pill(169,117,62,8,3,0xa99abf);
+    for(int r=0;r<2;r++)for(int x=174;x<225;x+=6)box(x,118+r*3,4,2,0x4b3e67);
+    box(185,123,30,2,keyColor);
+    if(mood==Mood::Speaking||mood==Mood::Processing){int k=ms/110%8;box(174+6*k,118,4,2,keyColor);}
+}
 void duck(int ms,Mood mood){
     int beat=int(2.3f*sinf(ms*.003f)),y=43+(mood==Mood::Disconnected?5:beat);
     C deep=0xc0802b,gold=0xf3bd45,cream=0xffe9a1,sun=0xfff3c7;
@@ -433,7 +449,7 @@ void duck(int ms,Mood mood){
     if(mood==Mood::Speaking)pill(190,y+45,20,3+ms/140%4,2,0x914c2d);
     else line(188,y+47,211,y+47,1,0xb26631);
     moodMarks(ms,mood,y+2);
-    shine(151,51+beat,2,cream);shine(249,41-beat,2,sun);
+    shine(151,51+beat,2,cream);shine(249,41-beat,2,sun);deskKeyboard(ms,mood,0xffcc76);
 }
 void cat(int ms,Mood mood){
     int beat=int(2.2f*sinf(ms*.003f)),y=44+(mood==Mood::Disconnected?5:beat);
@@ -457,8 +473,6 @@ void cat(int ms,Mood mood){
     pill(154,y,92,60,18,ink);pill(156,y+2,88,55,17,shadow);
     pill(158,y+2,84,51,16,fur);pill(162,y+5,76,42,15,light);
     pill(168,y+6,57,9,4,pale);
-    // Crescent mark, drawn in the same native pixels as the robot antenna.
-    pill(193,y+6,14,14,7,0xdca969);pill(197,y+4,12,11,5,light);
     creatureEyes(ms,mood,y+28,0x69cbbf);
     pill(169,y+36,12,5,2,0xeaa8c1);pill(219,y+36,12,5,2,0xeaa8c1);
     pill(181,y+37,38,16,8,pale);
@@ -466,7 +480,45 @@ void cat(int ms,Mood mood){
     if(mood==Mood::Speaking)pill(195,y+45,10,3+ms/140%3,2,shadow);
     else{line(200,y+43,195,y+46,1,shadow);line(200,y+43,205,y+46,1,shadow);}
     for(int i=0;i<2;i++){line(177,y+40+i*4,164,y+38+i*6,1,shadow);line(223,y+40+i*4,236,y+38+i*6,1,shadow);}
-    moodMarks(ms,mood,y+2);shine(152,45+beat,2,pale);shine(249,42-beat,2,pale);
+    moodMarks(ms,mood,y+2);shine(152,45+beat,2,pale);shine(249,42-beat,2,pale);deskKeyboard(ms,mood,0xc6beff);
+}
+void fox(int ms,Mood mood){
+    int beat=int(2.0f*sinf(ms*.003f)),y=43+(mood==Mood::Disconnected?5:beat);
+    C rust=0xb35c34,orange=0xec9852,cream=0xffe1b7,pale=0xfff1d9;
+    pill(155,119,91,8,4,0x281b36);
+    // Bushy upright tail, seated rounded body, and pointed soft-lined ears.
+    pill(225,90,30,33,13,ink);pill(228,91,25,29,11,rust);pill(232,90,21,16,8,cream);
+    pill(166,86,68,38,15,ink);pill(169,88,62,34,14,orange);pill(186,93,28,25,10,cream);
+    for(int x:{169,211}){pill(x,109,22,16,6,ink);pill(x+2,110,18,12,5,rust);box(x+5,111,10,2,orange);}
+    poly({{156,y+19},{158,y-17},{189,y+13}},ink);poly({{159,y+15},{161,y-12},{184,y+13}},rust);
+    poly({{162,y+9},{163,y-7},{177,y+8}},cream);
+    poly({{211,y+13},{242,y-17},{244,y+19}},ink);poly({{216,y+13},{239,y-12},{241,y+15}},rust);
+    poly({{223,y+8},{237,y-7},{238,y+9}},cream);
+    pill(154,y,92,60,18,ink);pill(157,y+2,86,55,16,rust);
+    pill(159,y+2,82,51,15,orange);pill(166,y+4,68,39,14,0xffb867);
+    pill(170,y+5,55,10,4,cream);
+    creatureEyes(ms,mood,y+27,0xac6f4c);
+    pill(164,y+35,38,17,8,pale);pill(198,y+35,38,17,8,pale);
+    pill(195,y+38,11,6,3,ink);
+    if(mood==Mood::Speaking)pill(194,y+47,13,3+ms/150%3,2,rust);
+    else{line(200,y+44,195,y+47,1,rust);line(200,y+44,205,y+47,1,rust);}
+    moodMarks(ms,mood,y+2);deskKeyboard(ms,mood,0xffc28b);
+}
+void frog(int ms,Mood mood){
+    int beat=int(2.0f*sinf(ms*.003f)),y=45+(mood==Mood::Disconnected?5:beat);
+    C dark=0x36876a,green=0x68c890,mint=0xc7f3b8,pale=0xe7f9d3;
+    pill(153,119,94,8,4,0x281b36);
+    pill(166,88,68,36,15,ink);pill(168,89,64,32,14,dark);pill(172,89,56,30,13,green);
+    pill(184,94,32,24,9,mint);
+    for(int x:{164,213}){pill(x,109,23,16,6,ink);pill(x+2,110,19,13,5,green);box(x+5,111,12,2,mint);}
+    for(int x:{167,207}){pill(x,y-12,27,29,12,ink);pill(x+2,y-10,23,25,10,dark);pill(x+4,y-9,19,21,8,mint);}
+    pill(153,y,94,59,18,ink);pill(156,y+2,88,55,16,dark);
+    pill(158,y+2,84,51,17,green);pill(164,y+5,72,42,15,mint);
+    pill(169,y+6,59,10,5,pale);creatureEyes(ms,mood,y+23,0x4cbda0);
+    pill(165,y+34,12,5,2,0xf3afaa);pill(223,y+34,12,5,2,0xf3afaa);
+    if(mood==Mood::Speaking)pill(189,y+36,22,5+ms/140%4,4,dark);
+    else {line(186,y+36,192,y+42,2,dark);line(192,y+42,208,y+42,2,dark);line(208,y+42,214,y+36,2,dark);}
+    moodMarks(ms,mood,y+2);deskKeyboard(ms,mood,0x9febc8);
 }
 #ifndef ARDUINO
 // Minecraft UV atlas: sample the user's own texels; never infer or redraw facial features.
@@ -506,9 +558,8 @@ void blockAvatar(int ms,Mood mood) {
     const int aw=skinny&&modern?3:4;
     const bool listening=mood==Mood::Listening,speaking=mood==Mood::Speaking;
     const bool thinking=mood==Mood::Processing;
-    const int phase=(ms/240)%4;
-    const int turn=thinking?3:(phase==0?-1:phase==2?1:0);
-    const int bob=speaking?(ms/150%2):listening?1:phase==1?1:0;
+    const int turn=0;
+    const int bob=0;
     const int foot=119,headH=58,torsoH=18,legH=12;
     const int bodyY=foot-torsoH-legH,headY=bodyY-headH-bob;
     const int frontW=56+turn,sideW=29-turn,headX=200-(frontW+sideW)/2;
@@ -551,6 +602,8 @@ void assistant(int ms, Mood mood) {
 #endif
     if (character == 0) robot(ms, mood);
     else if(character==1) duck(ms,mood);
+    else if(character==4)fox(ms,mood);
+    else if(character==5)frog(ms,mood);
     else cat(ms,mood);
 }
 void digits(int h, int m) {
@@ -599,9 +652,9 @@ void setTheme(int theme){requestedTheme=theme;}
 void setBackground(int mode){requestedBackground=std::clamp(mode,0,4);}
 void setCharacter(int selected) {
 #ifndef ARDUINO
-    character = selected==3&&!textureHeight?0:std::clamp(selected, 0, textureHeight ? 3 : 2);
+    character = selected==3&&!textureHeight?0:std::clamp(selected,0,5);
 #else
-    character = std::clamp(selected, 0, 2);
+    character = selected==3?0:std::clamp(selected,0,5);
 #endif
 }
 #ifndef ARDUINO
@@ -639,7 +692,7 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
         desc.data = (const uint8_t*)screen;
         desc.data_size = W * H * 8;
     }
-    int atmosphere=requestedBackground==4?(hour>=6&&hour<16?1:hour>=16&&hour<20?3:0):requestedBackground;
+    int atmosphere=requestedBackground==4?(hour>=6&&hour<17?1:hour>=17&&hour<20?3:0):requestedBackground;
     if(roomTheme!=requestedTheme||roomBackground!=atmosphere){
         room(atmosphere);roomTheme=requestedTheme;roomBackground=atmosphere;
         if(roomTheme && atmosphere==0)for(int i=0;i<W*H;i++){
@@ -679,12 +732,12 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
 }
 const lv_image_dsc_t* portrait(int selected) {
 #ifndef ARDUINO
-    selected=std::clamp(selected,0,textureHeight?3:2);
+    selected=selected==3&&!textureHeight?0:std::clamp(selected,0,5);
 #else
-    selected=std::clamp(selected,0,2);
+    selected=selected==3?0:std::clamp(selected,0,5);
 #endif
-    static Pixel* faces[4]{};
-    static lv_image_dsc_t cards[4]{};
+    static Pixel* faces[6]{};
+    static lv_image_dsc_t cards[6]{};
     if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;
     if(!faces[selected]){
 #ifdef ARDUINO

@@ -11,9 +11,11 @@ struct Assistant {
     std::string accountTag;
     bool accountChanged = false;
     std::string modelLabel(const std::string& id) const;
-    std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend;
+    std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend, volumeKind="unavailable";
+    std::string voiceIssue="Checking microphone";
     bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
-    bool mediaPending = false, voiceChecking=false;
+    bool mediaPending = false, voiceChecking=false, releasePending=false;
+    unsigned stopAt=0,stopDeadline=0;
     unsigned voiceAt=0, weatherAt=0;
     bool weatherPending=false,weatherReady=false;
     int weatherBackground=4;
@@ -37,6 +39,7 @@ struct Assistant {
     void ask(std::string message, bool spoken = false,const std::string& image={});
     void press();
     void release();
+    void stopVoice();
     void media(const std::string& command);
     void tick(bool wantHost);
     void handle(Net::Event e);

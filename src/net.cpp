@@ -25,12 +25,13 @@ string encode(const Settings& s) {
     j["demo"] = s.demo;
     j["voice"] = s.voice;
     j["localVoice"] = s.localVoice;
+    j["voiceSelectionExplicit"] = s.voiceSelectionExplicit;
     j["wake"] = s.wake;
     j["local"] = s.localTime;
     j["character"] = s.character;
     j["theme"] = s.theme;
     j["weatherCity"]=s.weatherCity;
-    j["background"]=s.background; j["clockStyle"]=s.clockStyle;
+    j["background"]=s.background; j["clockStyle"]=s.clockStyle;j["deskClockStyle"]=s.deskClockStyle;
     j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
     auto deck=j["deck"].to<JsonArray>();
     for(int action:s.deck) deck.add(action);
@@ -62,30 +63,40 @@ bool decode(Settings& s, const string& text) {
     s.utcMinutes = std::clamp(j["offset"] | 0, -720, 840);
     s.demo = j["demo"] | true;
     s.voice = j["voice"] | false;
-    // Preserve explicitly configured external audio, including older active 8765 companions.
-    s.localVoice = j["localVoice"] | (host == "http://127.0.0.1:8765" && !s.voice);
     s.wake = j["wake"] | false;
+    // Older packages could leave an unselected companion address set to :8765,
+    // which made enabling the built-in microphone route to an absent service.
+    // Only migrate that legacy default; explicit choices, remote hosts and
+    // configured wake-word companions keep their selected external backend.
+    s.voiceSelectionExplicit = j["voiceSelectionExplicit"] | false;
+    bool defaultVoiceHost = host == "http://127.0.0.1:8765" || host == "http://127.0.0.1:8768";
+    s.localVoice = j["localVoice"] | (defaultVoiceHost && !s.wake);
+#ifndef ARDUINO
+    if (!s.voiceSelectionExplicit && defaultVoiceHost && !s.wake)
+        s.localVoice = true;
+#endif
     s.localTime = j["local"] | true;
     #ifdef ARDUINO
-    s.character = std::clamp(j["character"] | 0, 0, 2);
+    s.character = std::clamp(j["character"] | 0, 0, 5);
+    if(s.character==3)s.character=0;
 #else
-    s.character = std::clamp(j["character"] | 0, 0, 3);
+    s.character = std::clamp(j["character"] | 0, 0, 5);
 #endif
     s.theme=std::clamp(j["theme"]|0,0,UI::themeCount-1);
     s.background=std::clamp(j["background"]|0,0,5);
     s.weatherCity=j["weatherCity"]|"";
     if(s.weatherCity.size()>64||s.weatherCity.find_first_of("\r\n")!=string::npos)s.weatherCity.clear();
     s.clockStyle=std::clamp(j["clockStyle"]|0,0,2);
+    s.deskClockStyle=std::clamp(j["deskClockStyle"]|0,0,3);
     s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
     s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);
     if(j["deck"].is<JsonArray>() && j["deck"].size()==s.deck.size())
-        for(size_t i=0;i<s.deck.size();++i) s.deck[i]=std::clamp(j["deck"][i]|int(i),0,
-#ifdef _WIN32
-        12
-#else
-        11
+        for(size_t i=0;i<s.deck.size();++i){
+            s.deck[i]=std::clamp(j["deck"][i]|int(i),0,17);
+#ifndef _WIN32
+            if(s.deck[i]==12)s.deck[i]=0;
 #endif
-        );
+        }
     for(size_t i=0;i<s.deck.size();i++){
         s.deckLabels[i]=j["deckLabels"][i]|"";
         if(s.deckLabels[i].size()>24||s.deckLabels[i].find_first_of("\r\n")!=string::npos)s.deckLabels[i].clear();
@@ -273,8 +284,10 @@ void run(const Job& job, const Emit& emit) {
         if (code == 200 && (!received || !done || bad))
             code = bad && total > 6144 ? 413 : 502;
         publish(code, "");
-    } else
-        publish(bad ? 413 : code, code == 200 ? std::move(buf) : "");
+    } else {
+        bool voiceError = (job.kind == Record || job.kind == Transcribe || job.kind == Speak) && code == 503 && buf.size() <= 1024;
+        publish(bad ? 413 : code, !bad && (code == 200 || voiceError) ? std::move(buf) : "");
+    }
 }
 namespace {
 std::mutex lock;
@@ -282,8 +295,8 @@ std::deque<Job> jobs;
 std::deque<Event> events;
 std::atomic<bool> running{false};
 #ifndef ARDUINO
-std::thread worker, mediaWorker;
-std::deque<Job> mediaJobs;
+std::thread worker, mediaWorker, voiceWorker;
+std::deque<Job> mediaJobs,voiceJobs;
 #endif
 void pauseWorker() {
 #ifdef ARDUINO
@@ -292,13 +305,13 @@ void pauseWorker() {
     std::this_thread::sleep_for(std::chrono::milliseconds(8));
 #endif
 }
-void pump(bool media=false) {
+void pump(int kind=0) {
     while (running) {
         Job job{};
         {
             std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
-            auto& queue=media?mediaJobs:jobs;
+            auto& queue=kind==2?voiceJobs:kind==1?mediaJobs:jobs;
 #else
             auto& queue=jobs;
 #endif
@@ -338,13 +351,17 @@ void start() {
         running = false;
 #else
     worker = std::thread([]{pump(false);});
-    mediaWorker=std::thread([]{pump(true);});
+    mediaWorker=std::thread([]{pump(1);});
+    // A slow model probe, streaming completion or media refresh must not
+    // delay opening or closing a push-to-talk capture on the desktop.
+    voiceWorker=std::thread([]{pump(2);});
 #endif
 }
 bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
-    auto& queue=(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather)?mediaJobs:jobs;
+    bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif
@@ -365,6 +382,7 @@ void shutdown() {
 #ifndef ARDUINO
     if (worker.joinable()) worker.join();
     if(mediaWorker.joinable())mediaWorker.join();
+    if(voiceWorker.joinable())voiceWorker.join();
 #endif
 }
 } // namespace Net

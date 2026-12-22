@@ -19,6 +19,10 @@ RATE = 16000
 MAX_SECONDS = 15
 
 
+class AudioError(RuntimeError):
+    """A safe, actionable error intended for the companion UI, never raw OS output."""
+
+
 def normalize_wake_phrase(phrase):
     if not isinstance(phrase, str) or len(phrase) > 32 or not re.fullmatch(r"[A-Za-z]+(?: [A-Za-z]+)*", phrase):
         raise ValueError("Wake phrase must contain 1-32 letters and single spaces")
@@ -105,9 +109,16 @@ class Audio:
 
         self.sd, self.server = sd, speech
         self.lock = threading.RLock()
+        self.status_lock = threading.Lock()
         self.record = None
+        self.capture_id = 0
         self.sample_rate = RATE
+        self.channels = 1
         self.mic = None
+        self.input_error = ""
+        self.probe_result = None
+        self.probe_at = 0
+        self.probing = False
         self.playing = False
         self.pending = ("", 0)
         self.lease = 0
@@ -123,69 +134,160 @@ class Audio:
             )
             threading.Thread(target=self.detect, daemon=True).start()
 
+    def _input_formats(self):
+        """Prefer the default input only; never select a different physical mic silently."""
+        formats = [(RATE, 1)]
+        try:
+            device = self.sd.query_devices(kind="input")
+            native = int(device["default_samplerate"])
+            channels = int(device.get("max_input_channels", 1))
+            if channels < 1:
+                raise AudioError("No default microphone; choose one in Windows Sound")
+            if 8000 <= native <= 192000 and native != RATE:
+                formats.append((native, 1))
+            if channels >= 2:
+                if 8000 <= native <= 192000:
+                    formats.append((native, 2))
+                if native != RATE:
+                    formats.append((RATE, 2))
+        except AttributeError:
+            # A simple test adapter can supply just stream methods.
+            pass
+        except AudioError:
+            raise
+        except Exception as error:
+            raise AudioError("No default microphone; check Windows Sound") from error
+        return formats
+
+    def _probe_speech(self):
+        # Installed speech language/voice checks can take seconds. Never block
+        # the media polling thread or acquire the physical microphone to check.
+        try:
+            probe = self.server.probe()
+            issue = "" if probe.get("recognizers") else "Install a Windows speech language"
+        except Exception:
+            issue = "Windows speech unavailable; check speech language"
+        with self.status_lock:
+            self.probe_result, self.probing = issue, False
+            self.probe_at = time.monotonic() + 30
+
+    def status(self):
+        try:
+            options = self._input_formats()
+            if hasattr(self.sd, "check_input_settings"):
+                for rate, channels in options:
+                    try:
+                        self.sd.check_input_settings(samplerate=rate, channels=channels, dtype="int16")
+                        break
+                    except Exception:
+                        pass
+                else:
+                    raise AudioError("Microphone format unsupported; check Windows Sound")
+        except AudioError as error:
+            return {"voice_ready": False, "voice_error": str(error)}
+        # Successful capture is the only proof that desktop mic permissions
+        # allow recording. Keep transient failure text visible for a short time,
+        # but allow another try without requiring restart.
+        error = self.input_error
+        if hasattr(self.server, "probe"):
+            with self.status_lock:
+                if not self.probing and time.monotonic() >= self.probe_at:
+                    self.probing = True
+                    threading.Thread(target=self._probe_speech, daemon=True).start()
+                if self.probe_result is None:
+                    return {"voice_ready": False, "voice_error": "Checking Windows speech language"}
+                if self.probe_result:
+                    return {"voice_ready": False, "voice_error": self.probe_result}
+        return {"voice_ready": True, "voice_error": error}
+
+    def _close_stream(self):
+        # Always close even if a driver throws on stop (for example unplugging
+        # a USB mic during recording).
+        mic, self.mic = self.mic, None
+        if mic is not None:
+            try:
+                mic.stop()
+            except Exception:
+                pass
+            try:
+                mic.close()
+            except Exception:
+                pass
+
     def start(self):
         with self.lock:
+            if self.record is not None and self.mic is None:
+                # A previous button-up request may have been lost. Its stream
+                # expired; discard the abandoned audio instead of permanently
+                # blocking the next explicitly requested capture.
+                if self.timer:
+                    self.timer.cancel()
+                self.record = None
             if self.record is not None or self.playing:
-                raise RuntimeError("Audio busy")
+                raise AudioError("Microphone is busy; try again shortly")
+            formats = self._input_formats()
             self.record = bytearray()
+            self.capture_id += 1
+            capture_id = self.capture_id
 
             def capture(data, frames, timing, status):
-                if self.record is not None:
-                    room = MAX_SECONDS * self.sample_rate * 2 - len(self.record)
+                if self.record is not None and self.capture_id == capture_id:
+                    room = MAX_SECONDS * self.sample_rate * self.channels * 2 - len(self.record)
                     if room > 0:
                         self.record.extend(bytes(data)[:room])
 
-            try:
-                # Some Windows USB devices reject 16 kHz. Try their native default rate.
-                rates = [RATE]
+            for rate, channels in formats:
+                self.sample_rate, self.channels = rate, channels
                 try:
-                    native = int(self.sd.query_devices(kind="input")["default_samplerate"])
-                    if 8000 <= native <= 192000 and native != RATE:
-                        rates.append(native)
+                    self.mic = self.sd.RawInputStream(
+                        samplerate=rate, channels=channels, dtype="int16", callback=capture
+                    )
+                    self.mic.start()
+                    break
                 except Exception:
-                    pass
-                for rate in rates:
-                    self.sample_rate = rate
-                    try:
-                        self.mic = self.sd.RawInputStream(
-                            samplerate=rate, channels=1, dtype="int16", callback=capture
-                        )
-                        self.mic.start()
-                        break
-                    except Exception:
-                        if self.mic:
-                            self.mic.close()
-                        self.mic = None
-                        self.record.clear()
-                        if rate == rates[-1]:
-                            raise
-            except Exception:
+                    self._close_stream()
+                    self.record.clear()
+            else:
                 self.record = None
-                self.mic = None
-                raise
+                self.input_error = "Check microphone privacy and default input; retry"
+                raise AudioError(self.input_error)
+            self.input_error = ""
             self.timer = threading.Timer(MAX_SECONDS, self.finish)
             self.timer.daemon = True
             self.timer.start()
 
     def finish(self):
         with self.lock:
-            if self.mic is not None:
-                self.mic.stop()
-                self.mic.close()
-                self.mic = None
+            self._close_stream()
+            # If the app exits or no release arrives, erase the buffered audio
+            # after a short grace period. Capture itself already stopped.
+            capture_id = self.capture_id
+            if self.record is not None:
+                def expire():
+                    with self.lock:
+                        if self.capture_id == capture_id and self.mic is None:
+                            self.record = None
+                cleanup = threading.Timer(30, expire)
+                cleanup.daemon = True
+                cleanup.start()
 
     def stop(self):
         with self.lock:
             if self.record is None:
-                raise RuntimeError("No recording")
-            self.timer.cancel()
-            self.finish()
+                raise AudioError("No recording; hold and speak again")
+            if self.timer:
+                self.timer.cancel()
+            self._close_stream()
             data = bytes(self.record)
-            rate = self.sample_rate
+            rate, channels = self.sample_rate, self.channels
             self.record = None
+        if channels == 2 and data:
+            samples = array("h")
+            samples.frombytes(data[:len(data)-len(data)%4])
+            data = array("h", ((samples[i]+samples[i+1])//2
+                             for i in range(0,len(samples),2))).tobytes()
         if rate != RATE and data:
-            # The packaged Windows helper uses Python 3.12; the pure-Python fallback
-            # keeps source deployments on newer versions usable.
+            # Python 3.12 can use audioop; newer runtimes get an in-memory fallback.
             try:
                 from audioop import ratecv
                 data = ratecv(data, 2, 1, rate, RATE, None)[0]
@@ -194,25 +296,39 @@ class Audio:
                 samples.frombytes(data)
                 data = array("h", (samples[min(len(samples)-1, i*rate//RATE)]
                                   for i in range(len(samples)*RATE//rate))).tobytes()
-        return self.server.transcribe(data[:MAX_SECONDS*RATE*2]) if len(data) > 3200 else ""
+        try:
+            return self.server.transcribe(data[:MAX_SECONDS*RATE*2]) if len(data) > 3200 else ""
+        except AudioError:
+            raise
+        except Exception as error:
+            raise AudioError("Speech recognition failed; check selected speech service") from error
 
     def speak(self, text):
         with self.lock:
             if self.playing or self.record is not None:
-                raise RuntimeError("Audio busy")
+                raise AudioError("Audio is busy; try again shortly")
             self.playing = True
         try:
             data = self.server.synthesize(text)
-            with wave.open(io.BytesIO(data), "rb") as src:
-                if src.getsampwidth() != 2 or src.getnchannels() not in (1, 2):
-                    raise ValueError("Expected 16-bit PCM WAV")
-                with self.sd.RawOutputStream(
-                    samplerate=src.getframerate(),
-                    channels=src.getnchannels(),
-                    dtype="int16",
-                ) as out:
-                    while chunk := src.readframes(2048):
-                        out.write(chunk)
+            # Native Windows playback avoids PortAudio sample-rate restrictions
+            # and follows the actual default Windows playback endpoint.
+            if hasattr(self.server, "play_audio"):
+                self.server.play_audio(data)
+            else:
+                with wave.open(io.BytesIO(data), "rb") as src:
+                    if src.getsampwidth() != 2 or src.getnchannels() not in (1, 2):
+                        raise ValueError("Expected 16-bit PCM WAV")
+                    with self.sd.RawOutputStream(
+                        samplerate=src.getframerate(),
+                        channels=src.getnchannels(),
+                        dtype="int16",
+                    ) as out:
+                        while chunk := src.readframes(2048):
+                            out.write(chunk)
+        except AudioError:
+            raise
+        except Exception as error:
+            raise AudioError("Speech playback failed; check speakers and speech voice") from error
         finally:
             self.playing = False
 
