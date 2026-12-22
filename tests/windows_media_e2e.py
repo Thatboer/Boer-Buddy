@@ -119,7 +119,7 @@ def wait_for(condition, timeout=25, message="Timed out"):
 
 def request(path, body=None):
     req = Request("http://127.0.0.1:8768" + path,
-                  data=None if body is None else b"{}",
+                  data=None if body is None else json.dumps(body).encode("utf-8"),
                   headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=18) as response:
         return json.load(response)

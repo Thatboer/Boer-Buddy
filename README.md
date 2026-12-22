@@ -4,6 +4,10 @@ A customizable 800 × 480 desk companion and quick-control panel for Windows and
 
 **Desk · Chat · Focus · Music · PC monitor · Quick deck**
 
+<img src="docs/control-center-preview.jpg" alt="BOER Buddy actual LVGL preview: robot, duck, focus timer and quick deck" width="800" />
+
+*Previews rendered by the LVGL simulator at the target panel resolution.*
+
 ## Download and try it
 
 1. Open the [latest Control Center build](https://github.com/Thatboer/Boer-Buddy/actions/workflows/boer-buddy-control-center.yml) and select the latest successful run.

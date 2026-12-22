@@ -512,7 +512,11 @@ void music() {
     if(longTitle)lv_obj_set_height(track,58);
     label(card,266,76,459,!ai.hostOnline?"Open Voice & PC link":ai.artist,16,dim,LV_TEXT_ALIGN_CENTER);
     string source=ai.mediaSource.empty()?string(state):playerName(ai.mediaSource)+"  /  "+state;
-    if(ai.sources>1)button(root,290,66,216,48,"Switch ("+to_string(ai.sources)+")",[]{ai.media("source");},soft,Icon::music);
+    if(ai.sources>1){
+        string player=playerName(ai.mediaSource);
+        if(player.size()>13)player=player.substr(0,12)+".";
+        button(root,290,66,216,48,player+" ("+to_string(ai.sources)+")",[]{ai.media("source");},soft,Icon::right,fg,14);
+    }
     else label(root,190,82,315,source,14,dim,LV_TEXT_ALIGN_RIGHT);
     const char* cmd[]={"previous","toggle","next"};
     Image glyphs[]={Icon::prev,ai.playing?Icon::pause:Icon::play,Icon::next};
