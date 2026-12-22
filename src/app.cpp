@@ -72,11 +72,14 @@ struct Timer {
         return running ? (elapsed < remaining ? remaining - elapsed : 0) : remaining;
     }
     void adjust(int delta) {
-        unsigned before=left();
-        int64_t next=std::clamp<int64_t>(int64_t(before)+int64_t(delta)*60000,60000,95*60000);
-        minutes[mode]=std::clamp(minutes[mode]+delta,1,95);
-        remaining=unsigned(next);
-        anchor=lv_tick_get();
+        unsigned before = left();
+        int nextMinutes = std::clamp(minutes[mode] + delta, 1, 95);
+        int appliedDelta = nextMinutes - minutes[mode];
+        minutes[mode] = nextMinutes;
+        remaining = unsigned(std::clamp<int64_t>(
+            int64_t(before) + int64_t(appliedDelta) * 60000, 1000,
+            int64_t(nextMinutes) * 60000));
+        anchor = lv_tick_get();
     }
     void toggle(){
         if(running){remaining=left();running=false;}
