@@ -20,7 +20,7 @@ int Net::request(const Job& j, const Sink& sink) {
     std::wstring url(j.url.begin(), j.url.end());
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
-    parts.dwHostNameLength = parts.dwUrlPathLength = (DWORD)-1;
+    parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = (DWORD)-1;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts))
         return 0;
     bool secure = parts.nScheme == INTERNET_SCHEME_HTTPS;
@@ -33,7 +33,10 @@ int Net::request(const Job& j, const Sink& sink) {
     Handle connection{WinHttpConnect(session, host.c_str(), parts.nPort, 0)};
     if (!connection)
         return 0;
-    Handle req{WinHttpOpenRequest(connection, j.body.empty() ? L"GET" : L"POST", parts.lpszUrlPath,
+    std::wstring requestPath(parts.lpszUrlPath, parts.dwUrlPathLength);
+    if (parts.dwExtraInfoLength)
+        requestPath.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
+    Handle req{WinHttpOpenRequest(connection, j.body.empty() ? L"GET" : L"POST", requestPath.c_str(),
                                   nullptr, nullptr, nullptr, secure ? WINHTTP_FLAG_SECURE : 0)};
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     if (!req || !WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)))
