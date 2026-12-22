@@ -1,72 +1,102 @@
-# BOER Buddy
+<div align="center">
+  <img src="docs/branding/boer-buddy.svg" alt="BOER Buddy — Your desk, a little more alive" width="1200" />
 
-A customizable 800 × 480 desk companion and quick-control panel for Windows and the Elecrow CrowPanel 5-inch ESP32-S3.
+  <h3>One companion. Your whole desk.</h3>
+  <p>A customizable desktop AI companion and touch control center for Windows and 5-inch ESP32-S3 displays.</p>
 
-**Desk · Chat · Focus · Music · PC monitor · Quick deck**
+  <p><a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#hardware">Hardware</a> · <a href="#development">Development</a> · <a href="https://github.com/Thatboer/Boer-Buddy/issues">Issues</a></p>
 
-<img src="docs/next-test-preview.jpg" alt="BOER Buddy actual LVGL preview: robot, duck, focus timer and quick deck" width="800" />
+  <p><strong>Windows</strong> &nbsp;•&nbsp; <strong>800 × 480</strong> &nbsp;•&nbsp; <strong>LVGL 9.2.2</strong> &nbsp;•&nbsp; <strong>ESP32-S3</strong></p>
+</div>
 
-*New test-release screens rendered by the actual headless LVGL simulator at 800 × 480. Windows and firmware verification run separately.*
+## Download
 
-## Download and try it
+> [!NOTE]
+> **Development preview · Build #5** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). You are viewing the new test-release source. This is not a stable release.
 
-1. Open the [latest Control Center build](https://github.com/Thatboer/Boer-Buddy/actions/workflows/boer-buddy-control-center.yml) and select the latest successful run.
-2. Download the **BOER-Buddy-Control-Center-Windows** artifact. Extract the entire ZIP into one folder.
-3. Run **BOER-AI.exe**. The app is branded BOER Buddy; the executable name stays the same for compatibility. Keep BOER-PC.exe and BOER-ChatGPT.exe alongside it.
-4. The simulator opens in demo mode on a clean installation. Connect a real AI backend only if you want live replies.
+| Platform | Package |
+| :--- | :--- |
+| Windows desktop | **[Download Windows ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222/artifacts/17602321745)** |
+| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222/artifacts/17601318605)** |
+| Build status and all artifacts | [Build #5 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222) |
+| Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
 
-> Windows artifacts are unsigned development builds. Check the SHA256 manifest, inspect the source and do not disable Windows security. GitHub may require sign-in to download CI artifacts. Older binaries already committed under release/ are not the current build.
+GitHub artifact downloads may require sign-in and expire. If a ZIP is unavailable, check the test-branch build history. The older binaries in `release/` are not the current build.
+
+### Get started on Windows
+
+1. Download and extract the **entire** Windows ZIP.
+2. Open **`BOER-AI.exe`**; keep the included helper executables alongside it.
+3. Explore in demo mode, or configure your own AI backend in Settings.
+
+Unsigned development software: review the source and SHA256 manifest. Keep Windows security enabled.
 
 ## Features
 
-| Page | What you can do |
-|---|---|
-| Desk | Animated pixel-art robot, yellow duck, moon cat or a Minecraft skin imported on Windows |
-| Chat | Keyboard or optional PC microphone; local compatible AI backend |
-| Focus | Touch rotary dial, focus and break intervals, minute adjustments and a gentle completion chime |
-| Music | Live selected player, album art, play/pause, next/previous, switch player and per-application volume |
-| System | PC CPU, memory and storage |
-| Quick deck | Eight customizable tiles for media, application volume, focus, screensaver and approved PC shortcuts |
-| Settings | 12 color themes, desk atmospheres, three clock styles, chime volume and existing connections |
+<div align="center">
+  <img src="docs/next-test-preview.jpg" alt="Six real BOER Buddy screens: characters, focus timer, backdrop options, analog clock, color themes, and deck editor" width="800" />
+  <br /><sub>Real screens from build #5's LVGL simulator — not concept renders.</sub>
+</div>
 
-### Explore the controls
+| Your desk | Your controls |
+| :--- | :--- |
+| **Personality** — animated robot, yellow duck, moon cat, or imported Java Minecraft skin on Windows. | **Quick Deck** — eight editable shortcuts with custom names, colors and ordering. |
+| **AI chat** — keyboard and opt-in microphone; connect your own compatible model. | **Music** — album art, playback control, player switching and per-app volume. |
+| **Focus** — rotary timer dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
+| **Make it yours** — 12 themes, three clock styles and weather-aware desk backgrounds. | **Ask about your screen** — review an explicit capture before sending it to a configured local vision model on Windows. |
 
-- **Theme:** Settings → Theme (top right). Choose Purple, Blue, Green, Red, Yellow, Orange, Cyan, Rose, Slate, Lavender, Lime or Copper. The theme is saved.
-- **Avatar:** Settings → Avatars. Choose a built-in character; Windows also supports a Java skin PNG and classic/slim arm styles. Uploaded skin storage on ESP32 is not ready.
-- **Music:** Start a song on Windows, then open Music. The PC link starts automatically. The percentage controls the selected application's Windows mixer session, not master volume or necessarily the app's own internal slider. If a session cannot be matched, volume is unavailable instead of changing unrelated audio.
-- **Quick deck:** Tap Deck, choose Edit tiles, select a tile and assign an action. Rename, color or move a tile. On Windows, Choose app opens a file picker for an explicit local .exe shortcut, without command arguments. Paired panel launches remain limited to the two approved Calculator and Notepad actions. No arbitrary remote command execution.
-- **Screensaver:** Tap the moon for the clock. Tap anywhere to wake. Settings → Display & clock → Desk & clock style changes the clock between pixel digital, minimal digital and analog, plus adjustable saver brightness.
-- **Focus:** Select Focus or Break. Drag the rotary dial, scroll the mouse wheel while on Focus, or adjust in ±1, ±5 or ±10 minute increments, then Start. The gentle completion chime has its own volume and does not change system volume. A physical rotary encoder needs confirmed board pins; the UI-thread input hook is ready. CrowPanel sound uses the paired PC.
+### What's new in build #5
 
-- **Desk background:** Choose Midnight, Sunny day, Rainy evening, Sunset or Follow clock from Desk & clock style. Choose Live weather and enter a city only if you want the app to send that city to Open-Meteo via the PC helper. Weather is cached for 15 minutes and falls back to the local clock when unavailable. The resolved city and temperature are displayed. Weather data: [Open-Meteo](https://open-meteo.com/), free non-commercial API.
-- **Voice:** AI connection and microphone readiness are separate. In Settings → Voice & PC link, enable Push to talk and use Windows microphone (offline) or explicitly configure the external voice service. In demo mode no microphone is recorded.
+- Restored BOER robot and redesigned duck and moon cat.
+- Rotary focus dial and separate chime volume.
+- Twelve themes, three clocks and optional city-based weather.
+- Deck tile customization and a Windows local app picker.
+- Opt-in screen analysis with compatible local vision models.
 
-- **Ask about my screen (Windows):** Open Chat → Screen, capture the primary display, review the in-memory frame, enter a question, then explicitly send it to your configured local OpenAI-compatible vision model. There is no continuous screenshot capture, no automatic cloud upload, and no stored screenshot. Choose a model that supports images. The ChatGPT plan relay and CrowPanel screen capture are not supported by this preview.
+## Hardware
 
-## AI setup
+BOER Buddy runs as a Windows simulator without any hardware. For a dedicated touchscreen, the current firmware targets:
 
-For local models, run LM Studio, Ollama or BoerGPT and select the matching backend in Settings → AI connections → Backend. Use the reachable OpenAI-compatible API base, select a model, then switch to Live. Windows local LM Studio commonly uses `http://127.0.0.1:1234/v1`; the CrowPanel needs the PC's LAN address or the paired PC relay.
+| Specification | Supported target |
+| --- | --- |
+| Display | Elecrow CrowPanel 5.0″, 800 × 480 |
+| Board | DIS07050H, ESP32-S3 N4R8 |
+| Memory | 4 MB flash, 8 MB PSRAM |
+| PC link | Windows helper, trusted private LAN |
 
-The Windows ChatGPT connection helper offers eligible, consent-based authorization. Use your own eligible account and respect provider settings; users under 18 need parent or guardian permission. No simultaneous account sign-in is required for demo, music or Quick Deck. Minimize the helper while using the connection; Exit relay stops it. Cloud account support for other providers is not claimed. The automated build does not sign into a real account.
+**Confirm the exact board revision before flashing.** Physical display, touch, Wi-Fi, microphone and encoder testing are not yet complete.
 
-## CrowPanel hardware
+- [Hardware and flashing guide](docs/HARDWARE.md)
+- [Pairing your PC and panel](docs/CROWPANEL-PAIRING.md)
 
-For the standard **DIS07050H, ESP32-S3 N4R8, 4 MB flash / 8 MB PSRAM, 800 × 480** variant only. Confirm your actual board and revision before flashing.
+## Development
 
-- [Board requirements and backup/flash instructions](docs/HARDWARE.md)
-- [Paired PC link setup](docs/CROWPANEL-PAIRING.md)
-- Download the verified **BOER-Buddy-Control-Center-Firmware** artifact from the successful build run.
-- On the PC, run the included `Start-CrowPanel-Link.ps1` after reading it. Pair with the panel IP and generated key. Microphone and app-launch permission are explicit opt-ins.
-- Use a trusted private LAN; the panel transport is unencrypted HTTP. Never expose the helper to the internet.
+BOER Buddy uses **C++17 / LVGL** for the UI, **PlatformIO** for firmware, and **Python** for Windows companion integrations.
 
-**Physical panel display, touch, power, Wi-Fi and microphone tests are still required.** A compiled firmware image alone does not mean a real CrowPanel has been tested.
+| Documentation | Purpose |
+| --- | --- |
+| [Setup & controls](docs/GETTING-STARTED.md) | Full configuration, AI, music, focus and deck instructions |
+| [PC companion](docs/COMPANION.md) | Windows media, pairing and helper configuration |
+| [Build workflow](.github/workflows/boer-buddy-control-center.yml) | Compiler, firmware and automated verification |
 
-## Build and test
+```sh
+git clone https://github.com/Thatboer/Boer-Buddy.git
+cd Boer-Buddy
+git switch --track origin/feature/boer-next-test-release
+```
 
-Windows simulator: C++17, LVGL 9.2.2, CMake. Board firmware: PlatformIO, pinned Espressif32 platform. Python PC helper provides Windows system media sessions and per-app Core Audio volume.
+**Verified for build #5:** firmware compilation and image checks, headless LVGL UI, 24 companion/account tests, and packaged Windows media-session testing. Real CrowPanel operation, live microphone, account authorization and a real local vision model still need device-level testing.
 
-See [build workflow](.github/workflows/boer-buddy-control-center.yml), [video quality review](docs/VIDEO-REVIEW.md), and [hardware docs](docs/HARDWARE.md). CI renders real LVGL screens, runs headless UI and companion tests, packages Windows executables and tests actual Windows media sessions. The firmware job compiles and verifies image offsets and hashes.
+### Privacy and limitations
 
-## Limitations
+Demo mode requires no AI account. Voice and screen capture are explicit opt-ins; the screen preview sends a reviewed frame only to the configured local vision backend. Weather lookup sends the chosen city to Open-Meteo. Paired panel traffic is unencrypted on the LAN, so never expose the PC helper to the internet.
 
-Media art and transport controls depend on what the selected player exposes. Windows mixer control requires an identifiable shared-mode application session on its default playback endpoint; browser volume is app-wide, not tab-specific. Native wake detection needs an external speech service and wake model. Imported skin persistence, physical hardware bring-up and a live account authorization test are still outstanding.
+Media control depends on what the player exposes, imported skin persistence is Windows-only, and native wake detection requires an external voice service. Full operating details are in the [setup guide](docs/GETTING-STARTED.md).
+
+---
+
+<div align="center">
+  <strong>BOER Buddy</strong><br />
+  <sub>Built for the desk. Made to feel personal.</sub><br />
+  <a href="https://github.com/Thatboer/Boer-Buddy/issues">Report a bug or suggest a feature</a>
+</div>
