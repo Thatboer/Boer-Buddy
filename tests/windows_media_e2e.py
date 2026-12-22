@@ -333,6 +333,8 @@ try:
     click(622, 27)
     settle(.4)
     capture("Windows-Network")
+    click(196,445);settle(.4);click(365,91);settle(.4);capture("Screen-Preview-Consent")
+    # Never capture or send the CI desktop to a model. Check the explicit review UI only.
     # The helper must not survive a normal close or occupy its port on the next launch.
     assert user32.PostMessageW(panel, 0x10, 0, 0)
     wait_for(lambda: sim.poll() is not None, 25, "Simulator failed to close")

@@ -2,6 +2,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX 1
 #include <windows.h>
+#include <mmsystem.h>
+#include "chime.hpp"
+#include "vision.hpp"
 #include <shlobj.h>
 #include <shellapi.h>
 #include <commdlg.h>
@@ -106,6 +109,13 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         pointerPosition(w, lp);
         App::activity();
         break;
+    case WM_MOUSEWHEEL: {
+        static int wheel=0;
+        wheel+=GET_WHEEL_DELTA_WPARAM(wp);
+        int steps=wheel/WHEEL_DELTA;wheel%=WHEEL_DELTA;
+        App::rotateFocus(steps);
+        return 0;
+    }
     case WM_SIZE:
         InvalidateRect(w, nullptr, FALSE);
         return 0;
@@ -214,6 +224,80 @@ bool startCompanion() {
 bool openNetworkSettings() {
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",L"ms-settings:network-status",nullptr,nullptr,SW_SHOWNORMAL))>32;
 }
+bool captureScreen(std::vector<uint16_t>& preview,std::string& image) {
+    constexpr int w=640,h=360;
+    preview.clear();image.clear();
+    HDC dc=GetDC(nullptr);if(!dc)return false;
+    HDC memory=CreateCompatibleDC(dc);
+    BITMAPINFO bmi{};bmi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bmi.bmiHeader.biWidth=w;
+    bmi.bmiHeader.biHeight=-h;bmi.bmiHeader.biPlanes=1;bmi.bmiHeader.biBitCount=32;bmi.bmiHeader.biCompression=BI_RGB;
+    void* pixels=nullptr;HBITMAP bitmap=CreateDIBSection(dc,&bmi,DIB_RGB_COLORS,&pixels,nullptr,0);
+    bool captured=false;std::vector<uint8_t> bgr(w*h*3);
+    if(memory&&bitmap&&pixels){
+        auto prev=SelectObject(memory,bitmap);
+        auto sw=GetSystemMetrics(SM_CXSCREEN),sh=GetSystemMetrics(SM_CYSCREEN);
+        RECT area{0,0,w,h};FillRect(memory,&area,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        int dw=w,dh=sw>0?w*sh/sw:0;if(dh>h){dh=h;dw=sh>0?h*sw/sh:0;}
+        SetStretchBltMode(memory,HALFTONE);
+        captured=sw>0&&sh>0&&dw>0&&dh>0&&StretchBlt(memory,(w-dw)/2,(h-dh)/2,dw,dh,dc,0,0,sw,sh,SRCCOPY)!=FALSE;
+        if(captured){
+            auto* p=static_cast<uint8_t*>(pixels);
+            preview.resize(w*h);
+            for(int i=0;i<w*h;i++){
+                bgr[i*3]=p[i*4];bgr[i*3+1]=p[i*4+1];bgr[i*3+2]=p[i*4+2];
+                preview[i]=uint16_t((p[i*4+2]&0xf8)<<8|(p[i*4+1]&0xfc)<<3|p[i*4]>>3);
+            }
+        }
+        SelectObject(memory,prev);
+    }
+    if(bitmap)DeleteObject(bitmap);if(memory)DeleteDC(memory);ReleaseDC(nullptr,dc);
+    if(!captured)return false;
+    HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    IWICImagingFactory* factory=nullptr;IWICBitmapEncoder* encoder=nullptr;IWICBitmapFrameEncode* frame=nullptr;
+    IPropertyBag2* options=nullptr;IStream* output=nullptr;bool ok=false;
+    WICPixelFormatGUID format=GUID_WICPixelFormat24bppBGR;
+    if(SUCCEEDED(CreateStreamOnHGlobal(nullptr,TRUE,&output))&&
+       SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_IWICImagingFactory,(void**)&factory))&&
+       SUCCEEDED(factory->CreateEncoder(GUID_ContainerFormatJpeg,nullptr,&encoder))&&
+       SUCCEEDED(encoder->Initialize(output,WICBitmapEncoderNoCache))&&
+       SUCCEEDED(encoder->CreateNewFrame(&frame,&options))&&SUCCEEDED(frame->Initialize(options))&&
+       SUCCEEDED(frame->SetSize(w,h))&&SUCCEEDED(frame->SetPixelFormat(&format))&&IsEqualGUID(format,GUID_WICPixelFormat24bppBGR)&&
+       SUCCEEDED(frame->WritePixels(h,w*3,UINT(bgr.size()),bgr.data()))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit())){
+        STATSTG stat{};LARGE_INTEGER start{};
+        if(SUCCEEDED(output->Stat(&stat,STATFLAG_NONAME))&&stat.cbSize.QuadPart>0&&stat.cbSize.QuadPart<650000&&
+           SUCCEEDED(output->Seek(start,STREAM_SEEK_SET,nullptr))){
+            std::vector<uint8_t> jpeg(size_t(stat.cbSize.QuadPart));ULONG n=0;
+            if(SUCCEEDED(output->Read(jpeg.data(),ULONG(jpeg.size()),&n))&&n==jpeg.size()){
+                image=Vision::base64(jpeg);ok=true;
+            }
+        }
+    }
+    if(options)options->Release();if(frame)frame->Release();if(encoder)encoder->Release();if(factory)factory->Release();if(output)output->Release();
+    if(SUCCEEDED(init))CoUninitialize();
+    if(!ok){preview.clear();image.clear();}
+    return ok;
+}
+std::string chooseApplication() {
+    wchar_t path[260]{};
+    OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
+    dialog.lpstrFilter=L"Windows programs\0*.exe\0\0";dialog.lpstrFile=path;dialog.nMaxFile=260;
+    dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+    if(!GetOpenFileNameW(&dialog))return {};
+    int size=WideCharToMultiByte(CP_UTF8,0,path,-1,nullptr,0,nullptr,nullptr);
+    if(size<=1||size>241)return {};
+    std::string utf8(size,'\0');WideCharToMultiByte(CP_UTF8,0,path,-1,utf8.data(),size,nullptr,nullptr);
+    utf8.pop_back();return utf8;
+}
+bool launchApplication(const std::string& path) {
+    if(path.size()<7||path.size()>240||path[1]!=':'||(path[2]!='\\'&&path[2]!='/'))return false;
+    int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path.c_str(),-1,nullptr,0);
+    if(count<=1)return false;
+    std::wstring file(count,L'\0');MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path.c_str(),-1,file.data(),count);file.pop_back();
+    if(file.size()<4||_wcsicmp(file.c_str()+file.size()-4,L".exe")!=0)return false;
+    DWORD attrs=GetFileAttributesW(file.c_str());if(attrs==INVALID_FILE_ATTRIBUTES||(attrs&FILE_ATTRIBUTE_DIRECTORY))return false;
+    auto cut=file.find_last_of(L"\\/");auto dir=file.substr(0,cut);
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(window,L"open",file.c_str(),nullptr,dir.c_str(),SW_SHOWNORMAL))>32;
+}
 std::wstring skinPath() {
     auto p=settingsPath();
     if(p.empty()) return {};
@@ -292,6 +376,7 @@ bool save(const Settings& s) {
     if (h == INVALID_HANDLE_VALUE)
         return false;
     std::string data = encode(s);
+    if(data.size()>4096){CloseHandle(h);DeleteFileW(tmp.c_str());return false;}
     DWORD n = 0;
     bool ok = WriteFile(h, data.data(), data.size(), &n, nullptr) && n == data.size();
     CloseHandle(h);
@@ -299,6 +384,14 @@ bool save(const Settings& s) {
            MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 }
 void join(const std::string&, const std::string&) {} // Windows retains network ownership
+bool chime(int percent) {
+    if(percent<=0)return true;
+    // PlaySound's asynchronous memory must remain alive until playback stops.
+    static std::vector<uint8_t> wav;
+    PlaySoundW(nullptr,nullptr,0);
+    wav=Chime::wave(percent);
+    return PlaySoundW(reinterpret_cast<LPCWSTR>(wav.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT)!=FALSE;
+}
 void light(int p) {
     brightness = p;
     InvalidateRect(window, nullptr, FALSE);

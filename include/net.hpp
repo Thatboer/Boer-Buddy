@@ -6,7 +6,7 @@ namespace Net {
 bool validPanelBase(const std::string&);
 bool validPanelKey(const std::string&);
 bool validWakeWord(const std::string& word);
-enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake, Artwork };
+enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake, Artwork, Chime, VoiceStatus, Weather };
 constexpr size_t artworkBytes = 220u * 220u * 2u;
 struct Message {
     bool user;
@@ -28,7 +28,8 @@ struct Event {
 using Sink = std::function<bool(const char*, size_t)>;
 using Emit = std::function<void(Event)>;
 bool validBase(const std::string&);
-std::string prompt(const std::string& model, const std::vector<Message>& log);
+bool localVisionBase(const std::string&);
+std::string prompt(const std::string& model, const std::vector<Message>& log,const std::string& image={});
 std::string speech(const std::string& text);
 int request(const Job&, const Sink&);
 void run(const Job&, const Emit&);

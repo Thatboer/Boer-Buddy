@@ -4,9 +4,9 @@ A customizable 800 × 480 desk companion and quick-control panel for Windows and
 
 **Desk · Chat · Focus · Music · PC monitor · Quick deck**
 
-<img src="docs/control-center-preview.jpg" alt="BOER Buddy actual LVGL preview: robot, duck, focus timer and quick deck" width="800" />
+<img src="docs/next-test-preview.jpg" alt="BOER Buddy actual LVGL preview: robot, duck, focus timer and quick deck" width="800" />
 
-*Previews rendered by the LVGL simulator at the target panel resolution.*
+*New test-release screens rendered by the actual headless LVGL simulator at 800 × 480. Windows and firmware verification run separately.*
 
 ## Download and try it
 
@@ -23,20 +23,25 @@ A customizable 800 × 480 desk companion and quick-control panel for Windows and
 |---|---|
 | Desk | Animated pixel-art robot, yellow duck, moon cat or a Minecraft skin imported on Windows |
 | Chat | Keyboard or optional PC microphone; local compatible AI backend |
-| Focus | Focus and break intervals, add or subtract 1, 5 or 10 minutes, change while running |
+| Focus | Touch rotary dial, focus and break intervals, minute adjustments and a gentle completion chime |
 | Music | Live selected player, album art, play/pause, next/previous, switch player and per-application volume |
 | System | PC CPU, memory and storage |
 | Quick deck | Eight customizable tiles for media, application volume, focus, screensaver and approved PC shortcuts |
-| Settings | Seven color themes, avatars, network, PC pairing, AI, wake phrase, time and brightness |
+| Settings | 12 color themes, desk atmospheres, three clock styles, chime volume and existing connections |
 
 ### Explore the controls
 
-- **Theme:** Settings → Theme (top right). Choose Purple, Blue, Green, Red, Yellow, Orange or Cyan. The theme is saved.
+- **Theme:** Settings → Theme (top right). Choose Purple, Blue, Green, Red, Yellow, Orange, Cyan, Rose, Slate, Lavender, Lime or Copper. The theme is saved.
 - **Avatar:** Settings → Avatars. Choose a built-in character; Windows also supports a Java skin PNG and classic/slim arm styles. Uploaded skin storage on ESP32 is not ready.
 - **Music:** Start a song on Windows, then open Music. The PC link starts automatically. The percentage controls the selected application's Windows mixer session, not master volume or necessarily the app's own internal slider. If a session cannot be matched, volume is unavailable instead of changing unrelated audio.
-- **Quick deck:** Tap Deck, choose Edit tiles, select a tile and assign an action. Calculator and Notepad are the only allowed PC launch actions. No arbitrary command execution.
-- **Screensaver:** Tap the moon for the night clock. Tap anywhere to wake. Settings → Display & clock provides idle timeout and explicit Screen off.
-- **Focus:** Select Focus or Break. Adjust time in ±1, ±5 or ±10 minute increments, then Start. Adjusting an active timer preserves elapsed time.
+- **Quick deck:** Tap Deck, choose Edit tiles, select a tile and assign an action. Rename, color or move a tile. On Windows, Choose app opens a file picker for an explicit local .exe shortcut, without command arguments. Paired panel launches remain limited to the two approved Calculator and Notepad actions. No arbitrary remote command execution.
+- **Screensaver:** Tap the moon for the clock. Tap anywhere to wake. Settings → Display & clock → Desk & clock style changes the clock between pixel digital, minimal digital and analog, plus adjustable saver brightness.
+- **Focus:** Select Focus or Break. Drag the rotary dial, scroll the mouse wheel while on Focus, or adjust in ±1, ±5 or ±10 minute increments, then Start. The gentle completion chime has its own volume and does not change system volume. A physical rotary encoder needs confirmed board pins; the UI-thread input hook is ready. CrowPanel sound uses the paired PC.
+
+- **Desk background:** Choose Midnight, Sunny day, Rainy evening, Sunset or Follow clock from Desk & clock style. Choose Live weather and enter a city only if you want the app to send that city to Open-Meteo via the PC helper. Weather is cached for 15 minutes and falls back to the local clock when unavailable. The resolved city and temperature are displayed. Weather data: [Open-Meteo](https://open-meteo.com/), free non-commercial API.
+- **Voice:** AI connection and microphone readiness are separate. In Settings → Voice & PC link, enable Push to talk and use Windows microphone (offline) or explicitly configure the external voice service. In demo mode no microphone is recorded.
+
+- **Ask about my screen (Windows):** Open Chat → Screen, capture the primary display, review the in-memory frame, enter a question, then explicitly send it to your configured local OpenAI-compatible vision model. There is no continuous screenshot capture, no automatic cloud upload, and no stored screenshot. Choose a model that supports images. The ChatGPT plan relay and CrowPanel screen capture are not supported by this preview.
 
 ## AI setup
 

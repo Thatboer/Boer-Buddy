@@ -84,6 +84,9 @@ void Assistant::newChat() {
         chats.pop_back();
     changed = true;
 }
+void Assistant::clearWeather(){
+    weatherReady=false;weatherAt=now();weatherBackground=4;weatherLabel.clear();
+}
 void Assistant::resetLink() {
     generation++;
     models.clear();
@@ -117,7 +120,7 @@ void Assistant::resetLink() {
     playing = false;
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
-    hostAt = wakeAt = now();
+    hostAt = wakeAt = voiceAt = now();voiceChecking=false;weatherPending=false;clearWeather();
     probeAt = now();
     if (!cfg.demo)
         probe();
@@ -148,9 +151,12 @@ void Assistant::fail(const string& message, bool link) {
     set(link ? Mood::Disconnected : Mood::Error);
     notify(message);
 }
-void Assistant::ask(string message, bool spoken) {
+void Assistant::ask(string message, bool spoken,const string& image) {
     if (busy || message.find_first_not_of(" \t\r\n") == string::npos)
         return;
+    if(!image.empty()&&(cfg.demo||cfg.provider=="ChatGPT"||!Net::localVisionBase(cfg.server)||image.size()>900000)){
+        notify("Screen analysis requires a local vision model");return;
+    }
     if (!cfg.demo && !Device::linked()) {
         fail("Connect to Wi-Fi first", true);
         return;
@@ -174,7 +180,7 @@ void Assistant::ask(string message, bool spoken) {
                         "the timer in Focus.";
         stepAt = now() + 650;
     } else {
-        string body = prompt(cfg.model, log);
+        string body = prompt(cfg.model, log,image);
         if (cfg.provider == "ChatGPT") {
             JsonDocument payload;
             if (deserializeJson(payload, body)) {
@@ -202,7 +208,7 @@ void Assistant::press() {
         return;
     }
     if (!cfg.demo && !cfg.voice) {
-        notify("Enable voice in Settings > Companion");
+        notify("Enable voice in Settings > Voice & PC link");
         return;
     }
 #ifdef _WIN32
@@ -216,6 +222,9 @@ void Assistant::press() {
     if (!cfg.demo && (!hostOnline || !voiceReady)) {
         hostAt=now(); notify("Pair the PC and enable its microphone"); return;
     }
+#endif
+#ifdef _WIN32
+    if(!cfg.demo&&!cfg.localVoice&&!voiceReady){voiceAt=now();notify("External voice link unavailable - check Voice & PC link");return;}
 #endif
     if (!cfg.demo && !submit({Record, generation, voiceBase(cfg) + "/voice/start", "{}"})) {
         notify("Companion busy");
@@ -370,7 +379,13 @@ void Assistant::handle(Event e) {
         hostOnline = ok;
         companion = ok ? "Connected" : reason(e.status);
         bool newVoice=ok && (d["voice_ready"]|false);
+#ifdef _WIN32
+        if(!cfg.localVoice)newVoice=voiceReady;
+#endif
         bool newWake=ok && (d["wake_ready"]|false);
+#ifdef _WIN32
+        if(!cfg.localVoice)newWake=wakeReady;
+#endif
         bool mediaChanged=before!=hostOnline || newVoice!=voiceReady || newWake!=wakeReady;
         wakeReady=newWake;
         voiceReady=newVoice;
@@ -399,6 +414,22 @@ void Assistant::handle(Event e) {
         }
         hostAt = now() + (ok ? 1500 : 2500);
         changed |= mediaChanged || e.kind == Media;
+    } else if(e.kind==Weather){
+        weatherPending=false;
+        if(cfg.background!=5||weatherRequestCity!=cfg.weatherCity)return;
+        string place=d["place"]|"",condition=d["condition"]|"";
+        int temp=d["temp_f"]|-999,bg=d["background"]|-1;
+        bool valid=ok&&place.size()>0&&place.size()<72&&condition.size()>0&&condition.size()<18&&temp>=-150&&temp<=160&&bg>=0&&bg<=3;
+        weatherReady=valid;weatherBackground=valid?bg:4;
+        weatherLabel=valid?place+"  "+std::to_string(temp)+" F  "+condition:"Weather unavailable";
+        weatherAt=now()+(valid?900000:60000);changed=true;
+    } else if(e.kind==VoiceStatus){
+        voiceChecking=false;
+        bool ready=ok&&(d["voice_ready"]|false),wake=ok&&(d["wake_ready"]|false);
+        changed|=ready!=voiceReady||wake!=wakeReady;
+        voiceReady=ready;wakeReady=wake;voiceAt=now()+(ok?4000:2500);
+    } else if (e.kind == Chime) {
+        if(!ok)notify("Focus finished - PC chime unavailable");
     } else if (e.kind == Record) {
         if (recording) recordingReady=ok;
         if (!ok && recording)
@@ -451,6 +482,22 @@ void Assistant::tick(bool wantHost) {
 #endif
         )
         checking = submit({Status, generation, pcBase(cfg) + "/status", ""});
+#endif
+#ifdef _WIN32
+    if(!cfg.demo&&cfg.voice&&!cfg.localVoice&&!busy&&!voiceChecking&&due(voiceAt)&&Device::linked())
+        voiceChecking=submit({VoiceStatus,generation,voiceBase(cfg)+"/voice/status",""});
+#endif
+    // No weather lookup unless the user explicitly selected a city and live backdrop.
+#if defined(_WIN32) || defined(ARDUINO)
+    if(cfg.background==5&&!cfg.weatherCity.empty()&&!weatherPending&&due(weatherAt)&&Device::linked()&&!busy){
+#ifdef _WIN32
+        Device::startCompanion();
+#endif
+        JsonDocument req;req["city"]=cfg.weatherCity;string body;serializeJson(req,body);
+        weatherRequestCity=cfg.weatherCity;
+        weatherPending=submit({Weather,generation,pcBase(cfg)+"/weather/current",body});
+        if(!weatherPending)weatherAt=now()+60000;
+    }
 #endif
     if (cfg.demo) {
 #if !defined(_WIN32) && !defined(ARDUINO)

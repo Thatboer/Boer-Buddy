@@ -2,12 +2,15 @@
 #include <string>
 #include <cstdint>
 #include <array>
+#include <vector>
 struct Settings {
     std::string server = "http://127.0.0.1:1234/v1", model = "", host = "http://127.0.0.1:8765", ssid;
-    std::string panelKey;
+    std::string panelKey, weatherCity;
     std::string wakeWord = "boer", provider = "Custom";
-    int character = 0, theme = 0;
+    int character = 0, theme = 0, background = 0, clockStyle = 0, saverBrightness = 48, chimeVolume = 28;
     std::array<int,8> deck{{0,1,2,3,4,5,6,7}};
+    std::array<std::string,8> deckLabels{},deckApps{};
+    std::array<int,8> deckColors{};
     bool skinSlim = false;
     bool localVoice = true;
     std::string skinName = "Custom skin";
@@ -21,6 +24,10 @@ namespace Device {
 bool chatgptConnect();
 bool startCompanion();
 bool openNetworkSettings();
+std::string chooseApplication();
+// Captures the primary display into an in-memory JPEG and matching RGB565 preview.
+bool captureScreen(std::vector<uint16_t>& preview,std::string& image);
+bool launchApplication(const std::string&);
 #endif
 #ifndef ARDUINO
 int chooseSkin(); // 1 imported, 0 canceled, -1 invalid
@@ -31,6 +38,9 @@ void load(Settings&);
 bool save(const Settings&);
 void join(const std::string& ssid, const std::string& password);
 void light(int percent);
+#ifndef ARDUINO
+bool chime(int percent);
+#endif
 bool linked();
 std::string info();
 } // namespace Device
@@ -39,6 +49,8 @@ void start();
 void tick();
 void key(uint32_t code);
 void activity();
+// Call from a debounced encoder on the UI thread; no board pin is assumed.
+void rotateFocus(int steps);
 const char* page();
 } // namespace App
 

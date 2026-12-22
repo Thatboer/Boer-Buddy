@@ -306,6 +306,9 @@ class Service:
         self.audio = audio
         self.audio_backend = audio_backend
         self.media_lock = threading.Lock()
+        self.chime_lock = threading.Lock()
+        from weather import Weather
+        self.weather = Weather()
         psutil.cpu_percent()
 
     def status(self, cmd="", expected_source=""):
@@ -338,6 +341,20 @@ class Service:
             raise KeyError("Artwork is no longer current")
         if method == "POST" and route.startswith("/media/"):
             return self.status(route[7:], body.get("source", "") if isinstance(body.get("source"),str) else "")
+        if method == "POST" and route == "/weather/current":
+            return self.weather.current(body.get("city"))
+        if method == "POST" and route == "/focus/chime":
+            volume = body.get("volume")
+            if type(volume) is not int or not 0 <= volume <= 100:
+                raise KeyError("Invalid chime volume")
+            from focus_chime import play_chime
+            if not self.chime_lock.acquire(blocking=False):
+                return {"played": False}
+            try:
+                play_chime(volume)
+                return {"played": True}
+            finally:
+                self.chime_lock.release()
         if method == "GET" and route == "/voice/status":
             return {"voice_ready": self.audio is not None,
                     "backend": self.audio_backend if self.audio else "",

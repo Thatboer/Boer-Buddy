@@ -12,7 +12,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe companion\boer_pc.py
 ```
 
-The default address is `http://127.0.0.1:8765`. Check it with `Invoke-RestMethod http://127.0.0.1:8765/status`. In the simulator enter the same address without `/status` in **Settings → Companion → Address**. Set **BoerGPT → Connection mode** to Live. Open System or Music. Use Ctrl+C in the terminal to stop the service.
+The default address is `http://127.0.0.1:8765`. Check it with `Invoke-RestMethod http://127.0.0.1:8765/status`. In the simulator enter the same address without `/status` in **Settings → Voice & PC link → Address**. Set **BoerGPT → Connection mode** to Live. Open System or Music. Use Ctrl+C in the terminal to stop the service.
 
 On the physical panel, substitute real static or reserved private IPs in this example. The PC has address 192.168.1.20. The panel has address 192.168.1.42.
 
@@ -53,7 +53,7 @@ The service needs a local OpenAI-compatible speech base providing multipart `POS
 Use your speech server's model IDs. The default `bf_emma` selects a British English Kokoro voice on compatible servers. The server must have that voice and support 16-bit PCM WAV output, mono or stereo. Voice models and weights are not included. For an authenticated speech endpoint set `BOER_SPEECH_KEY` in the service environment. An authenticated connection requires HTTPS or loopback. Linux may need the system PortAudio library. The Python audio package uses the default input and output devices.
 
 1. Configure the PC address first. Changing it resets the voice and wake switches.
-2. Select Live mode, then **Settings → Companion → Push to talk → On**. Grant the PC process microphone access through the operating system if needed.
+2. Select Live mode, then **Settings → Voice & PC link → Push to talk → On**. Grant the PC process microphone access through the operating system if needed.
 3. Hold the microphone control, wait briefly for capture to start, speak and release. The service captures up to 15 seconds of mono 16 kHz PCM in memory. Release after talking to submit the recording.
 4. The service returns a transcript. BOER sends it to the selected chat model, displays the reply and requests playback of up to 1,200 characters through the speech service. Typed messages stay silent.
 

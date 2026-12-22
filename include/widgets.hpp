@@ -11,6 +11,7 @@ using Color = unsigned;
 constexpr Color bg = 0x0d0918, panel = 0x1d162e, soft = 0x2a2141, stroke = 0x382952, accent = 0x8f00ff,
                 violet = 0xbf8aff, fg = 0xf9f6ff, dim = 0xb3a8c9, good = 0x60e4bb, bad = 0xff779d,
                 clear = 0x1000000;
+constexpr int themeCount=12;
 void setTheme(int index);
 int themeIndex();
 const char* themeName(int index);

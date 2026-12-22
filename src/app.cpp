@@ -29,11 +29,11 @@ enum Page {
     Saver,
     Appearance,
     Backends,
-    SkinEditor, ThemePage, DeckPage, DeckEdit
+    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview"};
 const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
@@ -42,14 +42,20 @@ Settings& cfg = ai.cfg;
 Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
 Mood preview = Mood::Idle;
 bool dirty = true;
-Obj focusProgress=nullptr;
+Obj focusProgress=nullptr,focusDial=nullptr,focusMinutes=nullptr,focusStatus=nullptr;
 #ifndef ARDUINO
 bool draftSlim = false, skinApplied = false, skinDirty = false;
 string draftSkinName;
 #endif
+#ifdef _WIN32
+std::vector<uint16_t> screenPixels;
+std::string screenImage,screenQuestion="What is on my screen? Help me understand it.";
+lv_image_dsc_t screenDesc{};
+void discardScreen(){std::fill(screenPixels.begin(),screenPixels.end(),0);std::fill(screenImage.begin(),screenImage.end(),'\0');screenPixels.clear();screenImage.clear();}
+#endif
 int previousTab = -1;
 int deckSlot=-1;
-Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr;
+Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
 unsigned lastTouch = 0, lastFrame = 0, lastSec = 0, frames = 0, fps = 0;
 string draft, fieldName, initial, ssid, password;
 bool secret = false;
@@ -92,7 +98,21 @@ struct Timer {
         return b;
     }
 } timer;
+const char* backgroundNames[]={"Midnight","Daytime","Rainy","Sunset","Follow clock","Live weather"};
+const char* clockNames[]={"Pixel digital","Minimal digital","Analog"};
+void playFocusChime(){
+    if(!cfg.chimeVolume)return;
+#ifdef ARDUINO
+    if(!ai.submit({Net::Chime,ai.generation,cfg.host+"/focus/chime","{\"volume\":"+to_string(cfg.chimeVolume)+"}"}))
+        ai.notify("Chime needs paired PC link");
+#else
+    if(!Device::chime(cfg.chimeVolume))ai.notify("Chime audio unavailable");
+#endif
+}
 void go(Page p) {
+#ifdef _WIN32
+    if((current==ScreenPreview&&p!=ScreenPreview&&p!=Editor)||(current==Editor&&back==ScreenPreview&&p!=ScreenPreview))discardScreen();
+#endif
 #ifndef ARDUINO
     bool discardedSkin=false;
     if (current == SkinEditor && p != SkinEditor && !(p == Editor && back == SkinEditor) && !skinApplied) {
@@ -166,16 +186,18 @@ void updateClock(bool paint) {
         lv_label_set_text(clockLabel, clock.c_str());
 }
 void scene() {
+    Scene::setBackground(cfg.background==5?ai.weatherBackground:cfg.background);
     art = lv_image_create(root);
     lv_obj_set_pos(art, 0, 56);
     dateLabel = label(root, 32, 169, 201, "", 20, 0xe7d9ff);
+    label(root,32,200,250,cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background],14,0xe7d9ff);
 }
 void sleep(bool saver = false) {
     if (ai.recording)
         return;
     resume = current == Editor ? back : current;
     go(saver ? Saver : Asleep);
-    Device::light(saver ? std::min(48, cfg.brightness) : 0);
+    Device::light(saver ? std::min(cfg.saverBrightness, cfg.brightness) : 0);
 }
 void wake() {
     if (current == Asleep || current == Saver) {
@@ -187,13 +209,14 @@ void header() {
     logo(root);
     if (current != Desk && current != States)
         clockLabel = label(root, 216, 18, 78, "", 16, dim);
-    auto status = rect(root, 384, 6, 206, 44, clear, 10);
-    label(status, 2, 13, 184, !cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? "Using ChatGPT plan" : ai.status, 14,
+    auto status = rect(root, 366, 3, 224, 50, clear, 10);
+    label(status, 2, 4, 204, "AI: "+(!cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? string("ChatGPT connected") : ai.status), 14,
           cfg.demo       ? 0xd5b7ff
           : ai.connected ? good
                          : bad,
           LV_TEXT_ALIGN_RIGHT);
-    rect(status, 194, 18, 8, 8, cfg.demo ? violet : ai.connected ? good : bad, 4);
+    label(status,2,26,204, string("PC: ")+(ai.hostOnline?"linked":"offline")+"  Mic: "+(cfg.demo?"demo":!cfg.voice?"off":ai.voiceReady?"ready":"check"),14,dim,LV_TEXT_ALIGN_RIGHT);
+    rect(status, 214, 9, 8, 8, cfg.demo ? violet : ai.connected ? good : bad, 4);
     bind(status, [] { go(Server); });
     button(
         root, 601, 4, 48, 48, "", [] { go(Wireless); }, clear, Icon::wifi, Device::linked() ? fg : bad);
@@ -362,7 +385,10 @@ void chat() {
     lv_image_set_src(avatar, Scene::avatar(lv_tick_get(), ai.mood));
     lv_obj_set_pos(avatar, 23, 62);
     mini = avatar;
-    label(root, 98, 76, 310, "Conversation", 24);
+    label(root, 98, 76, 208, "Conversation", 24);
+#ifdef _WIN32
+    button(root,310,68,118,46,"Screen",[]{go(ScreenPreview);},soft,Icon::monitor,fg,14);
+#endif
     button(root, 438, 68, 159, 46, "History", [] { go(History); }, panel, Icon::history);
     button(root, 608, 68, 168, 46, "New chat", [] { ai.newChat(); }, soft, Icon::plus);
     if (ai.chat().empty()) {
@@ -405,6 +431,42 @@ void chat() {
     }
     command();
 }
+#ifdef _WIN32
+void screenPreview(){
+    title("Ask about my screen",Chat,true);
+    bool ready=!cfg.demo&&cfg.provider!="ChatGPT"&&Net::localVisionBase(cfg.server)&&ai.connected&&!ai.busy;
+    auto canvas=rect(root,24,126,430,270,panel,14);outline(canvas,stroke);
+    if(!screenImage.empty()){
+        screenDesc.header.magic=LV_IMAGE_HEADER_MAGIC;screenDesc.header.cf=LV_COLOR_FORMAT_RGB565;
+        screenDesc.header.w=640;screenDesc.header.h=360;screenDesc.header.stride=1280;
+        screenDesc.data_size=640*360*2;screenDesc.data=reinterpret_cast<const uint8_t*>(screenPixels.data());
+        lv_image_cache_drop(&screenDesc);
+        auto img=lv_image_create(canvas);lv_image_set_src(img,&screenDesc);lv_image_set_scale(img,160);
+        lv_obj_set_pos(img,(430-640)/2,(270-360)/2);
+    }else{
+        label(canvas,12,68,406,"Primary display",24,fg,LV_TEXT_ALIGN_CENTER);
+        label(canvas,36,114,358,"Capture a single frame and review it before sending. No continuous recording.",16,dim,LV_TEXT_ALIGN_CENTER,true);
+    }
+    label(root,470,130,306,ready?"Local vision model required":"Connect a local vision model",20,ready?violet:dim);
+    label(root,470,162,306,cfg.server,14,dim,LV_TEXT_ALIGN_LEFT,true);
+    button(root,470,205,306,50,screenImage.empty()?"Capture display":"Capture again",[]{
+        discardScreen();
+        if(!Device::captureScreen(screenPixels,screenImage))ai.notify("Screen capture unavailable");
+        refresh();
+    },soft,Icon::monitor);
+    button(root,470,263,306,46,"Edit question",[]{
+        edit("Screen question",screenQuestion,[](string q){if(q.empty())return false;screenQuestion=q;return true;});
+    },panel,Icon::keyboard);
+    button(root,470,318,306,51,"Send reviewed frame",[]{
+        if(screenImage.empty()){ai.notify("Capture and review a frame first");return;}
+        if(cfg.demo||cfg.provider=="ChatGPT"||!Net::localVisionBase(cfg.server)||!ai.connected||ai.busy){
+            ai.notify("Connect an image-capable local backend first");return;
+        }
+        ai.ask(screenQuestion,false,screenImage);discardScreen();go(Chat);
+    },ready&&!screenImage.empty()?accent:soft,Icon::send);
+    label(root,470,379,306,"Only sends after you tap Send",14,dim);
+}
+#endif
 void history() {
     title("Recent chats", Chat, true);
     auto l = list(root, 24, 126, 752, 270);
@@ -431,11 +493,35 @@ void focus() {
     },timer.mode==i?soft:panel,nullptr,timer.mode==i?violet:dim);
     auto card=rect(root,24,131,752,264,panel,18);
     outline(card,stroke);
-    countdown=label(card,100,20,552,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
-    label(card,100,78,552,timer.running?"Session running":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
-    auto progress=rect(card,120,106,512,5,soft,3);
+    focusDial=lv_arc_create(card);
+    lv_obj_remove_style_all(focusDial);
+    lv_obj_set_pos(focusDial,30,6);lv_obj_set_size(focusDial,119,119);
+    lv_arc_set_rotation(focusDial,135);lv_arc_set_bg_angles(focusDial,0,270);
+    lv_arc_set_range(focusDial,1,95);lv_arc_set_value(focusDial,timer.minutes[timer.mode]);
+    lv_obj_set_style_arc_width(focusDial,9,LV_PART_MAIN);
+    lv_obj_set_style_arc_color(focusDial,col(soft),LV_PART_MAIN);
+    lv_obj_set_style_arc_width(focusDial,9,LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(focusDial,col(violet),LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(focusDial,col(fg),LV_PART_KNOB);
+    lv_obj_set_style_bg_opa(focusDial,LV_OPA_COVER,LV_PART_KNOB);
+    lv_obj_set_style_pad_all(focusDial,3,LV_PART_KNOB);
+    focusMinutes=label(card,38,48,103,to_string(timer.minutes[timer.mode])+" min",20,fg,LV_TEXT_ALIGN_CENTER);
+    label(card,40,77,99,"Drag dial",14,dim,LV_TEXT_ALIGN_CENTER);
+    countdown=label(card,156,18,420,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
+    focusStatus=label(card,156,76,420,timer.running?"Session running":!timer.remaining?"Session complete":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
+    label(card,580,30,146,"CHIME",14,dim,LV_TEXT_ALIGN_CENTER);
+    button(card,581,51,145,42,cfg.chimeVolume?to_string(cfg.chimeVolume)+"%":"Muted",[]{go(DeskStyle);},soft,Icon::settings);
+    auto progress=rect(card,156,106,512,5,soft,3);
     unsigned max=unsigned(timer.minutes[timer.mode])*60000;
     focusProgress=rect(progress,0,0,std::max(1,int(std::min<uint64_t>(512,(uint64_t(timer.left())*512/max)))),5,violet,3);
+    bind(focusDial,[]{
+        int delta=lv_arc_get_value(focusDial)-timer.minutes[timer.mode];
+        if(!delta)return;
+        timer.adjust(delta);
+        lv_label_set_text(countdown,timer.value().c_str());
+        lv_label_set_text(focusMinutes,(to_string(timer.minutes[timer.mode])+" min").c_str());
+        if(focusStatus)lv_label_set_text(focusStatus,timer.running?"Session running":"Duration adjusted");
+    },LV_EVENT_VALUE_CHANGED);
     const int amounts[]={-10,-5,-1,1,5,10};
     for(int i=0;i<6;i++){
         int delta=amounts[i];string caption=(delta>0?"+":"")+to_string(delta)+" min";
@@ -583,20 +669,20 @@ void settings() {
 void themePage(){
     title("Color theme",SettingsPage,true);
     label(root,460,80,310,"Applied across your Buddy",14,dim,LV_TEXT_ALIGN_RIGHT);
-    for(int i=0;i<7;i++){
-        int x=24+(i%4)*191,y=126+(i/4)*126;
-        auto tile=rect(root,x,y,179,112,panel,14);outline(tile,cfg.theme==i?violet:stroke);
+    for(int i=0;i<themeCount;i++){
+        int x=24+(i%4)*191,y=126+(i/4)*91;
+        auto tile=rect(root,x,y,179,83,panel,14);outline(tile,cfg.theme==i?violet:stroke);
         // Swatches are the actual color choices, never remapped by the current theme.
-        auto sw=rect(tile,14,13,151,47,0,10);
+        auto sw=rect(tile,14,9,151,35,0,10);
         lv_obj_set_style_bg_color(sw,lv_color_hex(themeSwatch(i)),0);
-        label(tile,6,68,167,string(themeName(i))+(cfg.theme==i?"  *":""),16,fg,LV_TEXT_ALIGN_CENTER);
+        label(tile,6,51,167,string(themeName(i))+(cfg.theme==i?"  *":""),16,fg,LV_TEXT_ALIGN_CENTER);
         bind(tile,[i]{cfg.theme=i;UI::setTheme(i);Scene::setTheme(i);save();refresh();});
     }
     
 }
-const char* deckNames[]={"Play / pause","Previous track","Next track","App volume -","App volume +","Focus timer","Add 5 minutes","Screensaver","Open calculator","Open Notepad","Music page","PC monitor"};
-const Image deckIcons[]={Icon::play,Icon::prev,Icon::next,Icon::minus,Icon::plus,Icon::focus,Icon::plus,Icon::moon,Icon::keyboard,Icon::chat,Icon::music,Icon::monitor};
-void deckAction(int action){
+const char* deckNames[]={"Play / pause","Previous track","Next track","App volume -","App volume +","Focus timer","Add 5 minutes","Screensaver","Open calculator","Open Notepad","Music page","PC monitor","Open selected app"};
+const Image deckIcons[]={Icon::play,Icon::prev,Icon::next,Icon::minus,Icon::plus,Icon::focus,Icon::plus,Icon::moon,Icon::keyboard,Icon::chat,Icon::music,Icon::monitor,Icon::monitor};
+void deckAction(int action,int slot){
     switch(action){
     case 0:ai.media("toggle");break;case 1:ai.media("previous");break;case 2:ai.media("next");break;
     case 3:ai.media("quieter");break;case 4:ai.media("louder");break;
@@ -604,6 +690,12 @@ void deckAction(int action){
     case 7:sleep(true);break;
     case 8:ai.media("calculator");break;case 9:ai.media("notepad");break;
     case 10:go(Music);break;case 11:go(System);break;
+#ifdef _WIN32
+    case 12:
+        if(slot<0||slot>=8||!Device::launchApplication(cfg.deckApps[slot]))ai.notify("App unavailable - edit tile");
+        else ai.notify("Opened selected app");
+        break;
+#endif
     }
 }
 void deckPage(){
@@ -613,13 +705,36 @@ void deckPage(){
         int a=cfg.deck[i],x=24+(i%4)*191,y=129+(i/4)*137;
         auto tile=rect(root,x,y,179,123,panel,16);outline(tile,stroke);
         auto badge=rect(tile,14,13,48,48,soft,12);icon(badge,12,12,deckIcons[a],violet);
-        label(tile,12,72,155,deckNames[a],16,fg,LV_TEXT_ALIGN_LEFT);
+        if(cfg.deckColors[i])lv_obj_set_style_bg_color(badge,lv_color_hex(themeSwatch(cfg.deckColors[i]-1)),0);
+        label(tile,12,72,155,cfg.deckLabels[i].empty()?deckNames[a]:cfg.deckLabels[i],16,fg,LV_TEXT_ALIGN_LEFT);
         label(tile,12,97,155,deckSlot==-2?"Tap to assign":a<=4||a==8||a==9?"PC link":"On device",14,dim);
-        bind(tile,[i,a]{if(deckSlot==-2){deckSlot=i;go(DeckEdit);}else deckAction(a);});
+        bind(tile,[i,a]{if(deckSlot==-2){deckSlot=i;go(DeckEdit);}else deckAction(a,i);});
     }
 }
 void deckEdit(){
     title("Assign tile "+to_string(deckSlot+1),DeckPage,true);
+    int selected=std::clamp(deckSlot,0,7);
+    button(root,294,68,113,46,"Name", [selected]{
+        edit("Tile name",cfg.deckLabels[selected], [selected](string value){
+            if(value.size()>24||value.find_first_of("\r\n")!=string::npos){ai.notify("Name: up to 24 characters");return false;}
+            cfg.deckLabels[selected]=value;save();return true;
+        });
+    },soft,nullptr,fg,14);
+    button(root,412,68,113,46,"Color", [selected]{cfg.deckColors[selected]=(cfg.deckColors[selected]+1)%(UI::themeCount+1);save();refresh();},soft,nullptr,fg,14);
+    button(root,530,68,113,46,"Move >",[selected]{
+        int next=(selected+1)%8;std::swap(cfg.deck[selected],cfg.deck[next]);
+        std::swap(cfg.deckLabels[selected],cfg.deckLabels[next]);std::swap(cfg.deckApps[selected],cfg.deckApps[next]);std::swap(cfg.deckColors[selected],cfg.deckColors[next]);
+        deckSlot=next;save();refresh();
+    },soft,nullptr,fg,14);
+#ifdef _WIN32
+    button(root,648,68,128,46,"Choose app",[selected]{
+        auto path=Device::chooseApplication();if(path.empty())return;
+        cfg.deckApps[selected]=path;cfg.deck[selected]=12;
+        auto pos=path.find_last_of("/\\");string name=pos==string::npos?path:path.substr(pos+1);
+        if(name.size()>4)name.resize(name.size()-4);
+        cfg.deckLabels[selected]=name.substr(0,24);save();deckSlot=-2;go(DeckPage);
+    },accent,nullptr,fg,14);
+#endif
     for(int a=0;a<12;a++){
         int x=24+(a%3)*254,y=126+(a/3)*65;
         button(root,x,y,242,55,deckNames[a],[a]{
@@ -675,8 +790,8 @@ void skinEditor() {
     if(Scene::hasSkin()){
         auto face=lv_image_create(stage);
         lv_image_set_src(face,Scene::portrait(3));
-        lv_image_set_scale(face,512);
-        lv_obj_set_pos(face,42,46);
+        lv_image_set_scale(face,405);
+        lv_obj_set_pos(face,106,44);
         lv_image_set_antialias(face,false);
         label(stage,10,232,320,skinDirty?"Unsaved: tap Save & use":"Skin stored on this PC",16,skinDirty?violet:dim,LV_TEXT_ALIGN_CENTER);
     } else {
@@ -718,7 +833,7 @@ void appearance() {
         const bool selected = cfg.character == i;
         auto card = rect(root, 24 + i * step, 124, width, 218, selected ? 0x30204b : panel, 16);
         outline(card, selected ? accents[i] : stroke);
-        auto artBox = rect(card, (width-134)/2, 14, 134, 112, 0x0d0918, 15);
+        auto artBox = rect(card, (width-134)/2, 14, 134, 132, 0x0d0918, 15);
         bool ready=true;
 #ifndef ARDUINO
         ready=i!=3||Scene::hasSkin();
@@ -733,7 +848,7 @@ void appearance() {
         }else{
             label(artBox,0,26,134,"+",48,violet,LV_TEXT_ALIGN_CENTER);
         }
-        label(card, 4, 141, width-8, avatarName(i), 16, fg, LV_TEXT_ALIGN_CENTER);
+        label(card, 4, 151, width-8, avatarName(i), 16, fg, LV_TEXT_ALIGN_CENTER);
         auto tag = rect(card, 10, 177, width-20, 30, selected ? 0x432961 : 0x21182f, 9);
         label(tag, 4, 7, width-28, selected ? "Selected" : i==3?(ready?"Edit skin":"Import PNG"):"Tap to select",
               14, selected ? accents[i] : dim, LV_TEXT_ALIGN_CENTER);
@@ -1014,6 +1129,7 @@ string offset() {
 }
 void display() {
     title("Display and clock", SettingsPage, true);
+    button(root,490,68,286,46,"Desk & clock style",[]{go(DeskStyle);},soft,Icon::spark);
     string captions[] = {"Brightness", "Screensaver", "Time zone"};
     string values[] = {to_string(cfg.brightness) + "%",
                        cfg.saver ? to_string(cfg.saver) + " min" : "Off", offset()};
@@ -1055,6 +1171,35 @@ void display() {
         },
         panel, Icon::focus);
     button(root,532,342,244,51,"Screen off",[]{sleep(false);},soft,Icon::moon);
+}
+void deskStyle(){
+    title("Desk & clock",Display,true);
+    button(root,445,68,331,46,cfg.background==5?"Weather: "+cfg.weatherCity:"Live weather (optional)",[]{
+        edit("Weather city (Open-Meteo)",cfg.weatherCity,[](string value){
+            if(value.size()<2||value.size()>64||value.find_first_of("\r\n")!=string::npos){ai.notify("Enter a city, 2-64 characters");return false;}
+            cfg.weatherCity=value;cfg.background=5;ai.clearWeather();save();return true;
+        });
+    },cfg.background==5?accent:soft,Icon::wifi,fg,14);
+    auto row1=rect(root,24,126,752,60,panel,12);
+    label(row1,16,11,180,"Desk backdrop",20);label(row1,16,37,175,"Weather / time",14,dim);
+    for(int i=0;i<5;i++)button(row1,193+i*109,8,104,44,backgroundNames[i],[i]{
+        cfg.background=i;ai.clearWeather();Scene::setBackground(i);save();refresh();
+    },cfg.background==i?accent:soft,nullptr,fg,14);
+    auto row2=rect(root,24,193,752,60,panel,12);
+    label(row2,16,11,180,"Clock style",20);label(row2,16,37,175,"Screensaver",14,dim);
+    for(int i=0;i<3;i++)button(row2,193+i*183,8,174,44,clockNames[i],[i]{cfg.clockStyle=i;save();refresh();},cfg.clockStyle==i?accent:soft);
+    auto row3=rect(root,24,260,752,60,panel,12);
+    label(row3,16,19,247,"Saver brightness",20);
+    label(row3,350,20,130,to_string(cfg.saverBrightness)+"%",20,violet,LV_TEXT_ALIGN_CENTER);
+    button(row3,260,7,85,46,"-",[]{cfg.saverBrightness=std::max(10,cfg.saverBrightness-10);save();refresh();},soft);
+    button(row3,486,7,85,46,"+",[]{cfg.saverBrightness=std::min(100,cfg.saverBrightness+10);save();refresh();},soft);
+    button(row3,578,7,165,46,"Preview",[]{sleep(true);},accent,Icon::moon);
+    auto row4=rect(root,24,327,752,68,panel,12);
+    label(row4,16,12,240,"Focus chime",20);label(row4,16,38,230,"Gentle two-note sound",14,dim);
+    label(row4,350,23,130,cfg.chimeVolume?to_string(cfg.chimeVolume)+"%":"Muted",20,violet,LV_TEXT_ALIGN_CENTER);
+    button(row4,260,11,85,46,"-",[]{cfg.chimeVolume=std::max(0,cfg.chimeVolume-10);save();refresh();},soft);
+    button(row4,486,11,85,46,"+",[]{cfg.chimeVolume=std::min(100,cfg.chimeVolume+10);save();refresh();},soft);
+    button(row4,578,11,165,46,"Preview",[]{playFocusChime();},accent,Icon::play);
 }
 void diagnostics() {
     title("Diagnostics", SettingsPage, true);
@@ -1103,6 +1248,13 @@ void update() {
         static const unsigned masks[]={0x3f,0x06,0x5b,0x4f,0x66,0x6d,0x7d,0x07,0x7f,0x6f};
         for(int d=0;d<4;d++)for(int s=0;s<7;s++)if(saverDigits[d][s])
             fill(saverDigits[d][s],c=="--:--"?(s==6?violet:0x251b38):((masks[values[d]]&(1u<<s))?fg:0x251b38));
+        if(saverText)lv_label_set_text(saverText,c.c_str());
+        if(saverHour&&saverMinute){
+            lv_obj_set_style_transform_rotation(saverHour,(h%12)*300+m*5,0);
+            lv_obj_set_style_transform_rotation(saverMinute,m*60,0);
+            lv_obj_set_style_opa(saverHour,c=="--:--"?LV_OPA_TRANSP:LV_OPA_COVER,0);
+            lv_obj_set_style_opa(saverMinute,c=="--:--"?LV_OPA_TRANSP:LV_OPA_COVER,0);
+        }
         if(saverDate)lv_label_set_text(saverDate,UI::displayText(date,20).c_str());
         if(saverInfo)lv_label_set_text(saverInfo,timer.running?("Focus   "+timer.value()).c_str():"Tap anywhere to return");
     }
@@ -1120,23 +1272,43 @@ void saverView(Obj cover){
     auto arc=rect(cover,52,50,696,380,clear,34);outline(arc,0x392653);
     label(cover,100,75,600,"BOER Buddy",20,dim,LV_TEXT_ALIGN_CENTER);
     auto clock=rect(cover,146,122,508,216,0x171025,30);outline(clock,0x3d2858);
-    const int sx[]={5,64,64,5,0,0,5},sy[]={0,5,67,128,67,5,64};
-    const int sw[]={58,10,10,58,10,10,58},sh[]={10,58,58,10,58,58,10};
-    for(int d=0;d<4;d++){
-        int x=47+d*88+(d>=2?35:0);
-        for(int s=0;s<7;s++)saverDigits[d][s]=rect(clock,x+sx[s],25+sy[s],sw[s],sh[s],fg,5);
+    if(cfg.clockStyle==0){
+        const int sx[]={5,64,64,5,0,0,5},sy[]={0,5,67,128,67,5,64};
+        const int sw[]={58,10,10,58,10,10,58},sh[]={10,58,58,10,58,58,10};
+        for(int d=0;d<4;d++){
+            int x=47+d*88+(d>=2?35:0);
+            for(int seg=0;seg<7;seg++)saverDigits[d][seg]=rect(clock,x+sx[seg],25+sy[seg],sw[seg],sh[seg],fg,5);
+        }
+        rect(clock,244,73,10,10,violet,4);rect(clock,244,113,10,10,violet,4);
+        saverDate=label(clock,15,179,478,"",20,dim,LV_TEXT_ALIGN_CENTER);
+    }else if(cfg.clockStyle==1){
+        saverText=label(clock,15,46,478,"--:--",48,fg,LV_TEXT_ALIGN_CENTER);
+        rect(clock,209,124,90,3,violet,2);
+        saverDate=label(clock,15,151,478,"",24,dim,LV_TEXT_ALIGN_CENTER);
+    }else{
+        auto face=rect(clock,24,12,192,192,0x100c20,96);outline(face,violet);
+        for(int i=0;i<60;i++){
+            float ang=i*6*3.14159265f/180;
+            int r=83,x=96+int(sinf(ang)*r),y=96-int(cosf(ang)*r);
+            rect(face,x-1,y-1,i%5==0?4:2,i%5==0?4:2,i%5==0?violet:dim,2);
+        }
+        saverHour=rect(face,92,43,8,53,fg,4);
+        lv_obj_set_style_transform_pivot_x(saverHour,4,0);lv_obj_set_style_transform_pivot_y(saverHour,53,0);
+        saverMinute=rect(face,94,25,4,71,violet,2);
+        lv_obj_set_style_transform_pivot_x(saverMinute,2,0);lv_obj_set_style_transform_pivot_y(saverMinute,71,0);
+        rect(face,91,91,10,10,fg,5);
+        saverText=label(clock,232,56,250,"--:--",48,fg,LV_TEXT_ALIGN_CENTER);
+        saverDate=label(clock,232,124,250,"",20,dim,LV_TEXT_ALIGN_CENTER);
     }
-    rect(clock,244,73,10,10,violet,4);rect(clock,244,113,10,10,violet,4);
-    saverDate=label(clock,15,179,478,"",20,dim,LV_TEXT_ALIGN_CENTER);
     saverInfo=label(cover,150,364,500,"Tap anywhere to return",16,dim,LV_TEXT_ALIGN_CENTER);
 }
 void draw() {
     root = reset();
-    focusProgress=nullptr;
+    focusProgress=focusDial=focusMinutes=focusStatus=nullptr;
     dirty = false;
     mini = art = ta = toast = toastLabel = chatList = reply = countdown = stateLabel = dateLabel =
         clockLabel = frameLabel = nullptr;
-    saverDate=saverInfo=nullptr;for(auto& row:saverDigits)for(auto& p:row)p=nullptr;
+    saverDate=saverInfo=saverText=saverHour=saverMinute=nullptr;for(auto& row:saverDigits)for(auto& p:row)p=nullptr;
     if (current == Asleep || current == Saver) {
         fill(root, 0);
         auto cover = rect(root, 0, 0, 800, 480, 0);
@@ -1203,6 +1375,10 @@ void draw() {
         case ThemePage:themePage();break;
         case DeckPage:deckPage();break;
         case DeckEdit:deckEdit();break;
+        case DeskStyle:deskStyle();break;
+#ifdef _WIN32
+        case ScreenPreview:screenPreview();break;
+#endif
 #ifndef ARDUINO
         case SkinEditor:
             skinEditor();
@@ -1228,7 +1404,7 @@ void draw() {
 } // namespace
 void start() {
     Device::load(cfg);
-    UI::setTheme(cfg.theme);Scene::setTheme(cfg.theme);
+    UI::setTheme(cfg.theme);Scene::setTheme(cfg.theme);Scene::setBackground(cfg.background==5?4:cfg.background);
 #ifndef ARDUINO
     Device::loadSkin();
     Scene::setSlim(cfg.skinSlim);
@@ -1253,6 +1429,10 @@ const char* page() {
 }
 void activity() {
     lastTouch = lv_tick_get();
+}
+void rotateFocus(int steps) {
+    if(current!=Focus||!steps)return;
+    activity();timer.adjust(std::clamp(steps,-95,95));refresh();
 }
 void key(uint32_t code) {
     activity();
@@ -1282,7 +1462,7 @@ void tick() {
     auto now = lv_tick_get();
     ai.tick(current == System || current == Music || current == Companion || current == DeckPage
 #ifdef _WIN32
-        || (!cfg.demo && cfg.localVoice && cfg.voice && !ai.hostOnline)
+        || (!cfg.demo && cfg.voice)
 #elif defined(ARDUINO)
         || (!cfg.demo && cfg.voice)
 #endif
@@ -1313,8 +1493,9 @@ void tick() {
     if (timer.running && !timer.left()) {
         timer.running = false;
         timer.remaining = 0;
-        ai.notify(timer.mode ? "Break finished" : "Focus session complete");
         wake();
+        ai.notify(timer.mode ? "Break finished" : "Focus session complete");
+        playFocusChime();
         if (current == Focus)
             refresh();
     }

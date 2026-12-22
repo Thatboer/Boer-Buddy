@@ -5,10 +5,10 @@
 namespace UI {
 namespace {
 int activeTheme=0;
-constexpr Color primary[]={0x8f00ff,0x245de1,0x147c53,0xc33848,0xa57408,0xbb531b,0x087b87};
-constexpr Color bright[]={0xbf8aff,0x91bdff,0x88e5af,0xff9ca8,0xffdb77,0xffb17a,0x86e3eb};
-constexpr float hues[]={274,215,148,351,46,24,186};
-const char* themeNames[]={"Purple","Blue","Green","Red","Yellow","Orange","Cyan"};
+constexpr Color primary[]={0x8f00ff,0x245de1,0x147c53,0xc33848,0xa57408,0xbb531b,0x087b87,0xae3d83,0x496e82,0x6d579f,0x597e32,0x8b5d45};
+constexpr Color bright[]={0xbf8aff,0x91bdff,0x88e5af,0xff9ca8,0xffdb77,0xffb17a,0x86e3eb,0xffa6d6,0xb6d4e1,0xd6c4ff,0xc2e58c,0xeab99d};
+constexpr float hues[]={274,215,148,351,46,24,186,325,200,260,85,20};
+const char* themeNames[]={"Purple","Blue","Green","Red","Yellow","Orange","Cyan","Rose","Slate","Lavender","Lime","Copper"};
 std::deque<Fn> actions;
 std::deque<lv_image_dsc_t> images;
 const lv_font_t* font(int n) {
@@ -28,10 +28,10 @@ const lv_font_t* font(int n) {
     }
 }
 } // namespace
-void setTheme(int index){activeTheme=std::clamp(index,0,6);}
+void setTheme(int index){activeTheme=std::clamp(index,0,themeCount-1);}
 int themeIndex(){return activeTheme;}
-const char* themeName(int index){return themeNames[std::clamp(index,0,6)];}
-Color themeSwatch(int index){return bright[std::clamp(index,0,6)];}
+const char* themeName(int index){return themeNames[std::clamp(index,0,themeCount-1)];}
+Color themeSwatch(int index){return bright[std::clamp(index,0,themeCount-1)];}
 Color themeColor(Color c) {
     if(!activeTheme || c>0xffffff || c==good || c==bad) return c;
     if(c==accent) return primary[activeTheme];

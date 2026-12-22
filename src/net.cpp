@@ -1,4 +1,5 @@
 #include "net.hpp"
+#include "widgets.hpp"
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <deque>
@@ -28,8 +29,13 @@ string encode(const Settings& s) {
     j["local"] = s.localTime;
     j["character"] = s.character;
     j["theme"] = s.theme;
+    j["weatherCity"]=s.weatherCity;
+    j["background"]=s.background; j["clockStyle"]=s.clockStyle;
+    j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
     auto deck=j["deck"].to<JsonArray>();
     for(int action:s.deck) deck.add(action);
+    auto labels=j["deckLabels"].to<JsonArray>(),apps=j["deckApps"].to<JsonArray>(),colors=j["deckColors"].to<JsonArray>();
+    for(size_t i=0;i<s.deck.size();i++){labels.add(s.deckLabels[i]);apps.add(s.deckApps[i]);colors.add(s.deckColors[i]);}
     j["skinSlim"] = s.skinSlim;
     j["skinName"] = s.skinName;
     j["wakeWord"] = s.wakeWord;
@@ -65,9 +71,30 @@ bool decode(Settings& s, const string& text) {
 #else
     s.character = std::clamp(j["character"] | 0, 0, 3);
 #endif
-    s.theme=std::clamp(j["theme"]|0,0,6);
+    s.theme=std::clamp(j["theme"]|0,0,UI::themeCount-1);
+    s.background=std::clamp(j["background"]|0,0,5);
+    s.weatherCity=j["weatherCity"]|"";
+    if(s.weatherCity.size()>64||s.weatherCity.find_first_of("\r\n")!=string::npos)s.weatherCity.clear();
+    s.clockStyle=std::clamp(j["clockStyle"]|0,0,2);
+    s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
+    s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);
     if(j["deck"].is<JsonArray>() && j["deck"].size()==s.deck.size())
-        for(size_t i=0;i<s.deck.size();++i) s.deck[i]=std::clamp(j["deck"][i]|int(i),0,11);
+        for(size_t i=0;i<s.deck.size();++i) s.deck[i]=std::clamp(j["deck"][i]|int(i),0,
+#ifdef _WIN32
+        12
+#else
+        11
+#endif
+        );
+    for(size_t i=0;i<s.deck.size();i++){
+        s.deckLabels[i]=j["deckLabels"][i]|"";
+        if(s.deckLabels[i].size()>24||s.deckLabels[i].find_first_of("\r\n")!=string::npos)s.deckLabels[i].clear();
+        s.deckColors[i]=std::clamp(j["deckColors"][i]|0,0,UI::themeCount);
+#ifdef _WIN32
+        s.deckApps[i]=j["deckApps"][i]|"";
+        if(s.deckApps[i].size()>240||s.deckApps[i].find_first_of("\r\n")!=string::npos)s.deckApps[i].clear();
+#endif
+    }
     s.skinSlim = j["skinSlim"] | false;
     string skinName = j["skinName"] | "Custom skin";
     s.skinName = !skinName.empty() && skinName.size() <= 24&&
@@ -133,7 +160,14 @@ bool validBase(const string& s) {
     }
     return true;
 }
-string prompt(const string& model, const std::vector<Message>& log) {
+bool localVisionBase(const string& base){
+    if(!validBase(base)||base.rfind("http://",0)!=0)return false;
+    auto end=base.find('/',7);
+    auto origin=base.substr(0,end);
+    if(origin.rfind("http://127.0.0.1:",0)==0||origin.rfind("http://localhost:",0)==0)return true;
+    return validPanelBase(origin);
+}
+string prompt(const string& model, const std::vector<Message>& log,const string& image) {
     JsonDocument d;
     if (!model.empty())
         d["model"] = model;
@@ -150,7 +184,11 @@ string prompt(const string& model, const std::vector<Message>& log) {
     for (size_t i = first; i < log.size(); i++) {
         auto j = messages.add<JsonObject>();
         j["role"] = log[i].user ? "user" : "assistant";
-        j["content"] = log[i].text;
+        if(!image.empty()&&i+1==log.size()&&log[i].user){
+            auto parts=j["content"].to<JsonArray>();
+            auto text=parts.add<JsonObject>();text["type"]="text";text["text"]=log[i].text;
+            auto pic=parts.add<JsonObject>();pic["type"]="image_url";pic["image_url"]["url"]="data:image/jpeg;base64,"+image;
+        }else j["content"] = log[i].text;
     }
     string out;
     serializeJson(d, out);
@@ -306,7 +344,7 @@ void start() {
 bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
-    auto& queue=(j.kind==Status||j.kind==Media||j.kind==Artwork)?mediaJobs:jobs;
+    auto& queue=(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif

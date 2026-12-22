@@ -124,6 +124,34 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             serve("192.168.1.1", 0, set(), self.host.service)
 
+    def test_gentle_focus_chime(self):
+        from focus_chime import chime_wave
+        with wave.open(io.BytesIO(chime_wave(0))) as w:
+            self.assertEqual(w.getframerate(),22050)
+            self.assertEqual(set(w.readframes(w.getnframes())),{0})
+        with wave.open(io.BytesIO(chime_wave(28))) as w:
+            self.assertGreater(len(set(w.readframes(w.getnframes()))),20)
+        self.host.panel_key="a"*32
+        with patch("focus_chime.play_chime") as play:
+            with self.assertRaises(HTTPError): self.call("/focus/chime",{"volume":28})
+            play.assert_not_called()
+            self.assertTrue(self.call("/focus/chime",{"volume":28},**{"X-Boer-Panel-Key":"a"*32})["played"])
+            play.assert_called_once_with(28)
+            with self.assertRaises(HTTPError): self.call("/focus/chime",{"volume":101},**{"X-Boer-Panel-Key":"a"*32})
+
+    def test_weather_opt_in_and_cache(self):
+        from weather import Weather
+        with patch.object(Weather,"fetch",side_effect=[
+            {"results":[{"name":"Fixture","country_code":"US","latitude":45,"longitude":-90}]},
+            {"current":{"weather_code":61,"temperature_2m":47.1,"is_day":1}},
+        ]) as fetch:
+            with self.assertRaises(HTTPError): self.call("/weather/current",{"city":""})
+            fetch.assert_not_called()
+            result=self.call("/weather/current",{"city":"Fixture"})
+            self.assertEqual(result,{"place":"Fixture, US","temp_f":47,"condition":"Rain","background":2})
+            self.assertEqual(self.call("/weather/current",{"city":"Fixture"}),result)
+            self.assertEqual(fetch.call_count,2)
+
     def test_per_app_volume_only(self):
         from app_volume import apply_sessions, executable_for_source
         from types import SimpleNamespace

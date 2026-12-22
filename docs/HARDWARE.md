@@ -21,7 +21,7 @@ The code and images have been built and checked offline. No panel was connected.
 | Memory | 240 MHz CPU, QIO 80 MHz flash setting, OPI PSRAM at 80 MHz. PlatformIO memory type `qio_opi`, `BOARD_HAS_PSRAM`. The generated boot header reports DIO at 80 MHz with 4 MB size. Keep the bootloader and image settings produced by PlatformIO |
 | Audio | No panel microphone or speaker is assumed. The PC companion supplies audio input and output. No speech hardware needs to be wired to the panel for this route |
 
-Elecrow lists I²S LRCLK on 18, BCLK on 42 and speaker data on 17. These are reserved here. The speaker connector does not establish that a speaker is fitted. A future on-panel microphone needs a verified free data input, compatible clocking, a suitable digital microphone and a capture driver. For speaker output confirm amplifier, connector, load and power against the exact revision before attaching any transducer. The current firmware does not drive these pins.
+Elecrow lists I²S LRCLK on 18, BCLK on 42 and speaker data on 17. These are reserved here. The speaker connector does not establish that a speaker is fitted. A future on-panel microphone needs a verified free data input, compatible clocking, a suitable digital microphone and a capture driver. For speaker output confirm amplifier, connector, load and power against the exact revision before attaching any transducer. The current firmware does not drive these pins. Focus completion sends a gentle adjustable chime to a paired PC. An offline panel still shows visual completion. The on-screen timer dial and UI-thread rotateFocus hook support future rotary input, but no unverified hardware pins are assigned.
 
 ## Revision-specific behavior
 
@@ -36,7 +36,7 @@ Use a known-good USB-C data cable and a stable 5 V USB supply. Connect the panel
 
 **Back up existing firmware first.** Writing the merged file replaces the bootloader, table and application and overwrites the NVS region with padding. Settings there will be lost. Protect the backup because it may contain secrets. The example assumes a standard, unlocked 4 MB board. If secure boot or flash encryption is active, use the provisioning process for that board instead.
 
-In PowerShell from the extracted project, replace `COM5` with the observed port. These commands use a separate virtual environment and the esptool 4.x command names.
+In PowerShell, open the extracted firmware ZIP folder (the folder containing both .bin files and SHA256SUMS.txt), replace `COM5` with the observed port. These commands use a separate virtual environment and the esptool 4.x command names.
 
 ```powershell
 py -3 -m venv .flash
@@ -49,22 +49,24 @@ Check that flash identification reports 4 MB and the backup is 4,194,304 bytes. 
 
 ### First installation
 
-Use the merged file at offset **0x0000**. Verify the file hash against [the release manifest](../release/SHA256SUMS.txt) before writing.
+Use the merged file at offset **0x0000**. Verify the file hash against the SHA256SUMS.txt beside the selected images before writing. Do not mix manifests or older repository binaries. If building from source, first enter the repository’s release folder for the image files.
 
 ```powershell
-Get-FileHash .\release\BOER-CrowPanel5-full.bin -Algorithm SHA256
-.\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 .\release\BOER-CrowPanel5-full.bin
-.\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 verify_flash 0x0 .\release\BOER-CrowPanel5-full.bin
+Get-FileHash .\BOER-CrowPanel5-full.bin -Algorithm SHA256
+.\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 .\BOER-CrowPanel5-full.bin
+.\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 verify_flash 0x0 .\BOER-CrowPanel5-full.bin
 ```
 
 Reset once. The device should open the simulated desk. If programming fails, inspect the serial output at 115200 baud, check power and re-enter download mode.
 
 ### Later app update
 
+Use the app image and its matching manifest from the same extracted ZIP. Verify with Get-FileHash before flashing.
+
 Only use the following after the matching BOER bootloader and partition table are installed. This writes the application slot at **0x10000** and leaves NVS in place.
 
 ```powershell
-.\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x10000 .\release\BOER-CrowPanel5-app.bin
+.\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 --baud 460800 write_flash 0x10000 .\BOER-CrowPanel5-app.bin
 ```
 
 ### Source build with PlatformIO

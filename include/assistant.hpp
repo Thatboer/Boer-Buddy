@@ -13,7 +13,12 @@ struct Assistant {
     std::string modelLabel(const std::string& id) const;
     std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend;
     bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
-    bool mediaPending = false;
+    bool mediaPending = false, voiceChecking=false;
+    unsigned voiceAt=0, weatherAt=0;
+    bool weatherPending=false,weatherReady=false;
+    int weatherBackground=4;
+    std::string weatherLabel,weatherRequestCity;
+    void clearWeather();
     std::string artworkId, artworkRequested, artwork;
     bool artworkPending = false;
     unsigned artworkAt = 0;
@@ -29,7 +34,7 @@ struct Assistant {
     void notify(const std::string& s);
     void resetLink();
     void probe();
-    void ask(std::string message, bool spoken = false);
+    void ask(std::string message, bool spoken = false,const std::string& image={});
     void press();
     void release();
     void media(const std::string& command);

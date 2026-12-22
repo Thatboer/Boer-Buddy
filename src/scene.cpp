@@ -18,7 +18,7 @@ Pixel *base, *work, *screen;
 lv_image_dsc_t desc{};
 unsigned seed;
 int character = 0;
-int roomTheme=-1, requestedTheme=0;
+int roomTheme=-1, requestedTheme=0, roomBackground=-1, requestedBackground=0;
 #ifndef ARDUINO
 uint8_t skin[64 * 64 * 4]{};
 int textureHeight = 0;
@@ -117,29 +117,30 @@ void book(int x, int y, int w, int h, C c) {
     box(x + 2, y + 3, w - 3, h - 5, 0xcdb4d3);
     box(x + 2, y + 3, w / 2, h - 5, 0x82648d);
 }
-void room() {
+void room(int atmosphere) {
     seed = 713;
     // Moonlit window, distant haze and tower lights
     for (int y = 0; y < 119; y++) {
-        C sky = y < 68 ? mix(0x100c2b, 0x5922ad, y * 256 / 68) : mix(0x5922ad, 0xff7cb1, (y - 68) * 6);
+        const C upper[]={0x100c2b,0x255f93,0x202d48,0x48264b}, middle[]={0x5922ad,0x77b9e4,0x526b86,0xb65565}, lower[]={0xff7cb1,0xe1edda,0x8299b5,0xffbd79};
+        C sky = y < 68 ? mix(upper[atmosphere], middle[atmosphere], y * 256 / 68) : mix(middle[atmosphere], lower[atmosphere], (y - 68) * 6);
         for (int x = 0; x < W; x++) {
             int a = std::clamp((x - 65) * 2 + (y - 75) * 3, 0, 240);
             dot(x, y, mix(0x100c25, sky, a));
         }
     }
-    glow(271, 35, 49, 0xb465ff, 161);
+    glow(271, 35, 49, atmosphere==1?0xfff3c7:atmosphere==3?0xffcd86:0xb465ff, 161);
     for (int i = 0; i < 180; i++) {
         int x = rnd(355), y = rnd(87);
-        if (x < 112 && y < 69)
+        if (atmosphere!=0 || (x < 112 && y < 69))
             continue;
         dot(x, y, i % 4 ? 0x9167d4 : 0xf4d4ff);
     }
-    for (int i = 0; i < 14; i++)
+    for (int i = 0; atmosphere==0 && i < 14; i++)
         shine(119 + rnd(210), 4 + rnd(58), 1 + rnd(2), 0xe5befd);
     for (int j = -14; j <= 14; j++) {
         int w = int(sqrtf(208 - j * j));
         for (int i = -w; i <= w; i++)
-            if ((i - 7) * (i - 7) + (j + 5) * (j + 5) > 172)
+            if (atmosphere==1 || atmosphere==3 || (atmosphere==0 && (i - 7) * (i - 7) + (j + 5) * (j + 5) > 172))
                 dot(273 + i, 33 + j, j > 10 ? 0xffc2df : 0xffeddb);
     }
     for (int i = 0; i < 23; i++) {
@@ -172,6 +173,10 @@ void room() {
                         box(i, j, 2, 1, x < 92 ? 0x59457d : rnd(4) ? 0xac6de3 : 0xffb073);
             x += w + 1;
         }
+    }
+    if(atmosphere==2)for(int i=0;i<105;i++){
+        int x=131+rnd(202),y=rnd(105);
+        line(x,y,x-3,y+7,1,0x9aaaca);
     }
     // Mullions, sill and bookcase
     for (int x : {129, 307, 334}) {
@@ -284,27 +289,6 @@ void poly(std::initializer_list<Pt> pts,C color){
         for(int i=0;i+1<n;i+=2)box(cross[i],y,cross[i+1]-cross[i]+1,1,color);
     }
 }
-void block(int x,int y,int w,int h,int d,C front,C top,C side){
-    // Dark silhouette, chamfered top and side faces.
-    poly({{x-1,y-1},{x+d-1,y-d-1},{x+w+d+1,y-d-1},{x+w+d+1,y+h-d+1},{x+w+1,y+h+1},{x-1,y+h+1}},ink);
-    poly({{x,y},{x+d,y-d},{x+w+d,y-d},{x+w,y}},top);
-    poly({{x+w,y},{x+w+d,y-d},{x+w+d,y+h-d},{x+w,y+h}},side);
-    box(x,y,w,h,front);
-    box(x+1,y+1,w-2,1,mix(front,white,95));
-    box(x+1,y+1,1,h-2,mix(front,white,52));
-    box(x+1,y+h-2,w-2,1,mix(front,ink,75));
-}
-void expressions(int x,int y,int ms,Mood mood,C eye,C glowColor,int spacing=18){
-    bool blink=(ms%4300)<125||mood==Mood::Disconnected;
-    bool listen=mood==Mood::Listening,think=mood==Mood::Processing,err=mood==Mood::Error;
-    int look=think?2:((ms/2500)%3==1?-1:0);
-    for(int i=0;i<2;i++){
-        int u=x+i*spacing+look,v=y-(think?2:0);
-        if(err){line(u,v,u+6,v+6,2,glowColor);line(u+6,v,u,v+6,2,glowColor);}
-        else if(blink)box(u,v+5,7,2,eye);
-        else{box(u,v,7,listen?12:9,eye);box(u+1,v+1,2,3,white);}
-    }
-}
 void moodMarks(int ms,Mood mood,int y){
     C c=mood==Mood::Error?0xff657e:0x74eddd;
     if(mood==Mood::Processing)for(int i=0;i<3;i++)box(245+i*5,y-(ms/170%3==i?3:0),3,3,0xd7b9ff);
@@ -312,76 +296,177 @@ void moodMarks(int ms,Mood mood,int y){
         for(int i=0;i<3;i++){int h=4+int(4*(1+sinf(ms*.013f+i)));box(247+i*5,y+20-h/2,2,h,c);}
     if(mood==Mood::Disconnected||mood==Mood::Error)pill(246,111,6,6,3,mood==Mood::Error?0xff779d:0xaaa0b8);
 }
-void robot(int ms,Mood mood){
-    int bob=int(sinf(ms*.003f)*1.5f), y=44+bob;
-    C steel=0xa6b3c9,whiteMetal=0xe6edf5,shade=0x53677f,indigo=0x273454;
-    C light=mood==Mood::Error?0xff657e:mood==Mood::Disconnected?0xa4adc1:0x79eddf;
-    pill(161,119,82,6,3,0x241633);
-    block(174,108,18,13,7,shade,steel,0x35475f);
-    block(205,108,18,13,7,shade,steel,0x35475f);
-    block(175,86,47,30,8,steel,whiteMetal,shade);
-    block(163,89+(ms/180%2&&mood==Mood::Speaking?2:0),11,25,5,0x7488a3,steel,shade);
-    block(226,87,11,25,5,0x7488a3,steel,shade);
-    box(185,95,24,14,indigo);box(188,98,18,8,0x18273e);
-    box(190,101,14,2,light);box(194,104,4,2,0xc1fcf0);
-    block(169,y+17,63,42,12,0xd6e1ec,0xf5faff,0x647992);
-    block(160,y+26,10,22,6,0x65778f,0xb3c3d8,0x394760);
-    block(232,y+25,9,23,5,0x53667d,0x9aacc5,0x2e4057);
-    box(164,y+30,3,12,light);box(235,y+30,3,12,light);
-    pill(174,y+21,53,32,7,0x19253c);
-    pill(176,y+23,49,28,6,0x0a1325);
-    line(179,y+26,185,y+23,1,0x4e7186);
-    expressions(185,y+30,ms,mood,light,light,23);
-    int mouth=mood==Mood::Speaking?3+(ms/130%3):2;
-    box(196,y+43,10,mouth,light);
-    block(197,y+12,4,7,2,steel,whiteMetal,shade);
-    block(195,y+9,9,5,3,light,0xe4fff8,0x3f9c9a);
-    moodMarks(ms,mood,y+12);
+void robot(int ms, Mood mood) {
+    bool off = mood == Mood::Disconnected, err = mood == Mood::Error, listen = mood == Mood::Listening;
+    bool talk = mood == Mood::Speaking, think = mood == Mood::Processing;
+    C light = off ? 0xa49cb9 : err ? 0xff6585 : listen ? 0x4bf7db : 0xad83ff;
+    int beat = int(2.7f * sinf(ms * .003f)), y = 43 + (off ? 6 : beat);
+    // Seat, torso, arm joints, keyboard
+    pill(156, 83, 88, 37, 14, ink);
+    pill(158, 85, 84, 32, 13, 0x523881);
+    pill(162, 89, 76, 28, 10, 0x251842);
+    pill(168, 96, 64, 30, 10, ink);
+    pill(171, 99, 58, 24, 10, 0xd2bef4);
+    pill(179, 99, 42, 23, 6, 0x8765c9);
+    box(186, 104, 28, 14, 0x4a308b);
+    pill(193, 108, 14, 5, 2, ink);
+    box(195, 109, 10, 2, light);
+    // Antenna
+    box(198, y - 13, 5, 15, ink);
+    box(199, y - 13, 2, 15, 0xe1acff);
+    glow(200, y - 14, 15, light, 185);
+    for (int j = -7; j <= 7; j++) {
+        int w = 7 - abs(j);
+        box(200 - w, y - 14 + j, w * 2 + 1, 1, ink);
+        if (w > 1)
+            box(202 - w, y - 14 + j, w * 2 - 3, 1, light);
+    }
+    shine(200, y - 14, 2, white);
+    // Porcelain shell with shaded bevel
+    pill(154, y, 92, 62, 18, ink);
+    pill(156, y + 2, 88, 57, 16, 0x8767ce);
+    pill(157, y + 2, 86, 53, 16, 0xc4a2fc);
+    pill(159, y + 2, 82, 49, 15, 0xf6eaff);
+    pill(165, y + 3, 65, 11, 5, white);
+    box(180, y + 6, 18, 2, 0xd7cbff);
+    for (int k : {0, 1}) {
+        int x = k ? 239 : 147;
+        pill(x, y + 19, 14, 30, 6, ink);
+        pill(x + 2, y + 21, 10, 25, 4, 0x7444bb);
+        pill(x + 3, y + 22, 8, 19, 3, 0xc69aff);
+        box(x + 5, y + 25, 4, 12, light);
+        box(x + 6, y + 26, 2, 8, white);
+        if (listen || talk) {
+            int h = 4 + int(6 + 6 * sinf(ms * .012f + k));
+            for (int i = 0; i < 3; i++)
+                pill((k ? 256 : 141) + (k ? i : -i) * 5, y + 31 - h / 2 + i, 3, h + 1 - 2 * i, 1, light);
+        }
+    }
+    pill(162, y + 10, 76, 44, 13, 0x9881d1);
+    pill(162, y + 11, 76, 42, 13, ink);
+    pill(165, y + 13, 70, 37, 11, 0x231843);
+    pill(165, y + 16, 70, 34, 10, 0x100c28);
+    line(168, y + 21, 173, y + 16, 2, 0x443469);
+    line(172, y + 21, 176, y + 17, 1, 0x362656);
+    int look = think ? 3 : ((ms / 3000) % 4 == 1 ? -2 : ((ms / 3000) % 4 == 3 ? 2 : 0));
+    for (int k : {0, 1}) {
+        int x = (k ? 215 : 185) + look, cy = y + 31 - (think ? 3 : 0);
+        int h = off || (ms % 3890 < 120 && !err) ? 2 : listen ? 18 : 14;
+        glow(x, cy, 14, light, 118);
+        if (err) {
+            line(x - 4, cy - 4, x + 3, cy + 3, 3, light);
+            line(x + 3, cy - 4, x - 4, cy + 3, 3, light);
+        } else {
+            pill(x - 5, cy - h / 2, 10, h, std::min(5, h / 2), light);
+            if (h > 5) {
+                pill(x - 3, cy - h / 2, 6, h - 2, 3, 0xe3ccff);
+                box(x - 2, cy - h / 2 + 2, 4, 5, white);
+            }
+        }
+        if (!off && !err)
+            box(k ? 221 : 173, y + 39, 6, 2, pink);
+    }
+    int mouth = y + 38;
+    if (think) {
+        for (int k = -1; k <= 1; k++)
+            box(199 + 5 * k, mouth + ((ms / 180) % 3 == k + 1 ? -2 : 0), 3, 3, light);
+    } else if (talk) {
+        pill(195, mouth - 1, 10, 4 + int(2 + 2 * sinf(ms * .024f)), 2, pink);
+    } else if (off || err)
+        box(196, mouth + 1, 8, 2, light);
+    else {
+        box(195, mouth, 2, 3, 0xe8deff);
+        box(203, mouth, 2, 3, 0xe8deff);
+        box(197, mouth + 2, 6, 2, 0xe8deff);
+    }
+    pill(151, 119, 98, 12, 4, ink);
+    pill(153, 118, 94, 10, 3, 0x9270bd);
+    box(155, 126, 90, 2, 0x553680);
+    for (int j = 0; j < 2; j++)
+        for (int i = 0; i < 12; i++)
+            box(158 + i * 7 + j * 2, 119 + j * 4, 5, 3, 0xd9b9fa);
+    for (int k : {0, 1}) {
+        int x = k ? 215 : 162, hand = 109 - ((think || talk) ? ((ms / 160 + k) % 2) * 3 : 0);
+        pill(x, hand, 23, 14, 6, ink);
+        pill(x + 2, hand + 1, 19, 11, 5, 0xbf97e9);
+        pill(x + 3, hand + 1, 17, 8, 4, white);
+        box(x + 7, hand + 7, 1, 4, 0x9270d7);
+        box(x + 14, hand + 7, 1, 4, 0x9270d7);
+    }
+    shine(152, 39 + beat, 2 + ((ms / 500) % 2), 0xffbbff);
+    shine(252, 50 - beat, 2, white);
+}
+// Original stylized yellow duck and violet cat, with the same bounded animation region.
+// The companions share the robot's rounded, outlined, layered pixel-art silhouette.
+void creatureEyes(int ms,Mood mood,int y,C light) {
+    bool off=mood==Mood::Disconnected,err=mood==Mood::Error,think=mood==Mood::Processing;
+    int look=think?3:((ms/2700)%4==1?-2:((ms/2700)%4==3?2:0));
+    for(int i=0;i<2;i++){
+        int x=(i?215:185)+look,cy=y-(think?3:0);
+        int h=off||(ms%3890<120&&!err)?2:mood==Mood::Listening?17:14;
+        if(err){line(x-4,cy-4,x+4,cy+4,2,light);line(x+4,cy-4,x-4,cy+4,2,light);}
+        else{
+            pill(x-6,cy-h/2,12,h,std::min(5,h/2),0x281d31);
+            if(h>5){pill(x-4,cy-h/2+1,8,h-3,3,light);box(x-3,cy-h/2+2,4,4,white);dot(x+3,cy+3,white);}
+        }
+    }
 }
 void duck(int ms,Mood mood){
-    int y=43+int(1.5f*sinf(ms*.003f));int wing=mood==Mood::Speaking?ms/170%2*3:0;
-    const C gold=0xf5bc35,light=0xffdf72,shade=0xb77723,beak=0xe98037;
-    pill(160,119,86,6,3,0x281b36);
-    block(173,109,20,12,8,beak,0xffb250,0xb34d20);
-    block(207,109,20,12,8,beak,0xffb250,0xb34d20);
-    poly({{224,92},{246,81},{253,88},{242,104},{224,110}},shade);
-    block(169,85,60,31,10,gold,light,shade);
-    poly({{177,91},{208,93},{198,109},{179,111},{173,100}},0xe19d2b);
-    poly({{180,92},{204,95-wing},{194,104},{179,105}},light);
-    block(167,y+4,58,52,17,gold,0xffe79a,shade);
-    // Feather steps make the top silhouette recognisably duck-like.
-    poly({{178,y-1},{184,y-11},{191,y-5},{199,y-12},{204,y-4},{215,y-5},{211,y+5}},gold);
-    box(181,y+11,25,3,0xffe79a);box(173,y+18,2,19,0xffd45d);
-    expressions(180,y+21,ms,mood,0x442b26,0x733630,26);
-    box(176,y+34,6,3,0xeb9551);box(211,y+34,6,3,0xeb9551);
-    block(182,y+39,36,mood==Mood::Speaking?10+(ms/130%2)*4:10,8,beak,0xffb455,0xb95a25);
-    box(185,y+46,30,2,0x9d4922);box(191,y+42,20,2,0xffce7e);
-    moodMarks(ms,mood,y+4);
+    int beat=int(2.3f*sinf(ms*.003f)),y=43+(mood==Mood::Disconnected?5:beat);
+    C deep=0xc0802b,gold=0xf3bd45,cream=0xffe9a1,sun=0xfff3c7;
+    pill(158,119,84,8,4,0x281b36);
+    for(int x:{172,206}){pill(x,112,23,13,5,ink);pill(x+2,113,19,9,4,0xf5a34b);box(x+5,114,10,2,0xffd293);}
+    pill(159,85,82,39,16,ink);pill(161,86,78,35,15,deep);
+    pill(164,87,72,31,14,gold);pill(181,91,40,26,11,cream);
+    int wing=mood==Mood::Speaking?(ms/160%2)*4:0;
+    for(int x:{159,220}){pill(x,91-wing,21,26,8,ink);pill(x+2,91-wing,17,23,7,gold);pill(x+4,92-wing,12,12,5,cream);}
+    // Soft rounded head and compact swept feather tuft, no blocky perspective.
+    pill(180,y-8,21,20,8,ink);pill(182,y-8,17,18,7,deep);pill(183,y-8,13,13,6,cream);
+    pill(191,y-11,18,23,7,ink);pill(193,y-10,14,19,6,gold);pill(195,y-10,11,10,4,sun);
+    pill(155,y,90,61,19,ink);pill(157,y+2,86,56,17,deep);
+    pill(159,y+2,82,51,16,gold);pill(164,y+4,72,43,15,cream);
+    pill(170,y+5,55,12,6,sun);box(179,y+8,17,2,white);
+    creatureEyes(ms,mood,y+29,0x885c46);
+    pill(166,y+38,12,5,2,0xf49e78);pill(222,y+38,12,5,2,0xf49e78);
+    pill(180,y+37,40,17,7,ink);pill(182,y+38,36,14,6,0xd9772e);
+    pill(183,y+38,34,10,5,0xffb257);box(191,y+39,17,2,0xffda92);
+    if(mood==Mood::Speaking)pill(190,y+45,20,3+ms/140%4,2,0x914c2d);
+    else line(188,y+47,211,y+47,1,0xb26631);
+    moodMarks(ms,mood,y+2);
+    shine(151,51+beat,2,cream);shine(249,41-beat,2,sun);
 }
 void cat(int ms,Mood mood){
-    int y=47+int(1.4f*sinf(ms*.003f));int tail=int(sinf(ms*.005f)*3);
-    const C fur=0x8997af,light=0xc6d0e0,shade=0x515f7c,dark=0x293952;
-    pill(159,119,86,6,3,0x281b36);
-    // Bent tail, independent of the head and body.
-    poly({{222,107},{239,104},{247,94-tail},{247,80-tail},{254,78-tail},{255,97-tail},{246,111},{225,116}},shade);
-    box(248,81-tail,5,8,light);
-    block(171,86,55,31,11,fur,light,shade);
-    block(172,107,21,14,5,light,0xe4edf4,shade);
-    block(207,107,21,14,5,light,0xe4edf4,shade);
-    poly({{166,y+12},{165,y-15},{185,y-1},{192,y+12}},shade);
-    poly({{205,y+10},{226,y-15},{234,y+7},{224,y+17}},shade);
-    poly({{170,y+3},{170,y-9},{183,y+2}},0xe8a3a8);
-    poly({{215,y+2},{224,y-8},{228,y+4}},0xe8a3a8);
-    block(164,y+7,67,42,13,fur,light,shade);
-    box(187,y+9,4,10,dark);box(197,y+9,4,8,dark);box(207,y+9,4,10,dark);
-    expressions(178,y+21,ms,mood,0x193343,0x4a5975,29);
-    box(178,y+24,7,1,0x7be4c8);box(207,y+24,7,1,0x7be4c8);
-    pill(182,y+33,26,13,5,0xe0e3e7);
-    box(192,y+34,7,3,0xb97083);box(195,y+37,1,3,dark);
-    if(mood==Mood::Speaking)pill(192,y+41,8,3+(ms/140%2)*3,2,dark);
-    else{line(195,y+39,191,y+41,1,dark);line(195,y+39,199,y+41,1,dark);}
-    for(int i=0;i<2;i++){line(179,y+37+i*4,168,y+34+i*6,1,light);line(212,y+37+i*4,223,y+34+i*6,1,light);}
-    moodMarks(ms,mood,y+4);
+    int beat=int(2.2f*sinf(ms*.003f)),y=44+(mood==Mood::Disconnected?5:beat);
+    C shadow=0x655482,fur=0x9f92c8,light=0xd2c8ef,pale=0xf1e9ff;
+    pill(156,119,90,8,4,0x281b36);
+    int sway=int(4*sinf(ms*.004f));
+    // Tail curves behind the body; flicks while listening or speaking.
+    line(225,108,244,107,10,ink);line(244,107,250,90+sway,10,ink);
+    line(250,90+sway,244,82+sway,10,ink);
+    line(226,108,244,108,6,shadow);line(244,108,250,90+sway,6,fur);line(250,90+sway,244,82+sway,6,light);
+    pill(166,86,68,38,15,ink);pill(168,87,64,35,14,shadow);
+    pill(172,88,56,29,13,fur);pill(186,92,29,26,11,light);
+    for(int x:{169,211}){pill(x,110,22,16,6,ink);pill(x+2,111,18,12,5,light);box(x+6,112,10,2,pale);}
+    int twitch=mood==Mood::Listening?2+ms/450%2:ms/1100%2;
+    poly({{156,y+19},{158,y-17+twitch},{184,y-2},{191,y+15}},ink);
+    poly({{159,y+13},{161,y-13+twitch},{182,y+2},{185,y+16}},shadow);
+    poly({{163,y+8},{163,y-9+twitch},{176,y+3}},0xd69dbb);
+    poly({{209,y+15},{242,y-17-twitch},{244,y+19}},ink);
+    poly({{215,y+15},{239,y-12-twitch},{241,y+13}},shadow);
+    poly({{224,y+5},{237,y-8-twitch},{237,y+9}},0xd69dbb);
+    pill(154,y,92,60,18,ink);pill(156,y+2,88,55,17,shadow);
+    pill(158,y+2,84,51,16,fur);pill(162,y+5,76,42,15,light);
+    pill(168,y+6,57,9,4,pale);
+    // Crescent mark, drawn in the same native pixels as the robot antenna.
+    pill(193,y+6,14,14,7,0xdca969);pill(197,y+4,12,11,5,light);
+    creatureEyes(ms,mood,y+28,0x69cbbf);
+    pill(169,y+36,12,5,2,0xeaa8c1);pill(219,y+36,12,5,2,0xeaa8c1);
+    pill(181,y+37,38,16,8,pale);
+    pill(195,y+37,10,5,2,0xb676a0);box(199,y+41,2,3,shadow);
+    if(mood==Mood::Speaking)pill(195,y+45,10,3+ms/140%3,2,shadow);
+    else{line(200,y+43,195,y+46,1,shadow);line(200,y+43,205,y+46,1,shadow);}
+    for(int i=0;i<2;i++){line(177,y+40+i*4,164,y+38+i*6,1,shadow);line(223,y+40+i*4,236,y+38+i*6,1,shadow);}
+    moodMarks(ms,mood,y+2);shine(152,45+beat,2,pale);shine(249,42-beat,2,pale);
 }
 #ifndef ARDUINO
 // Minecraft UV atlas: sample the user's own texels; never infer or redraw facial features.
@@ -511,6 +596,7 @@ void live(uint32_t t, Mood state) {
 }
 } // namespace
 void setTheme(int theme){requestedTheme=theme;}
+void setBackground(int mode){requestedBackground=std::clamp(mode,0,4);}
 void setCharacter(int selected) {
 #ifndef ARDUINO
     character = selected==3&&!textureHeight?0:std::clamp(selected, 0, textureHeight ? 3 : 2);
@@ -553,9 +639,10 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
         desc.data = (const uint8_t*)screen;
         desc.data_size = W * H * 8;
     }
-    if(roomTheme!=requestedTheme){
-        room();roomTheme=requestedTheme;
-        if(roomTheme)for(int i=0;i<W*H;i++){
+    int atmosphere=requestedBackground==4?(hour>=6&&hour<16?1:hour>=16&&hour<20?3:0):requestedBackground;
+    if(roomTheme!=requestedTheme||roomBackground!=atmosphere){
+        room(atmosphere);roomTheme=requestedTheme;roomBackground=atmosphere;
+        if(roomTheme && atmosphere==0)for(int i=0;i<W*H;i++){
             unsigned v=work[i];C c=((v&0xf800)<<8)|((v&0x7e0)<<5)|((v&31)<<3);
             work[i]=rgb(UI::themeColor(c));
         }
@@ -570,24 +657,23 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
 }
 const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
     // Reuse the same animated character in conversations, sampling every other pixel.
-    static Pixel face[64 * 54];
+    static Pixel face[64 * 66];
     static lv_image_dsc_t small{};
     if (!work && !render(ms, state, 0, 0, false))
         return nullptr;
     small.header.magic = LV_IMAGE_HEADER_MAGIC;
     small.header.cf = LV_COLOR_FORMAT_RGB565;
     small.header.w = 64;
-    small.header.h = 54;
+    small.header.h = 66;
     small.header.stride = 128;
     small.data = (const uint8_t*)face;
     small.data_size = sizeof(face);
-    box(136,12,128,112,UI::themeColor(0x0d0918));
+    box(136,2,128,132,UI::themeColor(0x0d0918));
     assistant(ms % 120000, state);
-    for (int y = 0; y < 54; y++)
+    for (int y = 0; y < 66; y++)
         for (int x = 0; x < 64; x++) {
-            int j = y * 2 + 12;
-            face[y * 64 + x] = (character != 3 && (j >= 110 || (j >= 86 && (x < 10 || x > 54))))
-                                  ? rgb(0x0d0918) : work[j * W + 136 + 2 * x];
+            int j = y * 2 + 2;
+            face[y * 64 + x] = work[j * W + 136 + 2 * x];
         }
     return &small;
 }
@@ -602,18 +688,19 @@ const lv_image_dsc_t* portrait(int selected) {
     if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;
     if(!faces[selected]){
 #ifdef ARDUINO
-        faces[selected]=(Pixel*)ps_malloc(128*112*sizeof(Pixel));
+        faces[selected]=(Pixel*)ps_malloc(128*132*sizeof(Pixel));
 #else
-        faces[selected]=(Pixel*)malloc(128*112*sizeof(Pixel));
+        faces[selected]=(Pixel*)malloc(128*132*sizeof(Pixel));
 #endif
         if(!faces[selected])return nullptr;
     }
     int old=character;character=selected;
-    box(136,12,128,112,UI::themeColor(0x0d0918));assistant(900,Mood::Idle);character=old;
-    for(int y=0;y<112;y++)memcpy(faces[selected]+y*128,work+(y+12)*W+136,128*sizeof(Pixel));
+    box(136,2,128,132,UI::themeColor(0x0d0918));assistant(900,Mood::Idle);character=old;
+    int height=selected==3?112:132,y0=selected==3?12:2;
+    for(int y=0;y<height;y++)memcpy(faces[selected]+y*128,work+(y+y0)*W+136,128*sizeof(Pixel));
     auto& card=cards[selected];card.header.magic=LV_IMAGE_HEADER_MAGIC;
-    card.header.cf=LV_COLOR_FORMAT_RGB565;card.header.w=128;card.header.h=112;card.header.stride=256;
-    card.data=reinterpret_cast<const uint8_t*>(faces[selected]);card.data_size=128*112*2;
+    card.header.cf=LV_COLOR_FORMAT_RGB565;card.header.w=128;card.header.h=height;card.header.stride=256;
+    card.data=reinterpret_cast<const uint8_t*>(faces[selected]);card.data_size=128*height*2;
     lv_image_cache_drop(&card);
     return &card;
 }

@@ -1,7 +1,7 @@
 name: BOER Buddy Control Center
 on:
   push:
-    branches: [main, feature/buddy-control-center]
+    branches: [main, feature/buddy-control-center, feature/boer-next-test-release]
 permissions:
   contents: read
 jobs:
@@ -108,13 +108,13 @@ jobs:
           BOER Buddy - Voice and Media Windows Preview
           1. Extract everything to one folder.
           2. Open BOER-AI.exe.
-          3. Settings > AI connections > Backend > Continue with ChatGPT.
+          3. Try demo mode first; sign in is optional. For live ChatGPT: Settings > AI connections > Backend > Continue with ChatGPT.
           4. In the connection window, select Continue with ChatGPT and approve eligible plan usage in your browser.
           5. Minimize the helper while in use. Exit relay stops it. Return to BOER-AI and select a model, then ask a question.
           Settings > Avatars > Custom skin: choose a Java skin PNG, select classic or slim arms, name your avatar, then Save & use avatar.
           Music automatically starts the PC link: selected player metadata, album artwork, and application mixer volume. No Windows master-volume fallback.
           Quick deck: tap Deck, Edit tiles, assign actions. Settings > Theme changes the saved color scheme.
-          Focus adjusts by +/-1, 5, 10 minutes. Tap the moon for the night clock; screen off is under Display & clock.
+          Focus: drag the rotary dial, use mouse wheel or +/-1, 5, 10 minutes. Gentle chime volume and three clock styles are under Display & clock > Desk & clock style.
           Album artwork appears when Windows supplies a thumbnail; otherwise the purple placeholder stays visible.
           Music works independently of the AI demo mode. Keep BOER-PC.exe alongside the simulator. The simulator uses a separate loopback-only port 8768 for music and built-in Windows voice.
           Voice: Settings > Voice & PC link > Voice source: Windows microphone (offline); enable Push to talk. Windows speech language/voice and desktop microphone permission are required.

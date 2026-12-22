@@ -1,5 +1,7 @@
 #include "assistant.hpp"
 #include "widgets.hpp"
+#include "chime.hpp"
+#include "vision.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -11,7 +13,7 @@
 #include <set>
 using namespace std;
 namespace {
-int x, y, brightness;
+int x, y, brightness, chimes=0;
 bool down;
 unsigned tick;
 uint16_t pixels[480][800], buf[800 * 32];
@@ -137,11 +139,26 @@ void navTest() {
     click(24+17+4*120+55,131+126+24); // +5
     click(24+17+3*120+55,131+126+24); // +1
     check(hasLabel(lv_screen_active(),"41:00"),"timer +10 +5 +1 exact");
+    App::rotateFocus(3);run(50);
+    check(hasLabel(lv_screen_active(),"44:00"),"encoder increments dial");
+    App::rotateFocus(-3);run(50);
+    check(hasLabel(lv_screen_active(),"41:00"),"encoder decrements dial");
+    // Touch the circular control itself, not only the discrete controls.
+    click(154,158);
+    check(!hasLabel(lv_screen_active(),"41:00"),"touch dial changes timer");
+    App::rotateFocus(-95);run(60);App::rotateFocus(40);run(60);
+    check(hasLabel(lv_screen_active(),"41:00"),"dial adjustment clamps and restores");
     snap("Focus-Additions");
     click(284, 339);
     run(2100);
     snap("timer");
     click(554, 337);
+    // Finish a one-minute session on another page. The chime must trigger exactly once.
+    App::rotateFocus(-95);run(50);
+    click(284,339);click(72,445,"Desk");
+    tick+=62000;run(80);check(chimes==1,"completion plays single audible chime off focus page");
+    run(1200);check(chimes==1,"completion is not repeated");
+
     click(466,447,"Music");
     click(523, 276);
     click(605, 276);
@@ -246,15 +263,23 @@ void navTest() {
     check(brightness == 0, "screen off");
     click(396, 244, "Display");
     check(brightness == 80, "wake");
+    click(620,90,"Desk & clock");
+    click(24+193+109+52,156);
+    Settings style;check(decode(style,saved)&&style.background==1,"day backdrop persisted");
+    click(24+193+183+87,221);
+    check(decode(style,saved)&&style.clockStyle==1,"minimal clock persisted");
+    click(677,289,"Saver");snap("Minimal-Saver");click(400,240,"Desk & clock");
+    click(24+193+2*183+87,221);click(677,289,"Saver");snap("Analog-Saver");click(400,240,"Desk & clock");
+    click(24+193+52,156);click(24+193+87,221);
     click(750,28,"Settings");click(620,91,"Theme");
-    for(int i=0;i<7;i++){
-        click(24+(i%4)*191+89,126+(i/4)*126+55);
+    for(int i=0;i<UI::themeCount;i++){
+        click(24+(i%4)*191+89,126+(i/4)*91+40);
         Settings th;check(decode(th,saved)&&th.theme==i,"theme persisted");
         snap("Theme-"+to_string(i));
     }
     click(46,90,"Settings");click(72,450,"Desk");
-    snap("Cyan-Desk");
-    click(682,31,"Saver");snap("Cyan-Saver");
+    snap("Copper-Desk");
+    click(682,31,"Saver");snap("Copper-Saver");
     click(396,244,"Desk");
     click(750,28,"Settings");click(620,91,"Theme");click(100,180);click(46,90,"Settings");
     click(73,451,"Desk");
@@ -364,6 +389,7 @@ bool save(const Settings& s) {
     saved = encode(s);
     return true;
 }
+bool chime(int n){if(n>0)++chimes;return true;}
 void light(int n) {
     brightness = n;
 }
@@ -378,8 +404,8 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
-    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;
-    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11,"theme and deck persistence");
+    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.background=5;themeTest.chimeVolume=35;
+    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.background==5&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     check(Net::validPanelBase("http://192.168.1.10:8765") &&
@@ -394,6 +420,13 @@ int main(int argc, char** argv) {
     check(decode(restoredPair,encode(paired)) && restoredPair.panelKey==paired.panelKey,"persist valid pairing key");
     paired.host="http://203.0.113.10:8765";
     check(decode(restoredPair,encode(paired)) && restoredPair.panelKey.empty(),"discard key outside LAN");
+    check(Vision::base64({0x66,0x6f,0x6f})=="Zm9v"&&Vision::base64({0x66})=="Zg==","vision base64 encoding");
+    check(Net::localVisionBase("http://127.0.0.1:1234/v1")&&Net::localVisionBase("http://192.168.1.20:11434/v1")&&!Net::localVisionBase("https://api.example.com/v1"),"vision endpoint restricted to explicit local backend");
+    auto vision=Net::prompt("vision",{{true,"what is this"}},"Zg==");
+    check(vision.find("data:image/jpeg;base64,Zg==")!=string::npos&&vision.find("image_url")!=string::npos,"vision image payload");
+    auto silent=Chime::wave(0),quiet=Chime::wave(28);
+    check(silent.size()==quiet.size()&&silent[0]=='R'&&silent[8]=='W',"valid PCM WAV header");
+    check(std::all_of(silent.begin()+44,silent.end(),[](uint8_t x){return x==0;})&&quiet!=silent,"volume scales generated chime");
     init();
     typographyTest();
     connectionSafetyTest();
