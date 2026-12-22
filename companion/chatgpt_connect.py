@@ -593,7 +593,7 @@ def main():
     actions.pack(fill="x", padx=24)
     button(actions, "Manage usage", lambda: webbrowser.open(USAGE), "#32254a").pack(side="left", fill="x", expand=True, padx=(0, 4))
     button(actions, "Disconnect", signout, "#32254a").pack(side="left", fill="x", expand=True, padx=(4, 0))
-    tk.Label(window, text="Keep this window open while BOER Buddy uses ChatGPT.", **label).pack(anchor="w", padx=24, pady=(10, 0))
+    tk.Label(window, text="Minimize this window to keep the connection active. Exit relay to stop it.", **label).pack(anchor="w", padx=24, pady=(10, 0))
     def poll():
         session.expire_pending()
         status.set(session.status)
@@ -610,7 +610,8 @@ def main():
         server.shutdown()
         server.server_close()
         window.destroy()
-    window.protocol("WM_DELETE_WINDOW", close)
+    button(actions, "Exit relay", close, "#32254a").pack(side="left",fill="x",expand=True,padx=(4,0))
+    window.protocol("WM_DELETE_WINDOW", window.iconify)
     poll()
     window.mainloop()
 

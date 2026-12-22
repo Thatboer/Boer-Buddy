@@ -39,6 +39,8 @@ user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
 user32.GetAncestor.restype = wintypes.HWND
 user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
 user32.FindWindowW.restype = wintypes.HWND
+user32.SetWindowPos.argtypes=(wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_int,ctypes.c_int,ctypes.c_int,wintypes.UINT)
+user32.SetWindowPos.restype=wintypes.BOOL
 user32.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
 user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 hwnd = user32.GetAncestor(root.winfo_id(), 2)
@@ -239,7 +241,7 @@ try:
     click(590, 375)
     settle(.5)
     capture("Yellow-Duck")
-    click(549, 447)  # music tab must start its packaged companion
+    click(466, 447)  # music tab must start its packaged companion
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
     voice = call("/voice/status")
@@ -254,22 +256,32 @@ try:
         find_track(track, state)
     settle()
     verify_artwork(1, "Music-Playing")
-    click(603, 285)  # next
+    click(620,267)  # next
     find_track(2, True)
     verify_artwork(2, "Music-Next-Artwork")
     settle()
-    click(435, 285)  # previous
+    click(386,267)  # previous
     find_track(1, True)
     settle()
-    click(520, 285)  # pause
+    click(522,267)  # pause
     find_track(1, False)
     settle()
     capture("Music-Paused")
-    click(520, 285)  # resume
+    click(522,267)  # resume
     find_track(1, True)
     for command in ("louder", "quieter"):
-        state = call("/media/" + command, {})
-        assert state.get("result") == "Windows volume key sent", state
+        before = call("/media/status")
+        state = call("/media/" + command, {"source":before.get("source","")})
+        assert "Windows volume key" not in state.get("result",""),state
+        if before.get("app_volume") is None:
+            assert state.get("app_volume") is None and state["result"]=="App volume unavailable",state
+        else:
+            expect=max(0,min(100,before["app_volume"]+(5 if command=="louder" else -5)))
+            assert state["app_volume"]==expect,state
+    # A mismatched source cannot change the selected player's volume.
+    before=call("/media/status")
+    state=call("/media/louder", {"source":"unrelated.exe"})
+    assert state["result"]=="Player changed; try again" and state.get("app_volume")==before.get("app_volume"),state
     state = call("/media/source", {})
     assert state["media_ready"] and state["sources"] >= 1, state
     updater = smtc.display_updater
@@ -292,7 +304,27 @@ try:
     x,y=int(156*w/800),int(255*h/480)
     b,g,r,_=raw[(y*w+x)*4:(y*w+x)*4+4]
     assert not (r > 200 and b < 50), "stale red album art still visible"
+    # Repaint/resize stress: Win32 client capture validates a complete non-black frame repeatedly.
+    outer=wintypes.RECT();assert user32.GetWindowRect(panel,ctypes.byref(outer))
+    initial=(outer.right-outer.left,outer.bottom-outer.top)
+    for width,height in ((1060,680),(670,450),(820,530),(1000,610)):
+        assert user32.SetWindowPos(panel,0,0,0,width,height,0x0002|0x0004)
+        settle(.15)
+        raw,w,h=capture("Resize-"+str(width))
+        # Most of the client must be rendered; letterbox bars are intentionally black.
+        assert sum(1 for i in range(0,len(raw),128) if max(raw[i:i+3])>10)>len(raw)//128*.40
+    assert user32.SetWindowPos(panel,0,0,0,*initial,0x0002|0x0004)
+    settle(.4)
     print("PASS: packaged simulator auto-started PC companion, real Windows media metadata, next/previous/pause/resume, volume dispatch and source selection.", flush=True)
+    click(730,447);settle(.5);capture("Quick-Deck")
+    click(650,90);settle(.3);click(99,180);settle(.3);capture("Deck-Assign")
+    click(390,348);settle(.3);click(650,90)
+    click(330,447);settle(.4)
+    click(656,281);click(535,281);click(415,281);settle(.3);capture("Focus-Additions")
+    click(682,31);settle(.4);capture("Screensaver");click(400,240);settle(.3)
+    click(754,28);settle(.3);click(620,90);settle(.3);capture("Theme-Choices")
+    click(305,180);settle(.3);capture("Blue-Theme")
+    click(100,180);settle(.3)
     click(754, 28)
     settle(.4)
     click(220, 260)
@@ -316,7 +348,7 @@ try:
     sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve())])
     panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Restarted simulator window missing")
     settle(.5)
-    click(549,447)
+    click(466,447)
     def restarted():
         try: return call("/voice/status").get("backend")=="windows"
         except OSError: return False

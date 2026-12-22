@@ -112,7 +112,7 @@ void Assistant::resetLink() {
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    mediaSource.clear();mediaBackend.clear();sources=0;mediaReady=cfg.demo;mediaPending=false;voiceReady=false;wakeReady=false;recordingReady=false;
+    mediaSource.clear();mediaBackend.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;voiceReady=false;wakeReady=false;recordingReady=false;
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
     playing = false;
     cpu = ram = disk = 0;
@@ -242,12 +242,13 @@ void Assistant::release() {
 void Assistant::media(const string& cmd) {
 #if !defined(_WIN32) && !defined(ARDUINO)
     if (cfg.demo) {
+        if(cmd=="calculator"||cmd=="notepad"){notify("Requires Windows PC link");return;}
         if (cmd == "toggle")
             playing = !playing;
         if (cmd == "next" || cmd == "previous")
             song = (song + (cmd == "next" ? 1 : 2)) % 3;
         if (cmd == "louder" || cmd == "quieter")
-            volume = std::clamp(volume + (cmd == "louder" ? 5 : -5), 0, 100);
+            volume = std::clamp((volume<0?50:volume) + (cmd == "louder" ? 5 : -5), 0, 100);
         track = tracks[song];
         changed = true;
         return;
@@ -255,7 +256,8 @@ void Assistant::media(const string& cmd) {
     #endif
     if(mediaPending){notify("Wait for the player");return;}
     if(!hostOnline){notify("Start the PC music link first");return;}
-    mediaPending=submit({Media, generation, pcBase(cfg) + "/media/" + cmd, "{}"});
+    JsonDocument req;req["source"]=mediaSource;string body;serializeJson(req,body);
+    mediaPending=submit({Media, generation, pcBase(cfg) + "/media/" + cmd, body});
     if(!mediaPending)notify("Companion busy");
 }
 void Assistant::handle(Event e) {
@@ -378,13 +380,13 @@ void Assistant::handle(Event e) {
             disk = std::clamp(d["disk"] | 0, 0, 100);
             string newTrack=d["track"]|"System media",newArtist=d["artist"]|"",newSource=d["source"]|"",newBackend=d["backend"]|"PC media";
             int count=std::clamp(d["sources"]|0,0,100);
+            int newVolume=d["app_volume"].is<int>()?std::clamp(d["app_volume"].as<int>(),0,100):-1;
             bool newPlaying=d["playing"]|false,ready=d["media_ready"]|true;
-            mediaChanged|=newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady;
-            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;sources=count;playing=newPlaying;mediaReady=ready;
+            mediaChanged|=newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady||newVolume!=volume;
+            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;sources=count;playing=newPlaying;mediaReady=ready;volume=newVolume;
             if (e.kind == Media)
                 notify(d["result"] | "Command sent");
-        } else if (e.kind == Media)
-            notify("Media unavailable");
+        } else { volume=-1; if(e.kind==Media) notify("Media unavailable"); }
         string newArt = ok ? string(d["artwork_id"] | "") : "";
         // Only allow a fixed hash path. Never follow a media provider's arbitrary URL.
         if (newArt.size()!=64 || newArt.find_first_not_of("0123456789abcdef")!=string::npos)

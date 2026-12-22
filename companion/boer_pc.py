@@ -24,6 +24,7 @@ import psutil
 from bridge import Bridge
 from artwork import panel_artwork, MAX_IMAGE_BYTES
 from windows_speech import WindowsSpeech
+from app_volume import windows_app_volume
 
 
 class Media:
@@ -38,12 +39,11 @@ class Media:
         "toggle": 0xB3,
         "next": 0xB0,
         "previous": 0xB1,
-        "louder": 0xAF,
-        "quieter": 0xAE,
     }
 
-    def __init__(self, vlc_port=0):
+    def __init__(self, vlc_port=0, deck_apps=False):
         self.port = vlc_port
+        self.deck_apps = deck_apps
         self.password = os.getenv("BOER_VLC_PASSWORD", "")
         if self.port and not self.password:
             raise ValueError("Set BOER_VLC_PASSWORD for the VLC web interface")
@@ -187,11 +187,6 @@ class Media:
     def windows_media(self, command):
         # In the event that the native projection cannot even enumerate sessions, try the OS bridge.
         # Never retry an uncertain playback action: a second skip could advance two tracks.
-        if command in ("louder", "quieter"):
-            self.media_key(command)
-            state = self.windows_media("")
-            state["result"] = "Windows volume key sent"
-            return state
         try:
             if self.backend == "powershell":
                 return self.windows_fallback(command)
@@ -223,7 +218,18 @@ class Media:
                         "backend": "Media keys", "error": kind + "/" + type(fallback_error).__name__,
                         "result": "Media key sent (unconfirmed)" if command in self.keys else ""}
 
-    def status(self, command=""):
+    def status(self, command="", expected_source=""):
+        if command in ("calculator", "notepad"):
+            if sys.platform != "win32" or not self.deck_apps:
+                return dict(self.status(), result="PC app launching is not enabled")
+            # Only these explicitly allowed system apps; never execute arbitrary paths or arguments.
+            app = {"calculator": "calc.exe", "notepad": "notepad.exe"}[command]
+            exe = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / app
+            try:
+                subprocess.Popen([str(exe)], shell=False)
+                return dict(self.status(), result="Opened " + command)
+            except OSError:
+                return dict(self.status(), result="Could not open " + command)
         if command and command not in self.commands and not (command == "source" and sys.platform == "win32" and not self.port):
             raise ValueError("Unknown media control")
         if self.port:
@@ -240,9 +246,23 @@ class Media:
                 "playing": state["state"] == "playing",
                 "track": tags.get("title") or tags.get("filename", "VLC"),
                 "artist": tags.get("artist", "VLC"),
+                "source": "vlc.exe", "sources": 1,
+                "app_volume": max(0, min(100, round(state["volume"]*100/256))) if isinstance(state.get("volume"), (int,float)) else None,
             }
         if sys.platform == "win32":
-            return self.windows_media(command)
+            is_volume = command in ("louder", "quieter")
+            state = self.windows_media("" if is_volume else command)
+            source = state.get("source", "")
+            delta = 0
+            if is_volume and expected_source and source != expected_source:
+                state["result"] = "Player changed; try again"
+            elif is_volume and state.get("media_ready") and source:
+                delta = 5 if command == "louder" else -5
+            volume = windows_app_volume(source, delta) if state.get("media_ready") and source else None
+            state["app_volume"] = volume
+            if is_volume and not state.get("result"):
+                state["result"] = ("App volume " + str(volume) + "%") if volume is not None and delta else "App volume unavailable"
+            return state
         if shutil.which("playerctl"):
 
             def ctl(*args):
@@ -268,6 +288,7 @@ class Media:
                 "playing": ctl("status") == "Playing",
                 "track": ctl("metadata", "title"),
                 "artist": ctl("metadata", "artist"),
+                "app_volume": max(0,min(100,round(float(ctl("volume"))*100))),
             }
         if command:
             raise RuntimeError("No media player")
@@ -287,10 +308,10 @@ class Service:
         self.media_lock = threading.Lock()
         psutil.cpu_percent()
 
-    def status(self, cmd=""):
+    def status(self, cmd="", expected_source=""):
         with self.media_lock:
             try:
-                meta = self.media.status(cmd)
+                meta = self.media.status(cmd, expected_source)
             except Exception as error:
                 if cmd:
                     raise
@@ -316,7 +337,7 @@ class Service:
                     return self.media.artwork_pixels
             raise KeyError("Artwork is no longer current")
         if method == "POST" and route.startswith("/media/"):
-            return self.status(route[7:])
+            return self.status(route[7:], body.get("source", "") if isinstance(body.get("source"),str) else "")
         if method == "GET" and route == "/voice/status":
             return {"voice_ready": self.audio is not None,
                     "backend": self.audio_backend if self.audio else "",
@@ -426,6 +447,7 @@ if __name__ == "__main__":
     p.add_argument("--allow", help="One panel IPv4 address")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
+    p.add_argument("--deck-apps", action="store_true", help="Allow the two fixed Calculator and Notepad launch actions")
     p.add_argument("--windows-voice", action="store_true", help="Use installed Windows speech and the default microphone")
     p.add_argument("--vlc-port", type=int, default=0)
     p.add_argument(
@@ -471,7 +493,7 @@ if __name__ == "__main__":
         except Exception as error:
             print("Windows audio initialization unavailable:", type(error).__name__, file=sys.stderr, flush=True)
     service = Service(
-        Media(args.vlc_port), audio, Bridge(args.boer_api) if args.boer_api else None,
+        Media(args.vlc_port, args.deck_apps), audio, Bridge(args.boer_api) if args.boer_api else None,
         "windows" if args.windows_voice else "external",
     )
     with serve(str(host), args.port, allowed, service, panel_key) as server:

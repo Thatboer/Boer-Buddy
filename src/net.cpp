@@ -27,6 +27,9 @@ string encode(const Settings& s) {
     j["wake"] = s.wake;
     j["local"] = s.localTime;
     j["character"] = s.character;
+    j["theme"] = s.theme;
+    auto deck=j["deck"].to<JsonArray>();
+    for(int action:s.deck) deck.add(action);
     j["skinSlim"] = s.skinSlim;
     j["skinName"] = s.skinName;
     j["wakeWord"] = s.wakeWord;
@@ -62,6 +65,9 @@ bool decode(Settings& s, const string& text) {
 #else
     s.character = std::clamp(j["character"] | 0, 0, 3);
 #endif
+    s.theme=std::clamp(j["theme"]|0,0,6);
+    if(j["deck"].is<JsonArray>() && j["deck"].size()==s.deck.size())
+        for(size_t i=0;i<s.deck.size();++i) s.deck[i]=std::clamp(j["deck"][i]|int(i),0,11);
     s.skinSlim = j["skinSlim"] | false;
     string skinName = j["skinName"] | "Custom skin";
     s.skinName = !skinName.empty() && skinName.size() <= 24&&

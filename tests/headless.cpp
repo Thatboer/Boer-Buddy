@@ -112,6 +112,12 @@ void typographyTest() {
     check(std::string(lv_label_get_text(sample)) == "BOER Buddy's ready... \"Hello!\"", "actual LVGL label normalization");
     lv_obj_delete(scratch);
 }
+bool hasLabel(lv_obj_t* o,const string& value){
+    if(lv_obj_check_type(o,&lv_label_class)&&value==lv_label_get_text(o))return true;
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)
+        if(hasLabel(lv_obj_get_child(o,i),value))return true;
+    return false;
+}
 void navTest() {
     click(150, 374, "Editor");
     click(117, 225);
@@ -126,16 +132,27 @@ void navTest() {
     click(682, 92, "Chat", false);
     click(503, 89, "History");
     click(96, 207, "Chat", false);
-    click(400, 445, "Focus");
+    click(330,445,"Focus");
+    click(24+17+5*120+55,131+126+24); // +10
+    click(24+17+4*120+55,131+126+24); // +5
+    click(24+17+3*120+55,131+126+24); // +1
+    check(hasLabel(lv_screen_active(),"41:00"),"timer +10 +5 +1 exact");
+    snap("Focus-Additions");
     click(284, 339);
     run(2100);
     snap("timer");
     click(554, 337);
-    click(554, 447, "Music");
+    click(466,447,"Music");
     click(523, 276);
     click(605, 276);
     snap("playing");
-    click(713, 446, "System");
+    click(730,446,"Deck");
+    click(650,90);
+    click(99,180,"Edit deck");
+    click(390,348,"Deck"); // assign Music page (index 10)
+    Settings deckSettings;check(decode(deckSettings,saved)&&deckSettings.deck[0]==10,"deck tile persisted");
+    click(650,90);click(99,180,"Music");
+    click(598,446,"System");
     click(156, 369, "Diagnostics");
     click(332, 359, "States");
     set<unsigned> hashes;
@@ -164,7 +181,7 @@ void navTest() {
     click(448, 370);
     click(90, 251, "Characters");
     click(590, 375, "Desk");
-    snap("VioletCat");
+    snap("MoonCat");
     click(754,28,"Settings");
     click(600,166,"Characters");
     click(695,220,"Skin preview");
@@ -223,13 +240,24 @@ void navTest() {
     unsigned clockPixels = 0;
     for (auto& row : pixels) for (auto pixel : row) if (pixel) ++clockPixels;
     check(clockPixels > 100, "screensaver clock visible immediately");
-    check(brightness == 20, "screensaver brightness");
+    check(brightness == 48, "screensaver brightness");
     click(418, 210, "Display");
-    click(682, 31, "Sleep");
+    click(660,365,"Sleep");
     check(brightness == 0, "screen off");
     click(396, 244, "Display");
     check(brightness == 80, "wake");
-    click(73, 451, "Desk");
+    click(750,28,"Settings");click(620,91,"Theme");
+    for(int i=0;i<7;i++){
+        click(24+(i%4)*191+89,126+(i/4)*126+55);
+        Settings th;check(decode(th,saved)&&th.theme==i,"theme persisted");
+        snap("Theme-"+to_string(i));
+    }
+    click(46,90,"Settings");click(72,450,"Desk");
+    snap("Cyan-Desk");
+    click(682,31,"Saver");snap("Cyan-Saver");
+    click(396,244,"Desk");
+    click(750,28,"Settings");click(620,91,"Theme");click(100,180);click(46,90,"Settings");
+    click(73,451,"Desk");
     x = 664;
     y = 372;
     down = true;
@@ -350,6 +378,8 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
+    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;
+    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11,"theme and deck persistence");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     check(Net::validPanelBase("http://192.168.1.10:8765") &&

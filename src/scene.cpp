@@ -1,5 +1,6 @@
 // Original 2x pixel art. A static backplate, a small animated region and an RGB565 scanout.
 #include "scene.hpp"
+#include "widgets.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -17,6 +18,7 @@ Pixel *base, *work, *screen;
 lv_image_dsc_t desc{};
 unsigned seed;
 int character = 0;
+int roomTheme=-1, requestedTheme=0;
 #ifndef ARDUINO
 uint8_t skin[64 * 64 * 4]{};
 int textureHeight = 0;
@@ -266,203 +268,120 @@ void room() {
     plant(378, 108, 16);
     book(355, 124, 45, 9, 0x513288);
 }
-void robot(int ms, Mood mood) {
-    bool off = mood == Mood::Disconnected, err = mood == Mood::Error, listen = mood == Mood::Listening;
-    bool talk = mood == Mood::Speaking, think = mood == Mood::Processing;
-    C light = off ? 0xa49cb9 : err ? 0xff6585 : listen ? 0x4bf7db : 0xad83ff;
-    int beat = int(2.7f * sinf(ms * .003f)), y = 43 + (off ? 6 : beat);
-    // Seat, torso, arm joints, keyboard
-    pill(156, 83, 88, 37, 14, ink);
-    pill(158, 85, 84, 32, 13, 0x523881);
-    pill(162, 89, 76, 28, 10, 0x251842);
-    pill(168, 96, 64, 30, 10, ink);
-    pill(171, 99, 58, 24, 10, 0xd2bef4);
-    pill(179, 99, 42, 23, 6, 0x8765c9);
-    box(186, 104, 28, 14, 0x4a308b);
-    pill(193, 108, 14, 5, 2, ink);
-    box(195, 109, 10, 2, light);
-    // Antenna
-    box(198, y - 13, 5, 15, ink);
-    box(199, y - 13, 2, 15, 0xe1acff);
-    glow(200, y - 14, 15, light, 185);
-    for (int j = -7; j <= 7; j++) {
-        int w = 7 - abs(j);
-        box(200 - w, y - 14 + j, w * 2 + 1, 1, ink);
-        if (w > 1)
-            box(202 - w, y - 14 + j, w * 2 - 3, 1, light);
-    }
-    shine(200, y - 14, 2, white);
-    // Porcelain shell with shaded bevel
-    pill(154, y, 92, 62, 18, ink);
-    pill(156, y + 2, 88, 57, 16, 0x8767ce);
-    pill(157, y + 2, 86, 53, 16, 0xc4a2fc);
-    pill(159, y + 2, 82, 49, 15, 0xf6eaff);
-    pill(165, y + 3, 65, 11, 5, white);
-    box(180, y + 6, 18, 2, 0xd7cbff);
-    for (int k : {0, 1}) {
-        int x = k ? 239 : 147;
-        pill(x, y + 19, 14, 30, 6, ink);
-        pill(x + 2, y + 21, 10, 25, 4, 0x7444bb);
-        pill(x + 3, y + 22, 8, 19, 3, 0xc69aff);
-        box(x + 5, y + 25, 4, 12, light);
-        box(x + 6, y + 26, 2, 8, white);
-        if (listen || talk) {
-            int h = 4 + int(6 + 6 * sinf(ms * .012f + k));
-            for (int i = 0; i < 3; i++)
-                pill((k ? 256 : 141) + (k ? i : -i) * 5, y + 31 - h / 2 + i, 3, h + 1 - 2 * i, 1, light);
+// Native pixel-art, angled silhouettes and deliberately contrasting material planes.
+struct Pt {int x,y;};
+void poly(std::initializer_list<Pt> pts,C color){
+    int ymin=H,ymax=0;for(auto p:pts){ymin=std::min(ymin,p.y);ymax=std::max(ymax,p.y);}
+    for(int y=std::max(0,ymin);y<=std::min(H-1,ymax);y++){
+        int cross[16],n=0;auto a=pts.begin(),b=pts.begin();++b;
+        for(;a!=pts.end();++a,++b){
+            if(b==pts.end())b=pts.begin();
+            if((a->y<=y&&b->y>y)||(b->y<=y&&a->y>y))
+                cross[n++]=a->x+(y-a->y)*(b->x-a->x)/(b->y-a->y);
+            if(n>=16)break;
         }
+        std::sort(cross,cross+n);
+        for(int i=0;i+1<n;i+=2)box(cross[i],y,cross[i+1]-cross[i]+1,1,color);
     }
-    pill(162, y + 10, 76, 44, 13, 0x9881d1);
-    pill(162, y + 11, 76, 42, 13, ink);
-    pill(165, y + 13, 70, 37, 11, 0x231843);
-    pill(165, y + 16, 70, 34, 10, 0x100c28);
-    line(168, y + 21, 173, y + 16, 2, 0x443469);
-    line(172, y + 21, 176, y + 17, 1, 0x362656);
-    int look = think ? 3 : ((ms / 3000) % 4 == 1 ? -2 : ((ms / 3000) % 4 == 3 ? 2 : 0));
-    for (int k : {0, 1}) {
-        int x = (k ? 215 : 185) + look, cy = y + 31 - (think ? 3 : 0);
-        int h = off || (ms % 3890 < 120 && !err) ? 2 : listen ? 18 : 14;
-        glow(x, cy, 14, light, 118);
-        if (err) {
-            line(x - 4, cy - 4, x + 3, cy + 3, 3, light);
-            line(x + 3, cy - 4, x - 4, cy + 3, 3, light);
-        } else {
-            pill(x - 5, cy - h / 2, 10, h, std::min(5, h / 2), light);
-            if (h > 5) {
-                pill(x - 3, cy - h / 2, 6, h - 2, 3, 0xe3ccff);
-                box(x - 2, cy - h / 2 + 2, 4, 5, white);
-            }
-        }
-        if (!off && !err)
-            box(k ? 221 : 173, y + 39, 6, 2, pink);
-    }
-    int mouth = y + 38;
-    if (think) {
-        for (int k = -1; k <= 1; k++)
-            box(199 + 5 * k, mouth + ((ms / 180) % 3 == k + 1 ? -2 : 0), 3, 3, light);
-    } else if (talk) {
-        pill(195, mouth - 1, 10, 4 + int(2 + 2 * sinf(ms * .024f)), 2, pink);
-    } else if (off || err)
-        box(196, mouth + 1, 8, 2, light);
-    else {
-        box(195, mouth, 2, 3, 0xe8deff);
-        box(203, mouth, 2, 3, 0xe8deff);
-        box(197, mouth + 2, 6, 2, 0xe8deff);
-    }
-    pill(151, 119, 98, 12, 4, ink);
-    pill(153, 118, 94, 10, 3, 0x9270bd);
-    box(155, 126, 90, 2, 0x553680);
-    for (int j = 0; j < 2; j++)
-        for (int i = 0; i < 12; i++)
-            box(158 + i * 7 + j * 2, 119 + j * 4, 5, 3, 0xd9b9fa);
-    for (int k : {0, 1}) {
-        int x = k ? 215 : 162, hand = 109 - ((think || talk) ? ((ms / 160 + k) % 2) * 3 : 0);
-        pill(x, hand, 23, 14, 6, ink);
-        pill(x + 2, hand + 1, 19, 11, 5, 0xbf97e9);
-        pill(x + 3, hand + 1, 17, 8, 4, white);
-        box(x + 7, hand + 7, 1, 4, 0x9270d7);
-        box(x + 14, hand + 7, 1, 4, 0x9270d7);
-    }
-    shine(152, 39 + beat, 2 + ((ms / 500) % 2), 0xffbbff);
-    shine(252, 50 - beat, 2, white);
 }
-// Original stylized yellow duck and violet cat, with the same bounded animation region.
-void animal(int ms, Mood mood) {
-    const bool duck = character == 1, speak = mood == Mood::Speaking;
-    const bool listen = mood == Mood::Listening, think = mood == Mood::Processing;
-    const bool off = mood == Mood::Disconnected, err = mood == Mood::Error;
-    const int y = 39 + int(2.5f * sinf(ms * .003f)) + (off ? 5 : 0);
-    const C body = duck ? 0xffd437 : 0xc7a1eb;
-    const C shade = duck ? 0xd98918 : 0x8563b1;
-    const C highlight = duck ? 0xffef90 : 0xe6ceff;
-    const C signal = err ? 0xff6585 : listen ? 0x4bf7db : 0xad83ff;
-    pill(153, 116, 94, 12, 6, 0x2b1d44);
-    // Tail and body, with subtle wing/tail motion when speaking.
-    int sway = speak ? (ms / 180 % 2) * 5 : 0;
-    if (duck) {
-        pill(225, 86 - sway, 30, 25, 10, ink);
-        pill(227, 88 - sway, 25, 20, 8, shade);
-        pill(156, 77, 88, 43, 19, ink);
-        pill(158, 79, 84, 39, 18, shade);
-        pill(161, 80, 78, 34, 16, body);
-        pill(211, 87 - sway, 27, 21, 9, shade);
-        pill(213, 86 - sway, 22, 18, 8, highlight);
-        pill(170, 115, 25, 9, 4, 0xf78a29);
-        pill(205, 115, 25, 9, 4, 0xf78a29);
-        pill(164, y, 71, 65, 27, ink);
-        pill(166, y + 2, 67, 60, 25, shade);
-        pill(168, y + 3, 63, 54, 23, body);
-        // Sunlit feather tuft, crown and a small soft cheek patch.
-        line(195, y + 2, 190, y - 6, 3, shade);
-        line(197, y + 2, 199, y - 8, 3, body);
-        line(200, y + 2, 207, y - 4, 3, highlight);
-        pill(177, y + 6, 36, 10, 5, highlight);
-        pill(178, y + 38, 10, 5, 2, 0xffb762);
-        pill(214, y + 38, 10, 5, 2, 0xffb762);
-    } else {
-        pill(226, 86 - sway, 29, 17, 8, ink);
-        pill(229, 88 - sway, 23, 12, 6, shade);
-        pill(165, 84, 70, 36, 15, ink);
-        pill(167, 86, 66, 32, 14, body);
-        for (int k : {0, 1}) {
-            int x = k ? 216 : 168;
-            for (int i = 0; i < 25; i++) {
-                int w = i / 2 + 1;
-                box(x - w / 2, y - 13 + i, w, 1, ink);
-                if (i > 4) box(x - w / 2 + 1, y - 13 + i, std::max(0, w - 2), 1, shade);
-            }
-        }
-        pill(160, y + 6, 80, 56, 22, ink);
-        pill(162, y + 8, 76, 52, 20, body);
-        pill(174, y + 10, 47, 9, 4, highlight);
-        pill(168, 109, 27, 13, 6, highlight);
-        pill(205, 109, 27, 13, 6, highlight);
+void block(int x,int y,int w,int h,int d,C front,C top,C side){
+    // Dark silhouette, chamfered top and side faces.
+    poly({{x-1,y-1},{x+d-1,y-d-1},{x+w+d+1,y-d-1},{x+w+d+1,y+h-d+1},{x+w+1,y+h+1},{x-1,y+h+1}},ink);
+    poly({{x,y},{x+d,y-d},{x+w+d,y-d},{x+w,y}},top);
+    poly({{x+w,y},{x+w+d,y-d},{x+w+d,y+h-d},{x+w,y+h}},side);
+    box(x,y,w,h,front);
+    box(x+1,y+1,w-2,1,mix(front,white,95));
+    box(x+1,y+1,1,h-2,mix(front,white,52));
+    box(x+1,y+h-2,w-2,1,mix(front,ink,75));
+}
+void expressions(int x,int y,int ms,Mood mood,C eye,C glowColor,int spacing=18){
+    bool blink=(ms%4300)<125||mood==Mood::Disconnected;
+    bool listen=mood==Mood::Listening,think=mood==Mood::Processing,err=mood==Mood::Error;
+    int look=think?2:((ms/2500)%3==1?-1:0);
+    for(int i=0;i<2;i++){
+        int u=x+i*spacing+look,v=y-(think?2:0);
+        if(err){line(u,v,u+6,v+6,2,glowColor);line(u+6,v,u,v+6,2,glowColor);}
+        else if(blink)box(u,v+5,7,2,eye);
+        else{box(u,v,7,listen?12:9,eye);box(u+1,v+1,2,3,white);}
     }
-    for (int k : {0, 1}) {
-        int x = k ? 215 : 185, cy = y + 30 - (think ? 4 : 0);
-        if (err) {
-            line(x - 4, cy - 4, x + 4, cy + 4, 2, ink);
-            line(x + 4, cy - 4, x - 4, cy + 4, 2, ink);
-        } else {
-            int h = off || ms % 3900 < 120 ? 2 : listen ? 15 : 12;
-            pill(x - 4, cy - h / 2, 8, h, std::min(4, h / 2), ink);
-            if (h > 5) box(x - 2, cy - h / 2 + 2, 3, 3, white);
-        }
-        pill(x - 8, y + 40, 9, 4, 2, duck ? 0xf69651 : pink);
-    }
-    if (duck) {
-        int h = speak ? 8 + int(3 * sinf(ms * .023f)) : 6;
-        pill(184, y + 42, 32, h + 7, 5, 0xa15022);
-        pill(186, y + 41, 28, h + 5, 5, 0xff8d31);
-        box(190, y + 44, 20, 2, 0xffc266);
-        if (speak) {
-            pill(190, y + 48, 20, std::max(2, h - 2), 2, 0x71321e);
-            box(194, y + 50 + h / 3, 12, 2, 0xf9ae64);
-        } else {
-            box(191, y + 49, 18, 1, 0xb45c24);
-        }
-    } else {
-        pill(196, y + 39, 8, 5, 2, 0xb66c9e);
-        if (speak) pill(195, y + 46, 10, 4 + (ms / 170 % 2) * 4, 2, ink);
-        else {
-            line(200, y + 44, 196, y + 48, 1, ink);
-            line(200, y + 44, 204, y + 48, 1, ink);
-        }
-        for (int k : {0, 1}) {
-            int x = k ? 226 : 173;
-            line(x, y + 42, x + (k ? 8 : -8), y + 40, 1, shade);
-            line(x, y + 46, x + (k ? 8 : -8), y + 48, 1, shade);
-        }
-    }
-    if (think) for (int i = 0; i < 3; i++)
-        pill(230 + i * 6, y - 5 - ((ms / 160 % 3 == i) ? 3 : 0), 3, 3, 1, signal);
-    if (listen || speak) {
-        for (int i = 0; i < 3; i++) {
-            int h = 4 + int(4 + 4 * sinf(ms * .013f + i));
-            pill(247 + i * 5, y + 30 - h / 2, 2, h, 1, signal);
-        }
-    }
-    if (off || err) pill(197, 103, 6, 6, 3, off ? 0xaaa0b8 : signal);
+}
+void moodMarks(int ms,Mood mood,int y){
+    C c=mood==Mood::Error?0xff657e:0x74eddd;
+    if(mood==Mood::Processing)for(int i=0;i<3;i++)box(245+i*5,y-(ms/170%3==i?3:0),3,3,0xd7b9ff);
+    if(mood==Mood::Speaking||mood==Mood::Listening)
+        for(int i=0;i<3;i++){int h=4+int(4*(1+sinf(ms*.013f+i)));box(247+i*5,y+20-h/2,2,h,c);}
+    if(mood==Mood::Disconnected||mood==Mood::Error)pill(246,111,6,6,3,mood==Mood::Error?0xff779d:0xaaa0b8);
+}
+void robot(int ms,Mood mood){
+    int bob=int(sinf(ms*.003f)*1.5f), y=44+bob;
+    C steel=0xa6b3c9,whiteMetal=0xe6edf5,shade=0x53677f,indigo=0x273454;
+    C light=mood==Mood::Error?0xff657e:mood==Mood::Disconnected?0xa4adc1:0x79eddf;
+    pill(161,119,82,6,3,0x241633);
+    block(174,108,18,13,7,shade,steel,0x35475f);
+    block(205,108,18,13,7,shade,steel,0x35475f);
+    block(175,86,47,30,8,steel,whiteMetal,shade);
+    block(163,89+(ms/180%2&&mood==Mood::Speaking?2:0),11,25,5,0x7488a3,steel,shade);
+    block(226,87,11,25,5,0x7488a3,steel,shade);
+    box(185,95,24,14,indigo);box(188,98,18,8,0x18273e);
+    box(190,101,14,2,light);box(194,104,4,2,0xc1fcf0);
+    block(169,y+17,63,42,12,0xd6e1ec,0xf5faff,0x647992);
+    block(160,y+26,10,22,6,0x65778f,0xb3c3d8,0x394760);
+    block(232,y+25,9,23,5,0x53667d,0x9aacc5,0x2e4057);
+    box(164,y+30,3,12,light);box(235,y+30,3,12,light);
+    pill(174,y+21,53,32,7,0x19253c);
+    pill(176,y+23,49,28,6,0x0a1325);
+    line(179,y+26,185,y+23,1,0x4e7186);
+    expressions(185,y+30,ms,mood,light,light,23);
+    int mouth=mood==Mood::Speaking?3+(ms/130%3):2;
+    box(196,y+43,10,mouth,light);
+    block(197,y+12,4,7,2,steel,whiteMetal,shade);
+    block(195,y+9,9,5,3,light,0xe4fff8,0x3f9c9a);
+    moodMarks(ms,mood,y+12);
+}
+void duck(int ms,Mood mood){
+    int y=43+int(1.5f*sinf(ms*.003f));int wing=mood==Mood::Speaking?ms/170%2*3:0;
+    const C gold=0xf5bc35,light=0xffdf72,shade=0xb77723,beak=0xe98037;
+    pill(160,119,86,6,3,0x281b36);
+    block(173,109,20,12,8,beak,0xffb250,0xb34d20);
+    block(207,109,20,12,8,beak,0xffb250,0xb34d20);
+    poly({{224,92},{246,81},{253,88},{242,104},{224,110}},shade);
+    block(169,85,60,31,10,gold,light,shade);
+    poly({{177,91},{208,93},{198,109},{179,111},{173,100}},0xe19d2b);
+    poly({{180,92},{204,95-wing},{194,104},{179,105}},light);
+    block(167,y+4,58,52,17,gold,0xffe79a,shade);
+    // Feather steps make the top silhouette recognisably duck-like.
+    poly({{178,y-1},{184,y-11},{191,y-5},{199,y-12},{204,y-4},{215,y-5},{211,y+5}},gold);
+    box(181,y+11,25,3,0xffe79a);box(173,y+18,2,19,0xffd45d);
+    expressions(180,y+21,ms,mood,0x442b26,0x733630,26);
+    box(176,y+34,6,3,0xeb9551);box(211,y+34,6,3,0xeb9551);
+    block(182,y+39,36,mood==Mood::Speaking?10+(ms/130%2)*4:10,8,beak,0xffb455,0xb95a25);
+    box(185,y+46,30,2,0x9d4922);box(191,y+42,20,2,0xffce7e);
+    moodMarks(ms,mood,y+4);
+}
+void cat(int ms,Mood mood){
+    int y=47+int(1.4f*sinf(ms*.003f));int tail=int(sinf(ms*.005f)*3);
+    const C fur=0x8997af,light=0xc6d0e0,shade=0x515f7c,dark=0x293952;
+    pill(159,119,86,6,3,0x281b36);
+    // Bent tail, independent of the head and body.
+    poly({{222,107},{239,104},{247,94-tail},{247,80-tail},{254,78-tail},{255,97-tail},{246,111},{225,116}},shade);
+    box(248,81-tail,5,8,light);
+    block(171,86,55,31,11,fur,light,shade);
+    block(172,107,21,14,5,light,0xe4edf4,shade);
+    block(207,107,21,14,5,light,0xe4edf4,shade);
+    poly({{166,y+12},{165,y-15},{185,y-1},{192,y+12}},shade);
+    poly({{205,y+10},{226,y-15},{234,y+7},{224,y+17}},shade);
+    poly({{170,y+3},{170,y-9},{183,y+2}},0xe8a3a8);
+    poly({{215,y+2},{224,y-8},{228,y+4}},0xe8a3a8);
+    block(164,y+7,67,42,13,fur,light,shade);
+    box(187,y+9,4,10,dark);box(197,y+9,4,8,dark);box(207,y+9,4,10,dark);
+    expressions(178,y+21,ms,mood,0x193343,0x4a5975,29);
+    box(178,y+24,7,1,0x7be4c8);box(207,y+24,7,1,0x7be4c8);
+    pill(182,y+33,26,13,5,0xe0e3e7);
+    box(192,y+34,7,3,0xb97083);box(195,y+37,1,3,dark);
+    if(mood==Mood::Speaking)pill(192,y+41,8,3+(ms/140%2)*3,2,dark);
+    else{line(195,y+39,191,y+41,1,dark);line(195,y+39,199,y+41,1,dark);}
+    for(int i=0;i<2;i++){line(179,y+37+i*4,168,y+34+i*6,1,light);line(212,y+37+i*4,223,y+34+i*6,1,light);}
+    moodMarks(ms,mood,y+4);
 }
 #ifndef ARDUINO
 // Minecraft UV atlas: sample the user's own texels; never infer or redraw facial features.
@@ -546,7 +465,8 @@ void assistant(int ms, Mood mood) {
     if (character == 3 && textureHeight) { blockAvatar(ms,mood); return; }
 #endif
     if (character == 0) robot(ms, mood);
-    else animal(ms, mood);
+    else if(character==1) duck(ms,mood);
+    else cat(ms,mood);
 }
 void digits(int h, int m) {
     static const char* maps[] = {"6999996", "2622227", "691248f", "e11611e", "1359f11",
@@ -590,6 +510,7 @@ void live(uint32_t t, Mood state) {
     expand(105, 0, 270, 132);
 }
 } // namespace
+void setTheme(int theme){requestedTheme=theme;}
 void setCharacter(int selected) {
 #ifndef ARDUINO
     character = selected==3&&!textureHeight?0:std::clamp(selected, 0, textureHeight ? 3 : 2);
@@ -631,8 +552,14 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
         desc.header.stride = W * 4;
         desc.data = (const uint8_t*)screen;
         desc.data_size = W * H * 8;
-        room();
-        memcpy(base, work, W * H * 2);
+    }
+    if(roomTheme!=requestedTheme){
+        room();roomTheme=requestedTheme;
+        if(roomTheme)for(int i=0;i<W*H;i++){
+            unsigned v=work[i];C c=((v&0xf800)<<8)|((v&0x7e0)<<5)|((v&31)<<3);
+            work[i]=rgb(UI::themeColor(c));
+        }
+        memcpy(base,work,W*H*2);
     }
     memcpy(work, base, W * H * 2);
     if (showTime)
@@ -654,7 +581,7 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
     small.header.stride = 128;
     small.data = (const uint8_t*)face;
     small.data_size = sizeof(face);
-    box(136, 12, 128, 110, 0x0d0918);
+    box(136,12,128,112,UI::themeColor(0x0d0918));
     assistant(ms % 120000, state);
     for (int y = 0; y < 54; y++)
         for (int x = 0; x < 64; x++) {
@@ -665,42 +592,29 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
     return &small;
 }
 const lv_image_dsc_t* portrait(int selected) {
-    // Distinct, stable buffers allow all three previews to coexist on screen.
-    static Pixel faces[4][64 * 54];
-    static lv_image_dsc_t cards[4]{};
-    #ifndef ARDUINO
-    selected = std::clamp(selected, 0, textureHeight?3:2);
-#else
-    selected = std::clamp(selected, 0, 2);
-#endif
 #ifndef ARDUINO
-    // Custom preview is drawn at native resolution (128 x 112), not a blurry enlargement
-    // of the 64 x 54 conversation thumbnail. Own buffer keeps gallery images independent.
-    if(selected==3){
-        static Pixel native[128*112];
-        static lv_image_dsc_t custom{};
-        if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;
-        box(136,12,128,112,0x0d0918);
-        blockAvatar(900,Mood::Idle);
-        for(int y=0;y<112;y++)memcpy(native+y*128,work+(y+12)*W+136,128*sizeof(Pixel));
-        custom.header.magic=LV_IMAGE_HEADER_MAGIC;
-        custom.header.cf=LV_COLOR_FORMAT_RGB565;
-        custom.header.w=128;custom.header.h=112;custom.header.stride=256;
-        custom.data=reinterpret_cast<const uint8_t*>(native);custom.data_size=sizeof(native);
-        return &custom;
-    }
+    selected=std::clamp(selected,0,textureHeight?3:2);
+#else
+    selected=std::clamp(selected,0,2);
 #endif
-    auto& card = cards[selected];
-    if (!card.data) {
-        int old = character;
-        character = selected;
-        const auto* image = avatar(900, Mood::Idle);
-        character = old;
-        if (!image) return nullptr;
-        card = *image;
-        memcpy(faces[selected], image->data, sizeof(faces[selected]));
-        card.data = reinterpret_cast<const uint8_t*>(faces[selected]);
+    static Pixel* faces[4]{};
+    static lv_image_dsc_t cards[4]{};
+    if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;
+    if(!faces[selected]){
+#ifdef ARDUINO
+        faces[selected]=(Pixel*)ps_malloc(128*112*sizeof(Pixel));
+#else
+        faces[selected]=(Pixel*)malloc(128*112*sizeof(Pixel));
+#endif
+        if(!faces[selected])return nullptr;
     }
+    int old=character;character=selected;
+    box(136,12,128,112,UI::themeColor(0x0d0918));assistant(900,Mood::Idle);character=old;
+    for(int y=0;y<112;y++)memcpy(faces[selected]+y*128,work+(y+12)*W+136,128*sizeof(Pixel));
+    auto& card=cards[selected];card.header.magic=LV_IMAGE_HEADER_MAGIC;
+    card.header.cf=LV_COLOR_FORMAT_RGB565;card.header.w=128;card.header.h=112;card.header.stride=256;
+    card.data=reinterpret_cast<const uint8_t*>(faces[selected]);card.data_size=128*112*2;
+    lv_image_cache_drop(&card);
     return &card;
 }
 void animate(lv_obj_t* view, uint32_t ms, Mood state) {

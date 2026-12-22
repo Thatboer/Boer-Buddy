@@ -124,6 +124,45 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             serve("192.168.1.1", 0, set(), self.host.service)
 
+    def test_per_app_volume_only(self):
+        from app_volume import apply_sessions, executable_for_source
+        from types import SimpleNamespace
+        class Volume:
+            def __init__(self, value): self.value=value;self.calls=[]
+            def GetMasterVolume(self): return self.value
+            def SetMasterVolume(self,value,context): self.value=value;self.calls.append(value)
+        spotify, spotify2, other = Volume(.35),Volume(.45),Volume(.8)
+        sessions=[SimpleNamespace(Process=SimpleNamespace(name=lambda:"Spotify.exe"),SimpleAudioVolume=spotify),
+                  SimpleNamespace(Process=SimpleNamespace(name=lambda:"spotify.exe"),SimpleAudioVolume=spotify2),
+                  SimpleNamespace(Process=SimpleNamespace(name=lambda:"chrome.exe"),SimpleAudioVolume=other)]
+        source="SpotifyAB.SpotifyMusic_abcd!Spotify"
+        self.assertEqual(executable_for_source(source),"spotify.exe")
+        self.assertEqual(apply_sessions(sessions,source),40)
+        self.assertEqual(apply_sessions(sessions,source,5),45)
+        self.assertEqual(spotify.calls,[.45]);self.assertEqual(spotify2.calls,[.45]);self.assertEqual(other.calls,[])
+        self.assertEqual(apply_sessions(sessions,source,-100),0)
+        self.assertIsNone(apply_sessions(sessions,"unmatched"))
+        media=Media()
+        with patch("boer_pc.sys.platform","win32"),patch.object(media,"windows_media",return_value={"source":source,"media_ready":True,"result":""}),patch("boer_pc.windows_app_volume",return_value=None) as vol,patch.object(media,"media_key") as keys:
+            self.assertEqual(media.status("louder",source)["result"],"App volume unavailable")
+            vol.assert_called_once_with(source,5);keys.assert_not_called()
+            vol.reset_mock()
+            # Use a fresh response: the status dict receives the result.
+            media.windows_media.return_value={"source":source,"media_ready":True,"result":""}
+            self.assertEqual(media.status("quieter","other.exe")["result"],"Player changed; try again")
+            vol.assert_called_once_with(source,0);keys.assert_not_called()
+
+    def test_deck_launch_disabled_and_whitelist(self):
+        media=Media()
+        with patch("boer_pc.sys.platform","win32"),patch.object(media,"windows_media",return_value={"source":"","media_ready":False}),patch("boer_pc.subprocess.Popen") as launch:
+            self.assertEqual(media.status("calculator")["result"],"PC app launching is not enabled")
+            launch.assert_not_called()
+            media.deck_apps=True
+            self.assertEqual(media.status("notepad")["result"],"Opened notepad")
+            self.assertTrue(str(launch.call_args.args[0][0]).lower().endswith("system32/notepad.exe") or str(launch.call_args.args[0][0]).lower().endswith("system32\\notepad.exe"))
+            self.assertFalse(launch.call_args.kwargs["shell"])
+            with self.assertRaises(ValueError):media.status("powershell")
+            
     def test_accounting(self):
         status = self.call("/status")
         self.assertEqual(status["track"], "Track 1")

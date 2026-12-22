@@ -1,7 +1,14 @@
 #include "widgets.hpp"
 #include <deque>
+#include <algorithm>
+#include <cmath>
 namespace UI {
 namespace {
+int activeTheme=0;
+constexpr Color primary[]={0x8f00ff,0x245de1,0x147c53,0xc33848,0xa57408,0xbb531b,0x087b87};
+constexpr Color bright[]={0xbf8aff,0x91bdff,0x88e5af,0xff9ca8,0xffdb77,0xffb17a,0x86e3eb};
+constexpr float hues[]={274,215,148,351,46,24,186};
+const char* themeNames[]={"Purple","Blue","Green","Red","Yellow","Orange","Cyan"};
 std::deque<Fn> actions;
 std::deque<lv_image_dsc_t> images;
 const lv_font_t* font(int n) {
@@ -21,6 +28,28 @@ const lv_font_t* font(int n) {
     }
 }
 } // namespace
+void setTheme(int index){activeTheme=std::clamp(index,0,6);}
+int themeIndex(){return activeTheme;}
+const char* themeName(int index){return themeNames[std::clamp(index,0,6)];}
+Color themeSwatch(int index){return bright[std::clamp(index,0,6)];}
+Color themeColor(Color c) {
+    if(!activeTheme || c>0xffffff || c==good || c==bad) return c;
+    if(c==accent) return primary[activeTheme];
+    if(c==violet) return bright[activeTheme];
+    // Recolour the purple surfaces and accents, not actual status colours or artwork.
+    float r=((c>>16)&255)/255.f,g=((c>>8)&255)/255.f,b=(c&255)/255.f;
+    float high=std::max({r,g,b}),low=std::min({r,g,b}),d=high-low;
+    if(d<.025f || high<=0) return c;
+    float h=high==r?60.f*fmodf((g-b)/d,6.f):high==g?60.f*((b-r)/d+2):60.f*((r-g)/d+4);
+    if(h<0)h+=360;
+    if(h<239||h>321) return c;
+    h=hues[activeTheme]+(h-274)*.22f;
+    if(h>=360)h-=360;if(h<0)h+=360;
+    float x=d*(1-fabsf(fmodf(h/60.f,2.f)-1));float nr=0,ng=0,nb=0;
+    switch(int(h/60)){case 0:nr=d;ng=x;break;case 1:nr=x;ng=d;break;case 2:ng=d;nb=x;break;
+    case 3:ng=x;nb=d;break;case 4:nr=x;nb=d;break;default:nr=d;nb=x;}
+    return (Color((nr+low)*255+.5f)<<16)|(Color((ng+low)*255+.5f)<<8)|Color((nb+low)*255+.5f);
+}
 std::string displayText(const std::string& s, int size) {
     std::string result;
     result.reserve(s.size());
@@ -176,23 +205,7 @@ Obj list(Obj p, int x, int y, int w, int h) {
     return o;
 }
 void logo(Obj p) {
-    static const char* lines[] = {"     ##     ", "      #     ", "  ########  ", " ########## ",
-                                  "##        ##", "##  #  #  ##", "##  #  #  ##", " #        # ",
-                                  "  ########  ", "    ####    "};
-    for (int j = 0; j < 10; j++)
-        for (int i = 0; i < 12;) {
-            if (lines[j][i] != '#') {
-                i++;
-                continue;
-            }
-            int a = i++;
-            while (i < 12 && lines[j][i] == '#')
-                i++;
-            rect(p, 24 + a * 3, 13 + 3 * j, 3 * (i - a), 3, j == 0 ? 0xf39dff : violet);
-        }
-    auto l = label(p, 72, 13, 0, "BOER", 24);
-    lv_obj_set_style_text_letter_space(l, 2, 0);
-    label(p, 157, 13, 0, "AI", 24, violet);
+    label(p,24,13,0,"BOER Buddy",24,fg);
 }
 } // namespace UI
 

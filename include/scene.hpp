@@ -4,6 +4,7 @@
 enum class Mood { Idle, Listening, Processing, Speaking, Disconnected, Error };
 namespace Scene {
 void setCharacter(int character);
+void setTheme(int theme);
 #ifndef ARDUINO
 bool setSkin(const uint8_t* rgba, int w, int h);
 bool hasSkin();

@@ -21,7 +21,7 @@ struct {
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false;
 HWND window;
-HANDLE companionProcess=nullptr, companionJob=nullptr;
+HANDLE companionProcess=nullptr, companionJob=nullptr, authProcess=nullptr;
 RECT contentRect(HWND hwnd) {
     RECT r{};
     GetClientRect(hwnd, &r);
@@ -54,37 +54,35 @@ void paint(lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
         memcpy(&pixels[y][a->x1], bytes, n * 2);
         bytes += n * 2;
     }
-    // Scaled/letterboxed window: map the damaged LVGL area into client coordinates.
-    RECT c = contentRect(window);
-    int w = c.right - c.left, h = c.bottom - c.top;
-    RECT r{c.left + a->x1 * w / 800, c.top + a->y1 * h / 480,
-           c.left + ((a->x2 + 1) * w + 799) / 800,
-           c.top + ((a->y2 + 1) * h + 479) / 480};
-    InvalidateRect(window, &r, FALSE);
+    // Accumulate all LVGL strips, then invalidate once. Never expose an intermediate strip.
+    if(lv_display_flush_is_last(d)) InvalidateRect(window,nullptr,FALSE);
     lv_display_flush_ready(d);
 }
-// Share the exact drawing path with Windows' client-window capture support.
-void paintClient(HWND w, HDC dc) {
-    RECT client{};
-    GetClientRect(w, &client);
-    FillRect(dc, &client, reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    auto c = contentRect(w);
-    int dw = c.right - c.left, dh = c.bottom - c.top;
-    SetStretchBltMode(dc, COLORONCOLOR);
-    if (dw > 0 && dh > 0)
-        StretchDIBits(dc, c.left, c.top, dw, dh, 0, 0, 800, 480, pixels,
-                      reinterpret_cast<BITMAPINFO*>(&bitmap), DIB_RGB_COLORS, SRCCOPY);
-    if (brightness < 100 && dw > 0 && dh > 0) {
-        BLENDFUNCTION f{AC_SRC_OVER, 0, (BYTE)(255 - 255 * brightness / 100), 0};
-        HDC dim = CreateCompatibleDC(dc);
-        auto b = CreateCompatibleBitmap(dc, 1, 1);
-        auto old = SelectObject(dim, b);
-        SetPixel(dim, 0, 0, 0);
-        AlphaBlend(dc, c.left, c.top, dw, dh, dim, 0, 0, 1, 1, f);
-        SelectObject(dim, old);
-        DeleteObject(b);
-        DeleteDC(dim);
+// Compose the entire scaled and dimmed frame OFFSCREEN, then present it atomically.
+// Screen recorders must never see a cleared dirty rectangle between GDI operations.
+void paintClient(HWND w,HDC dc){
+    RECT client{};GetClientRect(w,&client);
+    int width=client.right,height=client.bottom;
+    if(width<=0||height<=0)return;
+    HDC mem=CreateCompatibleDC(dc);if(!mem)return;
+    HBITMAP frame=CreateCompatibleBitmap(dc,width,height);
+    if(!frame){DeleteDC(mem);return;}
+    HGDIOBJ old=SelectObject(mem,frame);
+    FillRect(mem,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    auto c=contentRect(w);int dw=c.right-c.left,dh=c.bottom-c.top;
+    SetStretchBltMode(mem,COLORONCOLOR);
+    if(dw>0&&dh>0)StretchDIBits(mem,c.left,c.top,dw,dh,0,0,800,480,pixels,
+        reinterpret_cast<BITMAPINFO*>(&bitmap),DIB_RGB_COLORS,SRCCOPY);
+    if(brightness<100&&dw>0&&dh>0){
+        BLENDFUNCTION f{AC_SRC_OVER,0,(BYTE)(255-255*brightness/100),0};
+        HDC dim=CreateCompatibleDC(mem);
+        auto b=CreateCompatibleBitmap(mem,1,1);
+        if(dim&&b){auto prev=SelectObject(dim,b);SetPixel(dim,0,0,0);
+            AlphaBlend(mem,c.left,c.top,dw,dh,dim,0,0,1,1,f);SelectObject(dim,prev);}
+        if(b)DeleteObject(b);if(dim)DeleteDC(dim);
     }
+    BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
+    SelectObject(mem,old);DeleteObject(frame);DeleteDC(mem);
 }
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
@@ -138,6 +136,7 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if(companionProcess){CloseHandle(companionProcess);companionProcess=nullptr;}
         PostQuitMessage(0);
         return 0;
+    case WM_ERASEBKGND:return 1;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);
@@ -162,6 +161,7 @@ bool chatgptConnect() {
         SetForegroundWindow(existing);
         return true;
     }
+    if(authProcess){if(WaitForSingleObject(authProcess,0)==WAIT_TIMEOUT)return true;CloseHandle(authProcess);authProcess=nullptr;}
     wchar_t path[32768];
     DWORD n = GetModuleFileNameW(nullptr, path, 32768);
     if (!n || n >= 32768)
@@ -172,8 +172,11 @@ bool chatgptConnect() {
         return false;
     dir.resize(slash);
     std::wstring helper = dir + L"\\BOER-ChatGPT.exe";
-    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", helper.c_str(), nullptr,
-                                                   dir.c_str(), SW_SHOWNORMAL)) > 32;
+    SHELLEXECUTEINFOW request{};request.cbSize=sizeof(request);
+    request.fMask=SEE_MASK_NOCLOSEPROCESS;request.lpFile=helper.c_str();
+    request.lpDirectory=dir.c_str();request.lpVerb=L"open";request.nShow=SW_SHOWNORMAL;
+    if(!ShellExecuteExW(&request))return false;
+    authProcess=request.hProcess;return true;
 }
 
 bool startCompanion() {
@@ -191,7 +194,7 @@ bool startCompanion() {
     if(slash==std::wstring::npos)return false;
     dir.resize(slash);
     auto exe=dir+L"\\BOER-PC.exe";
-    std::wstring args=L"\""+exe+L"\" --port 8768 --windows-voice --parent-pid "+std::to_wstring(GetCurrentProcessId());
+    std::wstring args=L"\""+exe+L"\" --port 8768 --windows-voice --deck-apps --parent-pid "+std::to_wstring(GetCurrentProcessId());
     STARTUPINFOW si{};si.cb=sizeof(si);
     PROCESS_INFORMATION pi{};
     if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW|CREATE_SUSPENDED,
@@ -318,7 +321,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     DWORD style = WS_OVERLAPPEDWINDOW;
     RECT r{0, 0, 800, 480};
     AdjustWindowRect(&r, style, FALSE);
-    window = CreateWindowW(w.lpszClassName, L"BOER AI   /   CrowPanel Simulator", style, CW_USEDEFAULT,
+    window = CreateWindowW(w.lpszClassName, L"BOER Buddy / CrowPanel Simulator", style, CW_USEDEFAULT,
                            CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
                            nullptr);
     if (!window)
