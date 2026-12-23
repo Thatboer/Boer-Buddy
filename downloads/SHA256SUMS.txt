@@ -1,0 +1,2 @@
+ba7c6b1016c7a44112e272ac6acaf578fe4f7d8288d2a95a1b62ae3079776efe  BOER-Buddy-Windows-12.zip
+470f25e7be27241ef8ffec1e854d0f561ed7d8d69e01fb352db881eea89b3f1d  BOER-Buddy-CrowPanel-12.zip
