@@ -11,6 +11,7 @@
 #include <iostream>
 #include <thread>
 #include <algorithm>
+#include <cmath>
 #include <set>
 using namespace std;
 namespace {
@@ -293,16 +294,18 @@ void navTest() {
     click(590,180,"Desk clock");click(200,350);check(decode(style,saved)&&style.deskClockStyle==4,"new modern desk clock saved");
     click(44,90,"Desk & clock");click(44,90,"Display");click(70,445,"Desk");snap("Modern-Desk");
     click(750,28,"Settings");click(620,91,"Theme");
-    for(int i=0;i<UI::themeCount;i++){
-        click(24+(i%4)*191+89,126+(i/4)*91+40);
-        Settings th;check(decode(th,saved)&&th.theme==i,"theme persisted");
-        snap("Theme-"+to_string(i));
+    for(int slot=0;slot<UI::themeCount;slot++){
+        const int id=UI::themeDisplayOrder[slot];
+        click(24+(slot%4)*191+89,126+(slot/4)*91+40);
+        Settings th;check(decode(th,saved)&&th.theme==id&&UI::themeIndex()==id,"rainbow swatch selects and persists stable theme ID");
+        snap("Theme-"+to_string(id));
     }
+    click(24+191+89,166); // copper is the second rainbow slot, stable ID 11
     click(46,90,"Settings");click(72,450,"Desk");
     snap("Copper-Desk");
     click(682,31,"Saver");snap("Copper-Saver");
     click(396,244,"Desk");
-    click(750,28,"Settings");click(620,91,"Theme");click(100,180);click(46,90,"Settings");
+    click(750,28,"Settings");click(620,91,"Theme");click(100,350);click(46,90,"Settings"); // Electric Violet in the third row
     click(73,451,"Desk");
     x = 664;
     y = 372;
@@ -427,6 +430,34 @@ int main(int argc, char** argv) {
           "reject embedded credentials");
     Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=10;themeTest.roomStyle=4;themeTest.chimeVolume=35;
     check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.deskClockStyle==1&&themeReload.background==10&&themeReload.roomStyle==4&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
+    // Theme IDs remain stable while the user-facing palette follows hue order.
+    const int expectedOrder[]={3,11,5,4,10,2,6,1,0,9,7,8};
+    const char* expectedNames[]={"Electric Violet","Blue","Green","Red","Yellow","Orange","Cyan","Rose","Slate","Lavender","Lime","Copper"};
+    auto luminance=[](unsigned color){
+        float l=0;const float weights[]={.2126f,.7152f,.0722f};
+        for(int i=0;i<3;i++){float x=((color>>(16-8*i))&255)/255.f;l+=weights[i]*(x<=.04045f?x/12.92f:powf((x+.055f)/1.055f,2.4f));}
+        return l;
+    };
+    auto contrast=[&](unsigned a,unsigned b){float x=luminance(a),y=luminance(b);return (max(x,y)+.05f)/(min(x,y)+.05f);};
+    set<unsigned> uniqueSwatches,uniqueSurfaces;
+    for(int slot=0;slot<UI::themeCount;slot++){
+        const int id=UI::themeDisplayOrder[slot];
+        check(id==expectedOrder[slot]&&string(UI::themeName(id))==expectedNames[id],"rainbow order preserves theme identity");
+        UI::setTheme(id);
+        check(UI::themeIndex()==id&&UI::themeColor(UI::violet)==UI::themeSwatch(id),"selected theme uses its exact swatch");
+        uniqueSwatches.insert(UI::themeSwatch(id));uniqueSurfaces.insert(UI::themeColor(UI::panel));
+        check(contrast(UI::themeColor(UI::fg),UI::themeColor(UI::accent))>=4.5f,"button text contrast");
+        check(contrast(UI::themeColor(UI::violet),UI::themeColor(UI::soft))>=4.5f,"accent contrast on soft surface");
+        check(contrast(UI::themeColor(UI::dim),UI::themeColor(UI::panel))>=4.5f,"secondary text contrast");
+        check(UI::themeColor(UI::good)==UI::good&&UI::themeColor(UI::bad)==UI::bad,"status color semantics unchanged");
+        Settings storedTheme,reloadedTheme;storedTheme.theme=id;storedTheme.deckColors[0]=id+1;
+        check(decode(reloadedTheme,encode(storedTheme))&&reloadedTheme.theme==id&&reloadedTheme.deckColors[0]==id+1,"theme and deck color IDs survive reload");
+    }
+    check(uniqueSwatches.size()==UI::themeCount&&uniqueSurfaces.size()==UI::themeCount,"distinct swatches and UI material families");
+    auto cyan=UI::themeSwatch(6),green=UI::themeSwatch(2),blue=UI::themeSwatch(1);
+    check((cyan&255)>((cyan>>8)&255)&&((cyan>>8)&255)>((cyan>>16)&255)+120,"cyan is electric blue-cyan rather than green");
+    check(((green>>8)&255)>(green&255)&&((blue&255)-((blue>>8)&255))>70,"green and blue remain distinct");
+    UI::setTheme(0);check(UI::themeColor(UI::accent)==0x8f00ff,"Electric Violet remains the original default");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     check(Net::validPanelBase("http://192.168.1.10:8765") &&

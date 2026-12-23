@@ -5,10 +5,28 @@
 namespace UI {
 namespace {
 int activeTheme=0;
-constexpr Color primary[]={0x8f00ff,0x2359ee,0x168553,0xc33848,0xa57408,0xf07019,0x007c91,0xae3d83,0x526074,0x9274e1,0x597e32,0x9b5439};
-constexpr Color bright[]={0xbf8aff,0x72a1ff,0x88e5af,0xff9ca8,0xffdb77,0xffab55,0x5bf0f0,0xffa6d6,0xa0aabb,0xe8d5ff,0xc2e58c,0xdca080};
-constexpr float hues[]={274,221,148,351,46,28,179,325,220,270,85,15};
-const char* themeNames[]={"Purple","Blue","Green","Red","Yellow","Orange","Cyan","Rose","Slate","Lavender","Lime","Copper"};
+// Stable theme IDs: stored settings and deck-color IDs must never be reordered.
+constexpr Color primary[]={0x8f00ff,0x2359ee,0x167f50,0xc33342,0x8b6802,0xa84b08,0x006e9d,0xa52e75,0x46546a,0x7954b9,0x507a10,0x8b4329};
+constexpr Color bright[]={0xbf8aff,0x72a1ff,0x88e5af,0xff6673,0xffdc24,0xffa12c,0x26dcff,0xff82cf,0xaeb9ca,0xe8c7ff,0xcaeb38,0xd39a70};
+constexpr float hues[]={274,221,148,354,49,29,194,326,220,285,83,18};
+const char* themeNames[]={"Electric Violet","Blue","Green","Red","Yellow","Orange","Cyan","Rose","Slate","Lavender","Lime","Copper"};
+// Each material family has intentionally distinct dark surfaces.  This is
+// especially important for the three adjacent cool choices: Green is leaf,
+// Cyan is blue-cyan, and Blue is navy. Slate remains neutral and copper muted.
+constexpr Color surfaces[themeCount][4]={
+    {bg,panel,soft,stroke},
+    {0x071120,0x101e3a,0x1b2c4c,0x2c3c65},
+    {0x08180f,0x14261e,0x1e3829,0x2a4a39},
+    {0x190b11,0x2a171d,0x3d2028,0x542d36},
+    {0x181406,0x2b2412,0x3d3219,0x534425},
+    {0x190d06,0x2d1a10,0x402819,0x593b25},
+    {0x06151e,0x0c2534,0x13384a,0x205267},
+    {0x1a0b1a,0x2e1730,0x422241,0x5b3157},
+    {0x0d1218,0x20262e,0x2f3741,0x434c59},
+    {0x171122,0x2d233b,0x40334f,0x57436a},
+    {0x111906,0x222b13,0x33401c,0x47582a},
+    {0x1a100c,0x2a1c16,0x3a2a21,0x4c382c},
+};
 std::deque<Fn> actions;
 std::deque<lv_image_dsc_t> images;
 const lv_font_t* font(int n) {
@@ -33,9 +51,13 @@ int themeIndex(){return activeTheme;}
 const char* themeName(int index){return themeNames[std::clamp(index,0,themeCount-1)];}
 Color themeSwatch(int index){return bright[std::clamp(index,0,themeCount-1)];}
 Color themeColor(Color c) {
-    if(!activeTheme || c>0xffffff || c==good || c==bad) return c;
+    if(!activeTheme || c>0xffffff || c==good || c==bad || c==fg || c==dim) return c;
     if(c==accent) return primary[activeTheme];
     if(c==violet) return bright[activeTheme];
+    if(c==bg) return surfaces[activeTheme][0];
+    if(c==panel) return surfaces[activeTheme][1];
+    if(c==soft) return surfaces[activeTheme][2];
+    if(c==stroke) return surfaces[activeTheme][3];
     // Recolour the purple surfaces and accents, not actual status colours or artwork.
     float r=((c>>16)&255)/255.f,g=((c>>8)&255)/255.f,b=(c&255)/255.f;
     float high=std::max({r,g,b}),low=std::min({r,g,b}),d=high-low;

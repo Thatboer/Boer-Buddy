@@ -12,6 +12,8 @@ constexpr Color bg = 0x0d0918, panel = 0x1d162e, soft = 0x2a2141, stroke = 0x382
                 violet = 0xbf8aff, fg = 0xf9f6ff, dim = 0xb3a8c9, good = 0x60e4bb, bad = 0xff779d,
                 clear = 0x1000000;
 constexpr int themeCount=12;
+// Rainbow presentation only; saved theme IDs and deck selections are stable.
+inline constexpr int themeDisplayOrder[themeCount]={3,11,5,4,10,2,6,1,0,9,7,8};
 void setTheme(int index);
 int themeIndex();
 const char* themeName(int index);

@@ -734,10 +734,12 @@ void settings() {
 }
 void themePage(){
     title("Color theme",SettingsPage,true);
-    label(root,460,80,310,"Applied across your Buddy",14,dim,LV_TEXT_ALIGN_RIGHT);
-    for(int i=0;i<themeCount;i++){
-        int x=24+(i%4)*191,y=126+(i/4)*91;
+    label(root,460,80,310,"Rainbow palette / all screens",14,dim,LV_TEXT_ALIGN_RIGHT);
+    for(int slot=0;slot<themeCount;slot++){
+        const int i=themeDisplayOrder[slot];
+        int x=24+(slot%4)*191,y=126+(slot/4)*91;
         auto tile=rect(root,x,y,179,83,panel,14);outline(tile,cfg.theme==i?violet:stroke);
+        if(cfg.theme==i)lv_obj_set_style_border_width(tile,2,0);
         // Swatches are the actual color choices, never remapped by the current theme.
         auto sw=rect(tile,14,9,151,35,0,10);
         lv_obj_set_style_bg_color(sw,lv_color_hex(themeSwatch(i)),0);
