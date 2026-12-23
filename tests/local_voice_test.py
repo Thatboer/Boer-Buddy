@@ -62,7 +62,7 @@ class LocalVoiceTests(unittest.TestCase):
     def test_whisper_uses_wav_stdin_cpu_and_no_download(self):
         with tempfile.TemporaryDirectory() as tmp,patch.object(m,"download_file") as download:
             root=Path(tmp);exe=root/"whisper-cli.exe"
-            runner=Mock(return_value=Mock(stdout=b"  Who made you? \n"))
+            runner=Mock(return_value=Mock(stdout=b"  Who made you? \n",stderr=b"read_audio_data: read 32044 bytes from stdin"))
             speech=m.LocalSpeech(root,windows=Mock(),runner=runner)
             with patch.object(speech,"selection",return_value={"stt":"whisper","tts":"windows"}),patch.object(m,"whisper_available",return_value=True),patch.object(m,"_engine_ready",return_value=True),patch.object(m,"_exe",return_value=exe),patch.object(m,"_valid_file",return_value=True):
                 samples=(b"\x00\x03\x00\xfd")*(RATE//2)
@@ -70,12 +70,19 @@ class LocalVoiceTests(unittest.TestCase):
                 args=runner.call_args.args[0];cfg=runner.call_args.kwargs
                 self.assertIn("-ng",args);self.assertEqual(args[args.index("-f")+1],"-")
                 self.assertEqual(args[args.index("-l")+1],"en")
+                # Upstream v1.8.3 stdin must not also be the default output
+                # basename: that disables its segment callback. No output
+                # format can be enabled, otherwise it would write a file.
+                self.assertNotEqual(args[args.index("-of")+1],"-")
+                self.assertTrue(set(args).isdisjoint({"-otxt","-ovtt","-osrt","-owts","-ocsv","-oj","-ojf","-olrc"}))
                 self.assertLessEqual(int(args[args.index("-t")+1]),4)
                 with wave.open(io.BytesIO(cfg["input"]),"rb") as w:
                     self.assertEqual(w.getframerate(),RATE)
                     self.assertEqual(w.readframes(RATE),samples)
                 self.assertEqual(speech.transcribe(b"\0\0"*RATE),"")
                 self.assertEqual(runner.call_count,1)
+                runner.return_value=Mock(stdout=b"",stderr=b"error: failed to read audio file '-'")
+                with self.assertRaisesRegex(AudioError,"Whisper unavailable"):speech.transcribe(samples)
                 runner.side_effect=subprocess.TimeoutExpired("whisper",38)
                 with self.assertRaisesRegex(AudioError,"Whisper unavailable"):speech.transcribe(samples)
             download.assert_not_called()
@@ -113,3 +120,4 @@ if __name__=="__main__":
         m.self_test()
     else:
         unittest.main()
+

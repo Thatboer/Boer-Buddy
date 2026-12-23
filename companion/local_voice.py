@@ -243,10 +243,11 @@ def clean_transcript(text):
 
 class LocalSpeech:
     """Same Speech interface as WindowsSpeech; model subprocesses exit after use."""
-    def __init__(self,root=None,windows=None,runner=subprocess.run,selection_override=None):
+    def __init__(self,root=None,windows=None,runner=subprocess.run,selection_override=None,synthetic_diagnostics=False):
         self.root=Path(root or voice_root());self.windows=windows or WindowsSpeech();self.run=runner
         self.selection_override=validate_selection(**selection_override) if selection_override is not None else None
         self.last_error=""
+        self.synthetic_diagnostics=synthetic_diagnostics
 
     def selection(self): return self.selection_override or load_selection(self.root)
     def backend_status(self):
@@ -274,9 +275,19 @@ class LocalSpeech:
             raise AudioError("Whisper pack incomplete or corrupt; reinstall in PC Manager Voice or select Windows speech")
         exe=_exe(self.root/WHISPER[0],"whisper-cli.exe");model=self.root/"models"/WHISPER_MODEL[0]
         try:
-            result=self.run([str(exe),"-m",str(model),"-f","-","-l","en","-t",str(min(4,os.cpu_count() or 1)),
+            # v1.8.3 defaults output basename to the input filename. With stdin (-),
+            # that disables the stdout segment callback unless an output format is set.
+            # Supply a non-stdin basename without any output-format flags: the callback
+            # stays enabled and upstream creates no transcript/audio files.
+            result=self.run([str(exe),"-m",str(model),"-f","-","-of","boer-no-file-output","-l","en","-t",str(min(4,os.cpu_count() or 1)),
                 "-ng","-np","-nt","-nf"],input=wave_bytes(samples),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                 cwd=exe.parent,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),timeout=38,check=True)
+            diagnostics=result.stderr.decode("utf-8",errors="replace")
+            if self.synthetic_diagnostics:
+                print(f"Whisper synthetic fixture stderr: {diagnostics[-800:]!r}; stdout bytes={len(result.stdout)}",flush=True)
+            # The upstream CLI can exit 0 when it skips an unreadable input.
+            if "failed to read audio file" in diagnostics.lower() or "failed to open audio data" in diagnostics.lower():
+                raise AudioError("Whisper could not read WAV input")
             self.last_error=""
             return clean_transcript(result.stdout.decode("utf-8",errors="replace"))
         except Exception as error:
@@ -322,7 +333,7 @@ def self_test(root=None):
     try:
         for voice in ("john","ljspeech"):
             save_selection("whisper",voice,base)
-            engine=LocalSpeech(base)
+            engine=LocalSpeech(base,synthetic_diagnostics=True)
             started=time.monotonic()
             data=engine.synthesize(phrase)
             assert not engine.last_error,engine.last_error
@@ -332,6 +343,7 @@ def self_test(root=None):
                 samples=w.readframes(count)
             outputs.append(hashlib.sha256(data).hexdigest())
             pcm,_=audioop.ratecv(samples,2,1,rate,RATE,None)
+            print(f"Synthetic {voice}: PCM {len(pcm)//2} samples at {RATE} Hz; signal={has_signal(pcm)}",flush=True)
             text=engine.transcribe(pcm)
             normalized=" ".join(re.findall(r"[a-z]+",text.lower()))
             assert "who made you" in normalized, f"Unexpected transcript for {voice}: {text!r}"
@@ -340,3 +352,4 @@ def self_test(root=None):
         assert outputs[0]!=outputs[1],"Two selected voices must produce different audio"
     finally:
         save_selection(**previous,root=base)
+
