@@ -17,6 +17,10 @@ const assert=require('node:assert/strict');
     await canvas.scrollIntoViewIfNeeded();
     await page.waitForTimeout(700);
     assert(await page.locator('#devlog').count(),'development journal exists');
+    assert.equal(await page.locator('a[href*="github.com"]').count(),0,'no repo links');
+    for(const id of ['windows-setup','flash-guide','usb-guide','integrations-guide','ai-guide','verification']) assert(await page.locator('#'+id).count(),'guide '+id+' exists');
+    for(const file of ['BOER-Buddy-Windows-12.zip','BOER-Buddy-CrowPanel-12.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
+    await page.locator('a[href="#windows-setup"]').first().click(); await page.waitForFunction(()=>document.getElementById('windows-setup').open);await page.locator('.hero-actions a[href="#demo"]').click();await canvas.scrollIntoViewIfNeeded();await page.waitForTimeout(700);
     const point=async(x,y)=>{const b=await canvas.boundingBox();return {x:b.x+x*b.width/800,y:b.y+y*b.height/480};};
     const click=async(x,y)=>{const p=await point(x,y);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.waitForTimeout(95);await page.mouse.up();await page.waitForTimeout(150);};
     const checkPage=async(name)=>{await page.waitForFunction(n=>document.getElementById('buddy-canvas').dataset.page===n,name,{timeout:5000});};
@@ -32,7 +36,7 @@ const assert=require('node:assert/strict');
     await click(466,447);await checkPage('Music');await click(730,447);await checkPage('Deck');await click(196,447);await checkPage('Chat');
     await page.reload();await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});await checkPage('Desk');
     assert.equal(errors.length,0,errors.join('\n'));assert.equal(external.length,0,'simulation must not contact remote services');
-    await page.setViewportSize({width:390,height:844});await canvas.scrollIntoViewIfNeeded(); await page.waitForTimeout(500); const mobile=await canvas.boundingBox();assert(mobile.width<=390&&mobile.height>0);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no mobile horizontal overflow');await page.screenshot({path:'web-test-mobile.png'});
+    await page.setViewportSize({width:390,height:844});await canvas.scrollIntoViewIfNeeded(); await page.waitForTimeout(500); const mobile=await canvas.boundingBox();assert(mobile.width<=390&&mobile.height>0);const overflow=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:innerWidth,els:[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth+2&&e.getBoundingClientRect().width>0).map(e=>[e.tagName,e.id,e.className,String(Math.round(e.getBoundingClientRect().right))]).slice(0,15)}));assert(overflow.w<=overflow.v,JSON.stringify(overflow));await page.screenshot({path:'web-test-mobile.png'});
     console.log('PASS: real native LVGL canvas, navigation, character, focus drag, saver, reload, mobile, offline network boundary');
   }catch(e){console.error('Page errors:',errors);console.error('URL:',page.url());await page.screenshot({path:'web-test-failure.png',timeout:3000}).catch(e=>console.error('Screenshot unavailable:',String(e)));throw e;}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
