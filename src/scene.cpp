@@ -86,11 +86,14 @@ int atmosphereFor(int mode,int hour){
 }
 bool clockVisible=false;
 int clockHour=0,clockMinute=0;
-#ifndef ARDUINO
+#ifdef ARDUINO
+// Allocate the 16 KiB atlas from PSRAM only when a custom skin is used.
+uint8_t* skin=nullptr;
+#else
 uint8_t skin[64 * 64 * 4]{};
+#endif
 int textureHeight = 0;
 bool skinny = false;
-#endif
 int rnd(int n) {
     seed = seed * 1664525u + 1013904223u;
     return (seed >> 8) % n;
@@ -839,7 +842,6 @@ void robotPet(int ms,Mood mood,int kind){
         pill(x+3,hand+1,17,8,4,color);box(x+6,hand+2,11,3,hi);}
     moodMarks(ms,mood,y+2);shine(250,42-bob,2,led);
 }
-#ifndef ARDUINO
 // Minecraft Drops-inspired 2.5D chibi projection.  Each axis-aligned plate
 // samples the original Java skin UV atlas directly.  The head stays upright,
 // with a broad front and a narrow darkened side (no top-plane perspective).
@@ -934,8 +936,6 @@ void skinMarks(int ms,Mood mood){
     if(mood==Mood::Disconnected||mood==Mood::Error)pill(251,117,5,5,2,mood==Mood::Error?0xff779d:0xaaa0b8);
 }
 void blockAvatar(int ms,Mood mood){skinMarks(ms,mood);paintSkin(work,1,ms,mood);}
-
-#endif
 void presenceMarks(int ms,Mood mood) {
     // All marks are inside the established 105..269 x 0..131 dirty region,
     // also inside the avatar crop. No new render targets or dynamic assets.
@@ -972,9 +972,7 @@ void presenceMarks(int ms,Mood mood) {
     }
 }
 void assistant(int ms, Mood mood) {
-#ifndef ARDUINO
     if (character == 3 && textureHeight) { blockAvatar(ms,mood); presenceMarks(ms,mood); return; }
-#endif
     if (character == 0) robot(ms, mood);
     else if(character==1) duck(ms,mood);
     else if(character==4)fox(ms,mood);
@@ -1089,9 +1087,7 @@ void live(uint32_t t, Mood state) {
         int u=ms/160%10;
         dot(115+k*6+int(1.7*sinf((i+u)*.7f)),103-i-u/3,0xd9b3ef);
     }
-#ifndef ARDUINO
     if(character==3&&textureHeight){skinMarks(ms,state);presenceMarks(ms,state);expand(left,0,right,132);paintSkin(screen,2,ms,state);return;}
-#endif
     assistant(ms,state);
     expand(left,0,right,132);
 }
@@ -1101,17 +1097,15 @@ void setTheme(int theme){requestedTheme=theme;}
 void setBackground(int mode){requestedBackground=std::clamp(mode,0,14);}
 void setRoomStyle(int style){requestedRoomStyle=std::clamp(style,0,4);}
 void setCharacter(int selected) {
-#ifndef ARDUINO
     character = selected==3&&!textureHeight?0:std::clamp(selected,0,11);
-#else
-    character = selected==3?0:std::clamp(selected,0,11);
-#endif
 }
-#ifndef ARDUINO
 bool setSkin(const uint8_t* rgba,int w,int h) {
     if (!rgba || w<64 || w>1024 || w%64 || h<=0 || h>w || (h!=w && h*2!=w)) return false;
     int scale=w/64;
-    memset(skin,0,sizeof(skin));
+#ifdef ARDUINO
+    if(!skin){skin=static_cast<uint8_t*>(ps_malloc(64*64*4));if(!skin)return false;}
+#endif
+    memset(skin,0,64*64*4);
     textureHeight=h/scale;
     for(int y=0;y<textureHeight;y++) for(int x=0;x<64;x++)
         memcpy(skin+4*(64*y+x),rgba+4*(w*y*scale+x*scale),4);
@@ -1122,7 +1116,6 @@ void clearSkin(){textureHeight=0;if(character==3)character=0;}
 void setSlim(bool slim){skinny=slim;}
 int skinHeight(){return textureHeight;}
 const uint8_t* skinData(){return skin;}
-#endif
 const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool showTime) {
     if (!screen) {
 #ifdef ARDUINO
@@ -1184,11 +1177,7 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
     return &small;
 }
 const lv_image_dsc_t* portrait(int selected) {
-#ifndef ARDUINO
     selected=selected==3&&!textureHeight?0:std::clamp(selected,0,11);
-#else
-    selected=selected==3?0:std::clamp(selected,0,11);
-#endif
     static Pixel* faces[12]{};
     static lv_image_dsc_t cards[12]{};
     if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;

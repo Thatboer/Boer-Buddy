@@ -19,11 +19,11 @@ const assert=require('node:assert/strict');
     assert(await page.locator('#devlog').count(),'development journal exists');
     assert.equal(await page.locator('a[href*="github.com"]').count(),0,'no repo links');
     for(const id of ['windows-setup','flash-guide','usb-guide','integrations-guide','ai-guide','verification']) assert(await page.locator('#'+id).count(),'guide '+id+' exists');
-    for(const file of ['windows.html','BOER-Buddy-CrowPanel-31.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
+    for(const file of ['windows.html','BOER-Buddy-CrowPanel-33.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
     const windowsRoute=await page.request.get('http://127.0.0.1:8764/downloads/windows.html');
     assert(windowsRoute.ok(),'same-site full Windows download page');
     const windowsDoc=await windowsRoute.text();
-    assert(windowsDoc.includes('Build #31')&&windowsDoc.includes('https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-31/BOER-Buddy-Windows-31.zip'),'exact direct asset route');
+    assert(windowsDoc.includes('Build #33')&&windowsDoc.includes('https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-33/BOER-Buddy-Windows-33.zip'),'exact direct asset route');
     assert(windowsDoc.includes('Whisper')&&windowsDoc.includes('all seven Pocket voices'),'included voices visible');
     assert.equal(await page.locator('a[data-build="windows"]').getAttribute('href'),'downloads/windows.html?download=1','homepage stays on same site for download');
     await page.locator('a[href="guides/getting-started.html"]').first().click();
@@ -33,7 +33,7 @@ const assert=require('node:assert/strict');
     for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification","local-voice"]) {
       const g=await page.request.get('http://127.0.0.1:8764/guides/'+slug+'.html');assert(g.ok(),slug);
       const html=await g.text();assert(!/href="[^"]*github\.com/i.test(html),slug+' repo link');
-      assert(html.includes('Build #31'),slug+' revision label');
+      assert(html.includes('Build #33'),slug+' revision label');
       if(slug==='ai'||slug==='getting-started') assert(html.includes('Jesse Bohmer'),slug+' correct creator');
       if(slug==='local-voice') assert(['Pocket','Alba','Anna','Mary','Vera','Charles','Michael','George','Included in the Windows ZIP','No separate model install','Kokoro','156 MB'].every(x=>html.includes(x)),slug+' shared voices and size');
     }

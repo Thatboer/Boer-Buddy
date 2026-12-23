@@ -9,14 +9,12 @@ void setPresence(Presence::Frame frame);
 void setTheme(int theme);
 void setBackground(int mode);
 void setRoomStyle(int style);
-#ifndef ARDUINO
 bool setSkin(const uint8_t* rgba, int w, int h);
 bool hasSkin();
 void clearSkin();
 void setSlim(bool slim);
 int skinHeight();
 const uint8_t* skinData();
-#endif
 const lv_image_dsc_t* render(uint32_t ms, Mood mood, int hour, int minute, bool showTime);
 const lv_image_dsc_t* portrait(int character);
 const lv_image_dsc_t* avatar(uint32_t ms, Mood mood);

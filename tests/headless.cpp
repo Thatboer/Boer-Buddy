@@ -452,6 +452,21 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
+    Settings oldZone,newZone;
+    check(decode(oldZone,R"({"offset":-420})")&&!oldZone.followPcClock,"old manual offset preserved");
+    check(decode(newZone,R"({"offset":0})")&&newZone.followPcClock,"legacy default now follows PC clock");
+    oldZone.followPcClock=true;
+    check(decode(newZone,encode(oldZone))&&newZone.followPcClock,"explicit clock preference persists");
+    check(ClockLink::valid(1798000000,-420)&&!ClockLink::valid(0,0)&&!ClockLink::valid(1798000000,9999),"clock validates epoch and offset");
+    check(ClockLink::needsAdjustment(0,1798000000)&&!ClockLink::needsAdjustment(1798000001,1798000000),"clock adjusts only meaningful drift");
+    ClockLink::Zone linkedZone;
+    check(linkedZone.accept(1798000000,-420)&&linkedZone.effective(true,0)==-420&&linkedZone.effective(false,120)==120,"automatic vs manual timezone");
+    check(!linkedZone.accept(0,840)&&linkedZone.effective(true,0)==-420,"invalid sample does not replace timezone");
+    Assistant clock;
+    clock.handle({Net::Status,0,200,R"({"clock_epoch":1798000000,"clock_offset_minutes":-420})",false});
+    check(clock.pcClock.known&&clock.pcClock.minutes==-420,"PC clock decoded in real status handler");
+    clock.handle({Net::Status,0,200,R"({"clock_epoch":1,"clock_offset_minutes":840})",false});
+    check(clock.pcClock.minutes==-420,"malformed time status rejected");
     Settings defaults,focusRoundTrip;
     check(decode(defaults,"{}")&&defaults.focusSeconds[0]==1500&&defaults.focusSeconds[1]==300,"legacy settings keep default timers");
     defaults.focusSeconds={{1200,420}};
@@ -519,6 +534,21 @@ int main(int argc, char** argv) {
     check(Scene::setSkin(fixture.data(),64,32)&&Scene::skinHeight()==32,"legacy skin");
     Scene::setCharacter(3);
     for(int m=0;m<6;m++)check(Scene::render(600,Mood(m),12,34,true)!=nullptr,"custom skin mood");
+    // The physical panel consumes the exact bounded RGBA packet, then uses
+    // the same renderer and original skin pixels as the desktop.
+    {
+        auto source=skinFixture();std::string wire="BSK2";
+        wire.push_back(64);wire.push_back(1);wire.push_back(4);wire+="Test";
+        wire.append(reinterpret_cast<const char*>(source.data()),source.size());
+        SkinLink::Packet packet;
+        check(SkinLink::parse(wire,packet)&&packet.name=="Test"&&packet.height==64&&packet.slim,"bounded PC skin packet");
+        check(!SkinLink::parse(wire+"x",packet)&&!SkinLink::parse("BSK2",packet),"reject oversized and truncated skin packets");
+        Assistant import;import.skinSyncPending=true;import.cfg.character=3;
+        import.handle({Net::AvatarSkin,0,200,wire,false});
+        check(!import.skinSyncPending&&import.cfg.skinName=="Test"&&import.cfg.skinSlim&&Scene::hasSkin(),"actual skin event uses downloaded skin");
+        check(memcmp(Scene::skinData(),source.data(),source.size())==0,"sync preserves exact RGBA atlas");
+        Scene::clearSkin();Scene::setCharacter(0);
+    }
     auto artSkin=skinFixture();
     check(Scene::setSkin(artSkin.data(),64,64),"load original test avatar");
     Scene::setSlim(false);Scene::setCharacter(3);

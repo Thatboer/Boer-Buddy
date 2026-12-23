@@ -2,6 +2,8 @@
 #include "net.hpp"
 #include "scene.hpp"
 #include "voice_catalog.hpp"
+#include "clock_link.hpp"
+#include "skin_link.hpp"
 #include <string>
 #include <vector>
 
@@ -22,6 +24,9 @@ struct Assistant {
     std::string screenHandle,screenPreviewData,screenAnswer,screenIssue;
     void screenCapture();void screenAsk(const std::string&);void screenDiscard();
     std::string voiceIssue="Checking microphone",sttEngine,ttsEngine,voicePackIssue;
+    bool skinSyncPending=false;
+    std::string skinSyncNote;
+    void requestSkin();
     bool voicePrefsReady=false,voicePrefsPending=false;
     uint8_t voiceChoiceMask=0;
     int voiceSelected=-1,voicePrefAction=0;
@@ -42,6 +47,7 @@ struct Assistant {
     int sources = 0;
     Mood mood = Mood::Idle;
     Presence::ActivityHint pcActivity;
+    ClockLink::Zone pcClock;
     bool busy = false, recording = false, streaming = false, connected = false, probing = false,
          checking = false;
     bool wakePending = false, playing = false, hostOnline = false, changed = false, textChanged = false,

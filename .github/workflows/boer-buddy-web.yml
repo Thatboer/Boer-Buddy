@@ -48,30 +48,30 @@ jobs:
           set -euo pipefail
           mkdir -p site-dist/downloads release-files
           cp web/downloads/windows.html site-dist/downloads/
-          windows=release-files/BOER-Buddy-Windows-31.zip
-          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-31.zip
-          for spec in "17662488966:$windows" "17662296401:$firmware"; do
+          windows=release-files/BOER-Buddy-Windows-33.zip
+          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-33.zip
+          for spec in "17664285526:$windows" "17662097822:$firmware"; do
             id="${spec%%:*}"
             dest="${spec#*:}"
             if [ "$dest" = "$firmware" ] && [ -s "previous-site/downloads/$(basename "$dest")" ]; then
               cp "previous-site/downloads/$(basename "$dest")" "$dest"
             else
               if ! curl --fail --location --retry 3 --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$dest"; then
-                [ "$dest" = "$windows" ] && curl --fail --location --retry 3 --silent --show-error "https://github.com/${{ github.repository }}/releases/download/buddy-build-31/$(basename "$windows")" -o "$dest"
+                [ "$dest" = "$windows" ] && curl --fail --location --retry 3 --silent --show-error "https://github.com/${{ github.repository }}/releases/download/buddy-build-33/$(basename "$windows")" -o "$dest"
               fi
             fi
           done
-          printf '%s\n' 'fa9be42a9681deac47c21d86668e4642682d833f40aa320aff1f42c92444c9e3  BOER-Buddy-Windows-31.zip' '41fdb0d215f77dec770f689d2570b08786e55081d571956521d852ee8ec74869  BOER-Buddy-CrowPanel-31.zip' > site-dist/downloads/SHA256SUMS.txt
+          printf '%s\n' '19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751  BOER-Buddy-Windows-33.zip' 'aea34b41e79be9408e17b078ba4faf71baab173ee5e12c4f6a755b65ef68a363  BOER-Buddy-CrowPanel-33.zip' > site-dist/downloads/SHA256SUMS.txt
           cp site-dist/downloads/SHA256SUMS.txt release-files/
           cp "$firmware" release-files/
           (cd release-files; sha256sum --check SHA256SUMS.txt)
-          rm "release-files/BOER-Buddy-CrowPanel-31.zip"
+          rm "release-files/BOER-Buddy-CrowPanel-33.zip"
           python - <<'PY'
           import zipfile
           from pathlib import Path
           for name,required in [
-              ("BOER-Buddy-Windows-31.zip", {"BOER-AI.exe","BOER-Integrations.exe","SHA256SUMS.txt"}),
-              ("BOER-Buddy-CrowPanel-31.zip", {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}),
+              ("BOER-Buddy-Windows-33.zip", {"BOER-AI.exe","BOER-Integrations.exe","SHA256SUMS.txt"}),
+              ("BOER-Buddy-CrowPanel-33.zip", {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}),
           ]:
               path=Path("release-files" if "Windows" in name else "site-dist/downloads")/name
               assert 0 < path.stat().st_size < (800_000_000 if "Windows" in name else 100_000_000), path
@@ -131,9 +131,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=buddy-build-31
-          windows=BOER-Buddy-Windows-31.zip
-          native=19ca8926c946a879d96c73e0388d9bf7bef29cd2
+          tag=buddy-build-33
+          windows=BOER-Buddy-Windows-33.zip
+          native=19b88c87f41079303590439d8d35804813fc6abe
           expected="$(awk -v name="$windows" '$2==name {print $1}' release-stage/SHA256SUMS.txt)"
           test "${#expected}" = 64
           printf '%s  %s\n' "$expected" "release-stage/$windows" | sha256sum --check
@@ -148,7 +148,7 @@ jobs:
               gh release upload "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY"
             fi
           else
-            gh release create "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY" --target "$native" --prerelease --title "BOER Buddy Build 31 (development preview)" --notes "Verified complete Windows ZIP featuring the living companion motion and reactions, including Whisper and seven Pocket voice presets. No extra voice pack download. Unsigned development software; see the BOER Buddy project website for checksums and setup."
+            gh release create "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY" --target "$native" --prerelease --title "BOER Buddy Build 33 (development preview)" --notes "Verified complete Windows ZIP, panel voice controls, contextual desk shortcuts, USB clock sync and custom Minecraft avatar sync; includes Whisper and seven Pocket voice presets. No extra voice pack download. Unsigned development software; see the BOER Buddy project website for checksums and setup."
           fi
           curl --fail --location --retry 5 --retry-all-errors --silent --show-error "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$windows" -o public-windows.zip
           printf '%s  %s\n' "$expected" public-windows.zip | sha256sum --check

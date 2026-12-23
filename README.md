@@ -46,11 +46,13 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **CrowPanel experience:** USB/local-PC clock and timezone sync plus custom Minecraft skin synchronization from the saved Windows avatar, cached in PSRAM.
+
 - **Panel voice controls:** seven included voices selectable and previewable directly on Buddy, without changing recognition settings.
 
 - **Everyday experience:** contextual desk shortcuts, independent remembered focus/break lengths, safe switching, and privacy-safe local PC presence.
 
-- **Build #31 living companion:** local natural idle motion, visual reactions to music and focus, return greetings and a completion celebration; active voice and AI expressions take priority.
+- **Build #33 living companion:** local natural idle motion, visual reactions to music and focus, return greetings and a completion celebration; active voice and AI expressions take priority.
 
 - **Included voice:** bundled Whisper recognition and seven conversational Pocket voices (Alba recommended) on Windows, with voice-specific concise replies across providers. Eight Kokoro voices, Piper and Windows voices remain optional. All seven presets (Alba, Anna, Mary, Vera, Charles, Michael and George) and their shared model are already included in the complete Windows ZIP; existing saved voice preferences do not change. Preview each in PC Manager → Voice.
 - **Creator identity:** the desktop companion was created by Jesse Bohmer. Connected third-party model providers remain separate and are identified honestly.
@@ -106,7 +108,7 @@ The test workflow checks firmware, headless LVGL UI, companion/account/voice/int
 
 Demo mode requires no AI account. Voice and screen capture are explicit opt-ins; the screen preview sends a reviewed frame only to the configured local vision backend. Weather lookup sends the chosen city to Open-Meteo. Paired panel traffic is unencrypted on the LAN, so never expose the PC helper to the internet.
 
-Media control depends on what the player exposes, imported skin persistence is Windows-only, and native wake detection requires an external voice service. Full operating details are in the [setup guide](docs/GETTING-STARTED.md).
+Media control depends on what the player exposes, custom skin files are stored on Windows and synchronized to the paired panel, and native wake detection requires an external voice service. Full operating details are in the [setup guide](docs/GETTING-STARTED.md).
 
 ---
 
