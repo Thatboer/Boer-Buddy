@@ -12,13 +12,13 @@
 ## Download
 
 > [!NOTE]
-> **Development preview · Build #9** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains the earlier application code. This is not a stable release.
+> **Development preview · Build #12** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
 
 | Platform | Package |
 | :--- | :--- |
-| Windows desktop | **[Download Windows ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51206409683/artifacts/17609912573)** |
-| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51206409683/artifacts/17610042967)** |
-| Build status and all artifacts | [Build #9 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51206409683) |
+| Windows desktop | **[Download Windows ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17611604250)** |
+| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17612602506)** |
+| Build status and all artifacts | [Build #12 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997) |
 | Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
 
 GitHub artifact downloads may require sign-in and expire. If a ZIP is unavailable, check the test-branch build history. The older binaries in `release/` are not the current build.
@@ -27,32 +27,33 @@ GitHub artifact downloads may require sign-in and expire. If a ZIP is unavailabl
 
 1. Download and extract the **entire** Windows ZIP.
 2. Open **`BOER-AI.exe`**; keep the included helper executables alongside it.
-3. Explore in demo mode, or configure your own AI backend in Settings.
+3. Explore in demo mode. Open **BOER-Integrations.exe** (PC Manager) to connect the CrowPanel, configure AI, Spotify, the Deck and optional screen awareness.
 
 Unsigned development software: review the source and SHA256 manifest. Keep Windows security enabled.
 
 ## Features
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/Thatboer/Boer-Buddy/f1e1bef80a11be2d17a44ac5f0826866a7c3ec94/docs/next-test-preview-v3.jpg" alt="New LVGL screens showing the desk characters, focus scrubber, customizable clock, Music, and Deck" width="800" />
+  <img src="https://raw.githubusercontent.com/Thatboer/Boer-Buddy/16bbb2b59655c4753fde9500b331c8a1212040f8/docs/next-test-preview-v4.jpg" alt="New LVGL screens showing the desk characters, focus scrubber, customizable clock, Music, and Deck" width="800" />
   <br /><sub>Real screens rendered by the new headless LVGL simulator — not concept renders.</sub>
 </div>
 
 | Your desk | Your controls |
 | :--- | :--- |
-| **Personality** — animated robot, yellow duck, moon cat, copper fox, mint frog, honey bear, night owl, or imported Java Minecraft skin on Windows. | **Quick Deck** — eight customizable shortcuts, including authenticated OBS stream and recording controls. |
-| **AI chat** — keyboard and opt-in microphone; connect your own compatible model. | **Music** — album art, playback control, player switching, and native Spotify volume (no mixer fallback). |
-| **Focus** — tick-marked ten-second dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
-| **Make it yours** — 12 themes, independent desk and screensaver clocks plus three room styles and animated rain/snow. | **Ask about your screen** — review an explicit capture before sending it to a configured local vision model on Windows. |
+| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered in 3D on Windows. | **Quick Deck** — eight shortcuts configured on the PC, including authenticated OBS and local app launch. |
+| **AI chat** — keyboard and opt-in microphone; ChatGPT, Gemini, Claude or your own OpenAI-compatible model. | **Music** — album art, playback control, player switching, and native Spotify volume (no mixer fallback). |
+| **Focus** — whole-surface draggable ten-second dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
+| **Make it yours** — 12 themes, independent desk and screensaver clocks plus five rooms, day/night rain and snow, fog, storm and more. | **Ask about your screen** — review a single frame on Windows or the connected CrowPanel; local vision only. |
 
 ### Latest revision
 
-- **Desk scenes:** city loft, woodland studio and neon arcade; animated rainfall and snowfall, with the desk lamp off in daylight.
-- **Companions:** scroll through seven desk-style characters, including new Honey Bear and Night Owl. Minecraft skins use improved proportions and stable textured joints.
-- **Focus:** horizontal recessed dial with ten-second ticks, reduced visual clutter and a softer warm bell. Sound settings live in their own section.
-- **Clocks:** aligned retro digital, minimal, analog and modern screensaver styles, with independent desk-clock settings.
-- **Music & deck:** native Spotify volume slider and readback via authorized Spotify Premium, never a Windows volume fallback; redesigned quick-action tiles and optional authenticated OBS.
-- **Voice:** hold to talk starts the default Windows microphone without a source-selection detour. Real account and microphone testing remains required.
+- **Touch-first focus:** drag anywhere across the moving tick dial, without hunting for a tiny handle.
+- **Desk scenes:** full illuminated windows; rain and snow day/night variants, animated fog and clouds, thunderstorms and sunrise; coastal study and space observatory join three existing rooms.
+- **Companions:** 11 built-in robots with expressive species details, plus a UV-accurate 3D Minecraft skin renderer on Windows with stable proportions and animated poses.
+- **Clocks:** unboxed minimal digital, new modern desk clock, and band-free saver backgrounds.
+- **PC manager:** one lightweight Windows tray app for automatic USB connection, optional paired Wi-Fi fallback, deck app picker, Spotify authorization and OBS configuration.
+- **AI:** native Gemini/Claude gateways plus existing ChatGPT and local OpenAI-compatible options. Provider-specific diagnostics and encrypted PC-only credentials.
+- **Screen awareness:** one reviewed, expiring snapshot sent only to an explicitly configured local vision model. No continuous screenshots or desktop mirroring.
 
 ## Hardware
 
@@ -60,14 +61,15 @@ BOER Buddy runs as a Windows simulator without any hardware. For a dedicated tou
 
 | Specification | Supported target |
 | --- | --- |
-| Display | Elecrow CrowPanel 5.0″, 800 × 480 |
-| Board | DIS07050H, ESP32-S3 N4R8 |
+| Display | **[Elecrow CrowPanel 5.0″ (DIS07050H-1)](https://m.elecrow.com/pages/shop/product/details?id=205990)**, 800 × 480 |
+| Board | ESP32-S3-WROOM-1-N4R8, SKU DIS07050H-1 |
 | Memory | 4 MB flash, 8 MB PSRAM |
-| PC link | Windows helper, trusted private LAN |
+| PC link | USB-C UART0 via Windows PC manager, paired private Wi-Fi fallback |
 
-**Confirm the exact board revision before flashing.** Physical display, touch, Wi-Fi, microphone and encoder testing are not yet complete.
+**Confirm the exact board revision before flashing.** Physical display, touch, USB, Wi-Fi, microphone and encoder testing are not yet complete.
 
 - [Hardware and flashing guide](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/HARDWARE.md)
+- [Wired USB PC link](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/USB-LINK.md)
 - [Pairing your PC and panel](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/CROWPANEL-PAIRING.md)
 
 ## Development
@@ -77,7 +79,10 @@ BOER Buddy uses **C++17 / LVGL** for the UI, **PlatformIO** for firmware, and **
 | Documentation | Purpose |
 | --- | --- |
 | [Setup & controls](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/GETTING-STARTED.md) | Full configuration, AI, music, focus and deck instructions |
-| [OBS & Spotify setup](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/INTEGRATIONS.md) | Optional native playback and streaming controls |
+| [PC Manager / OBS / Spotify](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/INTEGRATIONS.md) | Optional integrations and deck tile setup |
+| [USB PC link](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/USB-LINK.md) | Plug the CrowPanel into Windows and check the connection |
+| [AI providers](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/AI-PROVIDERS.md) | Gemini, Claude and local model configuration |
+| [Screen awareness](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/SCREEN-AWARENESS.md) | Explicit reviewed local-only snapshots |
 | [PC companion](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/COMPANION.md) | Windows media, pairing and helper configuration |
 | [Build workflow](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/.github/workflows/boer-buddy-control-center.yml) | Compiler, firmware and automated verification |
 
@@ -87,7 +92,7 @@ cd Boer-Buddy
 git switch --track origin/feature/boer-next-test-release
 ```
 
-**Verified for build #9:** firmware compilation and image checks, headless LVGL UI, network and bridge tests, companion/account/voice/integration tests, Windows package smoke test and actual Windows media-session tests. Real CrowPanel operation, live microphone, Spotify consent, OBS streaming and a real local vision model still need device-level testing.
+**Verified for build #12:** firmware compilation and image checks, headless LVGL UI, network and bridge tests, 87 Python tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
 
 ### Privacy and limitations
 
