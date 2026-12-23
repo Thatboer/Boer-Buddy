@@ -32,7 +32,7 @@ SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.
 PERMISSION = "chatgpt.tokens.use.direct"
 USAGE = "https://chatgpt.com/settings/usage"
 # Always age-appropriate, including for unknown ages; client inputs cannot override.
-from buddy_identity import APP_IDENTITY
+from buddy_identity import APP_IDENTITY, instructions_for_voice
 
 INSTRUCTIONS = (
     APP_IDENTITY + " Answer concisely and accurately. "
@@ -393,6 +393,7 @@ class Session:
     def chat(self, body):
         with self.lock:
             messages = clean_messages(body)
+            style = instructions_for_voice(INSTRUCTIONS,body)
             tag = body.get("boer_connection_id")
             if (not isinstance(tag, str) or not self.profile.get("connection_id") or
                     not hmac.compare_digest(tag, self.profile["connection_id"])):
@@ -403,7 +404,7 @@ class Session:
             model = body.get("model") or self.models[0]
             if model not in self.models:
                 raise Failure("Select an available ChatGPT model.", 400)
-            payload = dict(model=model, input=messages, instructions=INSTRUCTIONS, store=False, stream=True)
+            payload = dict(model=model, input=messages, instructions=style, store=False, stream=True)
             try:
                 with request(RESOURCE+"/responses", payload=payload, token=access, timeout=40) as r:
                     answer = collect_response(r)
@@ -413,6 +414,8 @@ class Session:
             return {"choices": [{"message": {"role": "assistant", "content": answer}, "finish_reason": "stop"}]}
 
 def clean_messages(body):
+    try:instructions_for_voice(INSTRUCTIONS,body)
+    except ValueError:raise Failure("Invalid voice mode",400) from None
     messages = body.get("messages")
     if not isinstance(messages, list) or not 1 <= len(messages) <= 11:
         raise Failure("Invalid chat request", 400)

@@ -89,3 +89,5 @@ The test suite uses local protocol fixtures and mocked provider replies to
 validate request shape, model filtering, SSE conversion, bounded responses and
 credential isolation. It does not use a real cloud account or exercise live
 billing.
+
+Only explicit voice requests receive a brief conversational response instruction across all supported AI providers and local models. The full response stays visible in chat; spoken rendering removes common Markdown, raw URLs, fenced code and excessive length. Typed chat keeps the previous response style.

@@ -6,7 +6,7 @@ from urllib.request import Request, build_opener
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
 from audio import NoRedirect
-from buddy_identity import APP_IDENTITY
+from buddy_identity import APP_IDENTITY, VOICE_STYLE, instructions_for_voice
 
 
 class Bridge:
@@ -37,16 +37,20 @@ class Bridge:
             return client.answer(404, {})
         data = None
         if client.command == "POST":
+            try:system = instructions_for_voice(APP_IDENTITY,body)
+            except ValueError:return client.answer(400,{})
             messages = body.get("messages")
             if not isinstance(messages, list):
                 return client.answer(400, {})
             # Direct custom clients may send the same fixed app identity. Never
             # accept arbitrary caller-controlled system/developer instructions.
-            if messages and messages[0] == {"role": "system", "content": APP_IDENTITY}:
+            if messages and messages[0] == {"role": "system", "content": APP_IDENTITY+VOICE_STYLE}:
+                system=APP_IDENTITY+VOICE_STYLE;messages=messages[1:]
+            elif messages and messages[0] == {"role": "system", "content": APP_IDENTITY}:
                 messages = messages[1:]
             if not 1 <= len(messages) <= 11:
                 return client.answer(400, {})
-            cleaned = [{"role": "system", "content": APP_IDENTITY}]
+            cleaned = [{"role": "system", "content": system}]
             for m in messages:
                 if (
                     not isinstance(m, dict)

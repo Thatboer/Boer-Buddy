@@ -39,8 +39,98 @@ KOKORO_VOICES = {
     "kokoro_emma": (21, "Emma · UK female (Kokoro)"),
     "kokoro_george": (26, "George · UK male (Kokoro)"),
 }
-TTS = {"windows": "Windows voice (built-in)", **{k: v[1] for k,v in KOKORO_VOICES.items()},
+POCKET_VOICES = {"pocket_alba": "Alba · conversational (Pocket)", "pocket_marius": "Marius · conversational (Pocket)", "pocket_javert": "Javert · conversational (Pocket)"}
+TTS = {"windows": "Windows voice (built-in)", **POCKET_VOICES, **{k: v[1] for k,v in KOKORO_VOICES.items()},
        "john": "John · US male (Piper)", "ljspeech": "LJ Speech · US female (Piper)"}
+# Official Kyutai v4.0.1 runtime and only the explicitly ungated, no-cloning
+# weights + vendor-defined voice embeddings, no arbitrary reference audio.
+POCKET_RUNTIME = ("pocket-tts-4.0.1", "https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-x86_64-pc-windows-msvc.zip", 7914990, "98753041f2e65744b989776f87bccb93f1f574a08afe1890c5427ec94cd6309c")
+POCKET_EXE = "pocket-tts.exe"
+POCKET_FOLDER = "pocket-english-2026-10"
+POCKET_HF = "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english_2026-10/"
+POCKET_SHARED = (
+    ("model.safetensors",POCKET_HF+"model.safetensors",219029196,"4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d"),
+    ("tokenizer.json",POCKET_HF+"tokenizer.json",245020,"f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687"),
+)
+POCKET_PINS = {
+    "pocket_alba": (6244152,"5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c"),
+    "pocket_marius": (6244152,"05621a1fa88bfe110063dd6fd206d0262891e374a36a04edc309317e961f14c9"),
+    "pocket_javert": (6145848,"2bfe465c053195e9650cbdee889de3c941971ced3f2c69f71ad3e91cde202948"),
+}
+# Adapted from official v4.0.1 English config (paths localized; model/license
+# details in docs/LOCAL-VOICE.md). No hf:// URLs, remote config or voice input.
+POCKET_CONFIG = r"""
+# english_2026-09_2 recipe (teacher and student on re-aligned Dora data, EMA weights) retrained with the training-loader fix
+# for unaligned last words (#394): reads sentence-final numbers and years (#393).
+
+weights_path: model.safetensors
+weights_path_without_voice_cloning: model.safetensors
+# Human evals preferred this model at 0.3 (equal WER/similarity/speech rate).
+default_temperature: 0.3
+
+
+# Replace characters that are absent from the training data.
+replace_characters:
+  '’': "'"
+  '‘': "'"
+
+flow_lm:
+  insert_bos_before_voice: true
+  dtype: float32
+  flow:
+    depth: 6
+    dim: 512
+  transformer:
+    d_model: 1024
+    hidden_scale: 4
+    max_period: 10000
+    num_heads: 16
+    num_layers: 6
+  lookup_table:
+    dim: 1024
+    n_bins: 4000
+    tokenizer: tokenizers
+    tokenizer_path: tokenizer.json
+  #weights_path: final.safetensors
+
+mimi:
+  dtype: float32
+  sample_rate: 24000
+  inner_dim: 32
+  outer_dim: 512
+  channels: 1
+  frame_rate: 12.5
+  seanet:
+    dimension: 512
+    channels: 1
+    n_filters: 64
+    n_residual_layers: 1
+    ratios:
+    - 6
+    - 5
+    - 4
+    kernel_size: 7
+    residual_kernel_size: 3
+    last_kernel_size: 3
+    dilation_base: 2
+    pad_mode: constant
+    compress: 2
+  transformer:
+    d_model: 512
+    num_heads: 8
+    num_layers: 2
+    layer_scale: 0.01
+    context: 250
+    dim_feedforward: 2048
+    input_dimension: 512
+    output_dimensions:
+    - 512
+  quantizer:
+    dimension: 32
+    output_dimension: 512
+  #weights_path: codec.safetensors
+
+"""
 KOKORO_RUNTIME = ("sherpa-onnx-1.12.39", "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.39/sherpa-onnx-v1.12.39-win-x64-shared-MT-Release.tar.bz2", 23270427, "faf9ede03fa62dd3252bd06d890e7c0d348cdf198beb682c03b36a9165013343")
 KOKORO_MODEL = ("kokoro-int8-v1.0", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", 132353410, "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653")
 KOKORO_EXE = "sherpa-onnx-offline-tts.exe"
@@ -228,8 +318,19 @@ def kokoro_available(root=None,verify=False):
     base=Path(root or voice_root())
     return _engine_ready(base,KOKORO_RUNTIME,KOKORO_EXE,verify) and _kokoro_model_ready(base,verify)
 
+def pocket_files(voice):
+    size,sha=POCKET_PINS[voice]
+    name=voice.removeprefix("pocket_")+".safetensors"
+    return (*POCKET_SHARED,(name,POCKET_HF+"embeddings/"+name,size,sha))
+
+def pocket_available(voice,root=None,verify=False):
+    base=Path(root or voice_root())
+    return voice in POCKET_VOICES and _engine_ready(base,POCKET_RUNTIME,POCKET_EXE,verify) and all(
+        _valid_file(base/POCKET_FOLDER/spec[0],spec,verify) for spec in pocket_files(voice))
+
 def tts_available(voice,root=None):
     if voice=="windows":return True
+    if voice in POCKET_VOICES:return pocket_available(voice,root)
     return kokoro_available(root) if voice in KOKORO_VOICES else piper_available(voice,root)
 
 def _install_kokoro_model(root):
@@ -278,7 +379,10 @@ def install(stt,tts,root=None):
     base=Path(root or voice_root());base.mkdir(parents=True,exist_ok=True)
     if stt=="whisper":
         _install_engine(base,WHISPER,"whisper-cli.exe");_install_file(base/"models",WHISPER_MODEL)
-    if tts in KOKORO_VOICES:
+    if tts in POCKET_VOICES:
+        _install_engine(base,POCKET_RUNTIME,POCKET_EXE)
+        for spec in pocket_files(tts):_install_file(base/POCKET_FOLDER,spec)
+    elif tts in KOKORO_VOICES:
         _install_engine(base,KOKORO_RUNTIME,KOKORO_EXE);_install_kokoro_model(base)
     elif tts!="windows":
         _install_engine(base,PIPER,"piper.exe")
@@ -290,7 +394,11 @@ def estimated_download(stt,tts,root=None):
     if stt=="whisper":
         if not _engine_ready(base,WHISPER,"whisper-cli.exe"):n+=WHISPER[2]
         if not _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL):n+=WHISPER_MODEL[2]
-    if tts in KOKORO_VOICES:
+    if tts in POCKET_VOICES:
+        if not _engine_ready(base,POCKET_RUNTIME,POCKET_EXE):n+=POCKET_RUNTIME[2]
+        for spec in pocket_files(tts):
+            if not _valid_file(base/POCKET_FOLDER/spec[0],spec):n+=spec[2]
+    elif tts in KOKORO_VOICES:
         if not _engine_ready(base,KOKORO_RUNTIME,KOKORO_EXE):n+=KOKORO_RUNTIME[2]
         if not _kokoro_model_ready(base):n+=KOKORO_MODEL[2]
     elif tts!="windows":
@@ -379,6 +487,7 @@ class LocalSpeech:
     def synthesize(self,text):
         cfg=self.selection();chosen=cfg["tts"]
         if chosen=="windows":return self.windows.synthesize(text)
+        if chosen in POCKET_VOICES:return self.synthesize_pocket(chosen,text)
         if chosen in KOKORO_VOICES:return self.synthesize_kokoro(chosen,text)
         if not piper_available(chosen,self.root) or not _engine_ready(self.root,PIPER,"piper.exe",True) or not all(_valid_file(self.root/"voices"/chosen/spec[0],spec,True) for spec in voice_files(chosen)):
             self.last_error="Neural voice unavailable; using Windows voice"
@@ -401,6 +510,36 @@ class LocalSpeech:
             return data
         except Exception:
             self.last_error="Neural voice failed; using Windows voice"
+            return self.windows.synthesize(text)
+
+    def synthesize_pocket(self,chosen,text):
+        if not pocket_available(chosen,self.root,True):
+            self.last_error="Pocket voice pack incomplete; using Windows voice"
+            return self.windows.synthesize(text)
+        exe=_exe(self.root/POCKET_RUNTIME[0],POCKET_EXE)
+        model=self.root/POCKET_FOLDER
+        voice=model/pocket_files(chosen)[-1][0]
+        try:
+            with tempfile.TemporaryDirectory(prefix="boer-speech-") as folder:
+                output=Path(folder)/"spoken.wav"
+                cfg=Path(folder)/"local.yaml"
+                # Absolute, application-owned local model paths, safely JSON
+                # quoted (valid YAML scalars). No implicit network resolution.
+                raw=POCKET_CONFIG.replace("model.safetensors",json.dumps(str(model/"model.safetensors"))).replace("tokenizer.json",json.dumps(str(model/"tokenizer.json")))
+                cfg.write_text(raw,encoding="utf-8")
+                env=dict(os.environ,HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1",
+                         RAYON_NUM_THREADS=str(min(4,os.cpu_count() or 1)),OMP_NUM_THREADS="4",MKL_NUM_THREADS="4")
+                self.run([str(exe),"generate","--config",str(cfg),"--voice",str(voice),"--output-path",str(output),
+                          "--quantize","--text="+" ".join(text[:400].split())],stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                         cwd=model,env=env,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),timeout=60,check=True)
+                if not 44<=output.stat().st_size<=12*1024*1024:raise ValueError("Invalid speech output")
+                data=output.read_bytes()
+            with wave.open(io.BytesIO(data),"rb") as src:
+                if src.getsampwidth()!=2 or src.getnchannels()!=1 or not src.getnframes():raise ValueError("Invalid Pocket WAV")
+            self.last_error=""
+            return data
+        except Exception:
+            self.last_error="Pocket voice failed; using Windows voice"
             return self.windows.synthesize(text)
 
     def synthesize_kokoro(self,chosen,text):
@@ -444,7 +583,7 @@ def self_test(root=None):
     phrase="Who made you? I am asking about my desktop companion."
     outputs=[]
     try:
-        for voice in ("john","ljspeech",*KOKORO_VOICES):
+        for voice in ("john","ljspeech",*KOKORO_VOICES,*POCKET_VOICES):
             save_selection("whisper",voice,base)
             engine=LocalSpeech(base,synthetic_diagnostics=True)
             started=time.monotonic()

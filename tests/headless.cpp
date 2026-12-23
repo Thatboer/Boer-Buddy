@@ -476,6 +476,13 @@ int main(int argc, char** argv) {
     check(Net::localVisionBase("http://127.0.0.1:1234/v1")&&Net::localVisionBase("http://192.168.1.20:11434/v1")&&!Net::localVisionBase("https://api.example.com/v1"),"vision endpoint restricted to explicit local backend");
     auto vision=Net::prompt("vision",{{true,"what is this"}},"Zg==");
     check(vision.find("data:image/jpeg;base64,Zg==")!=string::npos&&vision.find("image_url")!=string::npos,"vision image payload");
+    auto typed=Net::prompt("fixture",{{true,"Hello"}},{},true,false);
+    auto spoken=Net::prompt("fixture",{{true,"Hello"}},{},true,true);
+    auto managed=Net::prompt("fixture",{{true,"Hello"}},{},false,true);
+    check(typed.find("spoken out loud")==string::npos&&spoken.find("spoken out loud")!=string::npos&&spoken.find("Jesse Bohmer")!=string::npos,"voice-only style on direct local system instruction");
+    check(managed.find("\"boer_voice_mode\":true")!=string::npos&&managed.find("spoken out loud")==string::npos,"trusted bridge receives only boolean voice mode");
+    auto reply=Net::speech("**Sure.**\n- Open [settings](https://example.test/).\n~~~\nsecret_code_here();\n~~~\nReady?");
+    check(reply.find("Sure.")!=string::npos&&reply.find("settings")!=string::npos&&reply.find("https://")==string::npos&&reply.find("secret_code_here")==string::npos&&reply.find("More details")!=string::npos,"speech preserves useful reply, skips code and raw links");
     auto silent=Chime::wave(0),quiet=Chime::wave(28);
     check(silent.size()==quiet.size()&&silent[0]=='R'&&silent[8]=='W',"valid PCM WAV header");
     check(std::all_of(silent.begin()+44,silent.end(),[](uint8_t x){return x==0;})&&quiet!=silent,"volume scales generated chime");

@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from integration_store import ProtectedStore
-from buddy_identity import APP_IDENTITY
+from buddy_identity import APP_IDENTITY, instructions_for_voice
 
 NAMES = {"gemini": "Gemini", "claude": "Claude"}
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
@@ -200,8 +200,10 @@ def _validate_chat(provider, body):
         raise _error(provider, 400)
     # Refuse settings that imply we would execute tools, open arbitrary model
     # routes, transfer images, or override the bounded inference budget.
-    if set(body).difference({"model", "messages", "stream", "max_tokens", "boer_connection_id"}):
+    if set(body).difference({"model", "messages", "stream", "max_tokens", "boer_connection_id", "boer_voice_mode"}):
         raise ProviderError(provider, 400, "unsupported", "chat supports text only; tools and extra options are unavailable.")
+    try:instructions_for_voice(APP_IDENTITY,body)
+    except ValueError:raise _error(provider,400) from None
     messages = body.get("messages")
     if not isinstance(messages, list) or not 1 <= len(messages) <= 11:
         raise _error(provider, 400)
@@ -461,6 +463,7 @@ class AIProviderBridge:
 
     def _chat(self, client, provider, body):
         model, messages, max_tokens, expected = _validate_chat(provider, body)
+        system = instructions_for_voice(APP_IDENTITY,body)
         key, tag = self._load(provider)
         if not hmac.compare_digest(expected, tag):
             raise ProviderError(provider, 409, "account_changed", "connection changed. Refresh your model list.")
@@ -475,11 +478,11 @@ class AIProviderBridge:
             if provider == "gemini":
                 contents = [{"role": "user" if m["role"] == "user" else "model",
                              "parts": [{"text": m["content"]}]} for m in messages]
-                payload = {"contents": contents, "systemInstruction": {"parts": [{"text": APP_IDENTITY}]}, "generationConfig": {
+                payload = {"contents": contents, "systemInstruction": {"parts": [{"text": system}]}, "generationConfig": {
                     "maxOutputTokens": max_tokens, "candidateCount": 1}}
                 url = GOOGLE + "/models/" + model + ":streamGenerateContent?alt=sse"
             else:
-                payload = {"model": model, "messages": messages, "system": APP_IDENTITY,
+                payload = {"model": model, "messages": messages, "system": system,
                            "max_tokens": max_tokens, "stream": True}
                 url = ANTHROPIC + "/messages"
             with self._request(provider, key, url, payload) as response:

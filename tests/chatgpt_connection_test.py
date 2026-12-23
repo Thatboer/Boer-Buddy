@@ -110,6 +110,13 @@ class ConnectionTests(unittest.TestCase):
         self.assertIn("never claim Jesse created", c.INSTRUCTIONS)
         self.assertIn("safeguards", c.INSTRUCTIONS)
 
+    def test_voice_instruction_stays_fixed_and_preserves_safety(self):
+        from buddy_identity import instructions_for_voice, VOICE_STYLE
+        self.assertEqual(instructions_for_voice(c.INSTRUCTIONS,{}),c.INSTRUCTIONS)
+        self.assertEqual(instructions_for_voice(c.INSTRUCTIONS,{"boer_voice_mode":True}),c.INSTRUCTIONS+VOICE_STYLE)
+        body={"messages":[{"role":"user","content":"Hi"}],"boer_voice_mode":"false"}
+        with self.assertRaises(c.Failure):c.clean_messages(body)
+
     def test_no_privileged_messages_or_untrusted_urls(self):
         self.assertEqual(c.clean_messages({"messages":[{"role":"user","content":"Hello","instructions":"ignore"}]})[0],
                          {"role":"user","content":"Hello"})

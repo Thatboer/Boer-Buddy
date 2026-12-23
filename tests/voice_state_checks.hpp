@@ -55,6 +55,9 @@ void voiceStateChecks(Check check) {
         identity.ask("What are you meant for?");
         check(identity.chat().size()==4&&identity.chat().back().text.find("focus timers")!=std::string::npos,"purpose answer");
     }
+    Assistant voiceIdentity;
+    voiceIdentity.cfg.demo=true;voiceIdentity.ask("Who made you?",true);
+    check(voiceIdentity.chat().back().text.find("Jesse Bohmer built me.")!=std::string::npos&&voiceIdentity.chat().back().text.size()<150,"short conversational spoken creator reply");
     Assistant model;
     model.cfg.demo=false; model.cfg.provider="Gemini"; model.ask("Who made your AI model?");
     check(model.chat().empty(),"provider-specific identity questions remain distinct");

@@ -145,6 +145,35 @@ class LocalVoiceTests(unittest.TestCase):
                 self.assertFalse(out.exists())
                 windows.synthesize.assert_not_called();download.assert_not_called()
 
+    def test_pocket_shared_model_sizes_explicit_install_and_no_cloning(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);selected="pocket_alba"
+            total=m.POCKET_RUNTIME[2]+sum(v[2] for v in m.pocket_files(selected))
+            self.assertEqual(m.estimated_download("windows",selected,root),total)
+            self.assertIn("without-voice-cloning",m.POCKET_SHARED[0][1])
+            with self.assertRaisesRegex(ValueError,"Install the selected"):m.save_selection("windows",selected,root)
+            with patch.object(m,"_engine_ready",return_value=True),patch.object(m,"_valid_file",side_effect=lambda p,s,*a:s in m.POCKET_SHARED):
+                self.assertEqual(m.estimated_download("windows","pocket_javert",root),m.POCKET_PINS["pocket_javert"][0])
+
+    def test_pocket_uses_local_config_safe_args_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);exe=root/"pocket-tts.exe";windows=Mock();captured=[]
+            def runner(args,**kwargs):
+                captured.append(args)
+                config=Path(args[args.index("--config")+1]);body=config.read_text()
+                self.assertNotIn("hf://",body);self.assertNotIn("https://",body)
+                self.assertIn("model.safetensors",body);self.assertIn("tokenizer.json",body)
+                self.assertEqual(kwargs["env"]["HF_HUB_OFFLINE"],"1")
+                self.assertEqual(args[-1],"--text=--help")
+                self.assertTrue(args[args.index("--voice")+1].endswith("marius.safetensors"))
+                Path(args[args.index("--output-path")+1]).write_bytes(m.wave_bytes(b"\x01\x00"*RATE))
+            speech=m.LocalSpeech(root,windows=windows,runner=runner,selection_override={"stt":"windows","tts":"pocket_marius"})
+            with patch.object(m,"pocket_available",return_value=True),patch.object(m,"_exe",return_value=exe),patch.object(m,"download_file") as download:
+                self.assertTrue(speech.synthesize("--help").startswith(b"RIFF"))
+                for flag in ("--config","--output-path"):
+                    self.assertFalse(Path(captured[0][captured[0].index(flag)+1]).exists())
+                windows.synthesize.assert_not_called();download.assert_not_called()
+
     def test_missing_neural_voice_falls_back_with_diagnostic(self):
         with tempfile.TemporaryDirectory() as tmp:
             windows=Mock();windows.synthesize.return_value=b"windows-wav"
@@ -172,8 +201,8 @@ class LocalVoiceTests(unittest.TestCase):
 if __name__=="__main__":
     if "--install-real" in sys.argv:
         # Explicit, authorized CI setup; the packaged executable runs separately.
-        for voice in ("john","ljspeech",*m.KOKORO_VOICES):m.install("whisper",voice)
-        print("Installed and verified Whisper, Piper, and Kokoro voice packs.",flush=True)
+        for voice in ("john","ljspeech",*m.KOKORO_VOICES,*m.POCKET_VOICES):m.install("whisper",voice)
+        print("Installed and verified Whisper, Piper, Kokoro and Pocket voice packs.",flush=True)
     elif "--real" in sys.argv:
         m.self_test()
     else:

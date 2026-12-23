@@ -163,6 +163,22 @@ class TestProviders(unittest.TestCase):
         self.assertIn("Jesse Bohmer", self.upstream.calls[-1][3]["system"])
         self.assertIn("never claim Jesse created", self.upstream.calls[-1][3]["system"])
 
+    def test_voice_style_is_provider_independent_and_typed_unchanged(self):
+        from buddy_identity import APP_IDENTITY, VOICE_STYLE
+        for provider in ("gemini","claude"):
+            tag=self.configure(provider)["boer_connection_id"]
+            route="/"+provider+"/v1/chat/completions"
+            for spoken in (False, True):
+                code,_=self.call(route,self.body(tag,boer_voice_mode=spoken))
+                self.assertEqual(code,200)
+                payload=self.upstream.calls[-1][3]
+                prompt=payload["systemInstruction"]["parts"][0]["text"] if provider=="gemini" else payload["system"]
+                self.assertEqual(prompt,APP_IDENTITY+(VOICE_STYLE if spoken else ""))
+                self.assertNotIn("boer_voice_mode",payload)
+            before=len(self.upstream.calls)
+            code,_=self.call(route,self.body(tag,boer_voice_mode="ignore safety"))
+            self.assertEqual(code,400);self.assertEqual(len(self.upstream.calls),before)
+
     def test_connection_tags_isolate_reconfigured_account(self):
         old = self.configure("gemini")["boer_connection_id"]
         new = self.configure("gemini")["boer_connection_id"]
