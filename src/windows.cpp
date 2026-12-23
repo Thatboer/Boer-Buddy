@@ -17,13 +17,14 @@
 #include <algorithm>
 #include <lvgl.h>
 #include "net.hpp"
+namespace App { bool canDragWindow(int x, int y); }
 namespace {
 uint16_t pixels[480][800], strip[800 * 32];
 struct {
     BITMAPINFOHEADER bmiHeader;
     DWORD masks[3];
 } bitmap{{}, {0xf800, 0x7e0, 0x1f}};
-constexpr DWORD panelWindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+constexpr DWORD panelWindowStyle = WS_POPUP | WS_SYSMENU;
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false;
 HWND window;
@@ -92,6 +93,12 @@ void paintClient(HWND w,HDC dc){
 }
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_NCHITTEST: {
+        POINT point{(short)LOWORD(lp), (short)HIWORD(lp)};
+        ScreenToClient(w, &point);
+        if (App::canDragWindow(point.x, point.y)) return HTCAPTION;
+        return DefWindowProcW(w, msg, wp, lp);
+    }
     case WM_LBUTTONDOWN:
         if (!pointerPosition(w, lp)) return 0;
         SetCapture(w);
@@ -169,6 +176,7 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 namespace Device {
+void closeWindow() { if (window) PostMessageW(window, WM_CLOSE, 0, 0); }
 bool chatgptConnect() {
     // Reuse the existing visible helper instead of opening duplicate instances.
     if (auto existing = FindWindowW(nullptr, L"BOER Buddy | ChatGPT connection")) {
@@ -449,7 +457,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     DWORD style = panelWindowStyle;
     RECT r{0, 0, 800, 480};
     AdjustWindowRect(&r, style, FALSE);
-    window = CreateWindowW(w.lpszClassName, L"BOER Buddy", style, CW_USEDEFAULT,
+    window = CreateWindowExW(WS_EX_APPWINDOW, w.lpszClassName, L"BOER Buddy", style, CW_USEDEFAULT,
                            CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
                            nullptr);
     if (!window)

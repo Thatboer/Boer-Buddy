@@ -45,6 +45,8 @@ jobs:
           Invoke-WebRequest -Uri 'https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-33/BOER-Buddy-Windows-33.zip' -OutFile buddy33.zip
           python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.33.0 --test-identity --test-app-exe ui/BoerAI.exe --output test.msix
           if ($LASTEXITCODE -ne 0) { throw "MSIX packaging failed" }
+          python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.34.0 --test-identity --test-app-exe ui/BoerAI.exe --output update.msix
+          if ($LASTEXITCODE -ne 0) { throw "MSIX update packaging failed" }
       - name: Test installation and core features on the isolated Windows runner
         shell: pwsh
         run: |
@@ -64,8 +66,18 @@ jobs:
             if (-not $pkg -or $pkg.Status -ne 'Ok') { throw "MSIX package registration failed" }
             $dir = $pkg.InstallLocation
             # Real Store-style Start menu activation, not a renamed ZIP.
-            python tests/windows_store_activation.py $pkg.PackageFamilyName $pkg.PackageFullName
+            python tests/windows_store_activation.py $pkg.PackageFamilyName $pkg.PackageFullName pocket_alba pocket_anna
             if ($LASTEXITCODE -ne 0) { throw "Installed Store launch failed" }
+            # Same package family and cert; higher version must update without uninstalling.
+            & $signtool sign /sha1 $cert.Thumbprint /fd SHA256 update.msix
+            & $signtool verify /pa update.msix
+            Add-AppxPackage -Path (Resolve-Path update.msix)
+            $updated = Get-AppxPackage -Name 'BOERBuddy.PackagingTest'
+            if ($updated.PackageFamilyName -ne $pkg.PackageFamilyName -or $updated.Version -ne '1.0.34.0') { throw "In-place package upgrade failed" }
+            python tests/windows_store_activation.py $updated.PackageFamilyName $updated.PackageFullName pocket_anna
+            if ($LASTEXITCODE -ne 0) { throw "Installed upgrade did not preserve selected voice" }
+            $dir = $updated.InstallLocation
+            Write-Host "PASS same app update in place; selected voice survives"
             # Test the actual installed frozen helper with an isolated fresh profile.
             $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Store Offline Profile'
             New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
