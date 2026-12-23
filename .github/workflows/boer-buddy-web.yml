@@ -35,7 +35,7 @@ jobs:
           cmake --build build-web --parallel 4
           mkdir -p site-dist
           cp build-web/buddy.js build-web/buddy.wasm web/index.html site-dist/
-          cp previous-site/styles.css site-dist/
+          cp web/styles.css site-dist/
           cp -R previous-site/assets site-dist/
           cp -R web/guides site-dist/
           cp -R web/assets/. site-dist/assets/
@@ -159,7 +159,7 @@ jobs:
       - name: Publish native simulator in existing Pages branch
         run: |
           if [ ! -e showcase.html ]; then cp index.html showcase.html; fi
-          cp web-stage/index.html web-stage/buddy.js web-stage/buddy.wasm .
+          cp web-stage/index.html web-stage/styles.css web-stage/buddy.js web-stage/buddy.wasm .
           mkdir -p downloads
           cp web-stage/downloads/* downloads/
           mkdir -p guides
@@ -169,7 +169,7 @@ jobs:
           touch .nojekyll
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html showcase.html buddy.js buddy.wasm .nojekyll downloads guides assets/minecraft-drops-preview.png assets/rainbow-theme-preview.png
+          git add index.html styles.css showcase.html buddy.js buddy.wasm .nojekyll downloads guides assets/minecraft-drops-preview.png assets/rainbow-theme-preview.png
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Publish verified native BOER Buddy web simulator"
           git push origin HEAD:gh-pages

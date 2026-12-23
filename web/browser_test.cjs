@@ -13,6 +13,24 @@ const assert=require('node:assert/strict');
     await page.goto('http://127.0.0.1:8764/',{waitUntil:'domcontentloaded'});console.log('NAVIGATED',page.url());
     await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});
     const canvas=page.locator('#buddy-canvas');
+    await page.setViewportSize({width:1440,height:1000});
+    await page.screenshot({path:'web-test-product-home-desktop.png',fullPage:true});
+    const home=await page.locator('#hero-title').innerText();
+    assert(home.includes('alive.'),'homepage product headline');
+    assert.equal(await page.locator('main h1').count(),1);
+    assert(await page.locator('#demo .native-demo').isVisible(),'real simulator in hero');
+    assert(await page.locator('#download .trust-note').isVisible(),'signing disclosure');
+    assert.equal(await page.locator('.guide-entry').count(),10);
+    for(const width of [390,768,1100,1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.waitForTimeout(150);
+      const dimensions=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:innerWidth}));
+      assert(dimensions.w<=dimensions.v,'homepage horizontal overflow '+JSON.stringify(dimensions));
+      if(width===390) await page.screenshot({path:'web-test-product-home-mobile.png',fullPage:true});
+      if(width===768) await page.screenshot({path:'web-test-product-home-tablet.png'});
+    }
+    await page.setViewportSize({width:1100,height:850});
+
     await page.locator('.hero-actions a[href="#demo"]').click();
     await canvas.scrollIntoViewIfNeeded();
     await page.waitForTimeout(700);
@@ -30,6 +48,12 @@ const assert=require('node:assert/strict');
     await page.waitForURL('**/guides/getting-started.html');
     assert(await page.locator('h1').innerText()==='Windows installation and controls');
     assert.equal(await page.locator('a[href*="github.com"]').count(),0);
+    await page.screenshot({path:'web-test-product-guide.png'});
+    const guideLayout=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:innerWidth}));
+    assert(guideLayout.w<=guideLayout.v,'guide overflows');
+    const guideStyle=await page.locator('body').evaluate(e=>getComputedStyle(e).backgroundColor);
+    assert.equal(guideStyle,'rgb(16, 16, 22)','shared guide palette');
+
     for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification","local-voice"]) {
       const g=await page.request.get('http://127.0.0.1:8764/guides/'+slug+'.html');assert(g.ok(),slug);
       const html=await g.text();assert(!/href="[^"]*github\.com/i.test(html),slug+' repo link');
