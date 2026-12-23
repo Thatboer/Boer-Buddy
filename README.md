@@ -16,13 +16,13 @@
 ## Download
 
 > [!NOTE]
-> **Development preview · Build #30** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
+> **Development preview · Build #33** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
 
 | Platform | Package |
 | :--- | :--- |
-| Windows desktop | **[Download Windows ZIP](https://thatboer.github.io/Boer-Buddy/downloads/windows.html?download=1)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51330193812/artifacts/17661058687) |
-| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-30.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51330193812/artifacts/17661837361) |
-| Build status and all artifacts | [Build #30 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51330193812) |
+| Windows desktop | **[Download Windows ZIP](https://thatboer.github.io/Boer-Buddy/downloads/windows.html?download=1)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51333526953/artifacts/17664285526) |
+| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-33.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51333526953/artifacts/17662097822) |
+| Build status and all artifacts | [Build #33 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51333526953) |
 | Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
 
 The project website starts direct verified ZIP downloads, without a repository page, with [SHA256 checksums](https://thatboer.github.io/Boer-Buddy/downloads/SHA256SUMS.txt); no login required. GitHub CI archives may require sign-in and expire. The older binaries in `release/` are not the current build.
@@ -32,7 +32,7 @@ The project website starts direct verified ZIP downloads, without a repository p
 1. Download and extract the **entire** Windows ZIP.
 2. Open **`BOER-AI.exe`**; keep the included helper executables alongside it.
 3. Explore in demo mode. Open **BOER-Integrations.exe** (PC Manager) to connect the CrowPanel, configure AI, Spotify, the Deck and optional screen awareness.
-4. Whisper recognition and all seven conversational Pocket voices are already included in the full ZIP (330 MB). Alba and Whisper are selected automatically on a fresh profile; keep the `voice-packs` folder with the executables. To change or preview a voice, open PC Manager → **Voice**, select it and choose **Use selected installed packs**. Existing voice preferences are preserved. No separate voice download or paid voice subscription is needed. [Voice setup](https://thatboer.github.io/Boer-Buddy/guides/local-voice.html).
+4. Whisper recognition and all seven conversational Pocket voices are already included in the full ZIP (330 MB). Alba and Whisper are selected automatically on a fresh profile; keep the `voice-packs` folder with the executables. Choose or preview any of the seven included voices directly in Buddy at **Settings → Voice & PC link → Voices**; PC Manager → **Voice** remains available for advanced/optional engines. Existing voice preferences are preserved. No separate voice download or paid voice subscription is needed. [Voice setup](https://thatboer.github.io/Boer-Buddy/guides/local-voice.html).
 
 Unsigned development software: review the source and SHA256 manifest. Keep Windows security enabled.
 
@@ -45,12 +45,16 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 | Your desk | Your controls |
 | :--- | :--- |
-| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered as a compact Minecraft Drops-inspired avatar on Windows. | **Quick Deck** — eight shortcuts configured on the PC, including authenticated OBS and local app launch. |
+| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered as a compact Minecraft Drops-inspired avatar on Windows or synchronized to the paired CrowPanel. | **Quick Deck** — eight shortcuts configured on the PC, including authenticated OBS and local app launch. |
 | **AI chat** — keyboard and opt-in microphone; ChatGPT, Gemini, Claude or your own OpenAI-compatible model. | **Music** — album art, playback control, player switching, and native Spotify volume (no mixer fallback). |
 | **Focus** — whole-surface draggable ten-second dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
 | **Make it yours** — 12 distinct rainbow-ordered themes, independent desk and screensaver clocks plus five rooms, day/night rain and snow, fog, storm and more. | **Ask about your screen** — review a single frame on Windows or the connected CrowPanel; local vision only. |
 
 ### Latest revision
+
+- **Panel-first controls:** select or preview any of the seven included Pocket voices from Buddy. Preview does not alter the saved voice or microphone settings.
+- **USB-only clock:** synchronize current PC time and timezone without Wi-Fi or internet, while preserving manual timezone control.
+- **CrowPanel custom skin:** import and save a Minecraft PNG on Windows, then sync it from Characters → Custom skin on the paired panel. The exact RGBA atlas uses the same native renderer in PSRAM; reconnecting to the PC restores it after reboot.
 
 - **Everyday experience:** the desk shows the active focus countdown or playing song with a one-tap shortcut; focus and break presets are remembered separately, and an expiring local PC activity hint keeps Buddy alert without collecting inputs or screenshots.
 
@@ -114,13 +118,13 @@ cd Boer-Buddy
 git switch --track origin/feature/boer-next-test-release
 ```
 
-**Verified for build #25:** firmware compilation and image checks, headless LVGL UI, network and bridge tests, Python voice, provider and manager regression tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests, packaged voice endpoint check (runner has no microphone), expanded skin and all twelve theme-selection regressions, verified bundled voice-model integrity and offline availability in a fresh Windows profile, actual packaged synthesis-to-Whisper transcription for all approved Pocket voices plus separate optional voice regression. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
+**Verified for Build #33:** 12 repeated full native UI runs; 111 local Python tests; AddressSanitizer and UndefinedBehaviorSanitizer checks (leak detection disabled); actual frozen Windows helper avatar/clock/presence/voice-choice routes; firmware compilation and image checks, headless LVGL UI, network and bridge tests, Python voice, provider and manager regression tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests, packaged voice endpoint check (runner has no microphone), expanded skin and all twelve theme-selection regressions, verified bundled voice-model integrity and offline availability in a fresh Windows profile, actual packaged synthesis-to-Whisper transcription for all approved Pocket voices plus separate optional voice regression. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
 
 ### Privacy and limitations
 
 Demo mode requires no AI account. Voice and screen capture are explicit opt-ins; the screen preview sends a reviewed frame only to the configured local vision backend. Weather lookup sends the chosen city to Open-Meteo. Paired panel traffic is unencrypted on the LAN, so never expose the PC helper to the internet.
 
-Media control depends on what the player exposes, imported skin persistence is Windows-only, and native wake detection requires an external voice service. Full operating details are in the [setup guide](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/GETTING-STARTED.md).
+Media control depends on what the player exposes, custom skin files are stored on Windows and synchronized to the paired panel's PSRAM (offline power-cycle storage is not yet implemented), and native wake detection requires an external voice service. Full operating details are in the [setup guide](https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/GETTING-STARTED.md).
 
 ---
 
