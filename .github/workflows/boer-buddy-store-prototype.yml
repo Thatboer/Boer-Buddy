@@ -1,0 +1,88 @@
+name: BOER Buddy Microsoft Store prototype
+on:
+  push:
+    branches: [feature/store-msix-test]
+permissions:
+  contents: read
+jobs:
+  build-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build fixed-window Windows UI and validate panel transport
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build
+          cmake -S . -B build-store -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-store --parallel 4
+          g++ -std=c++17 -DARDUINO -Itests/usb_stubs -Iinclude tests/usb_transport_test.cpp src/transport.cpp -o /tmp/boer-usb-transport
+          /tmp/boer-usb-transport
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-prototype-ui
+          path: build-store/BoerAI.exe
+          if-no-files-found: error
+          retention-days: 3
+  test-install:
+    runs-on: windows-latest
+    needs: build-ui
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-prototype-ui
+          path: ui
+      - name: Build unsigned MSIX from the exact verified portable archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          Invoke-WebRequest -Uri 'https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-33/BOER-Buddy-Windows-33.zip' -OutFile buddy33.zip
+          python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.33.0 --test-identity --test-app-exe ui/BoerAI.exe --output test.msix
+          if ($LASTEXITCODE -ne 0) { throw "MSIX packaging failed" }
+      - name: Test installation and core features on the isolated Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $testSubject = 'CN=BOER Buddy CI Development Test'
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $testSubject -CertStoreLocation Cert:\CurrentUser\My
+          $public = Join-Path $env:RUNNER_TEMP 'boer-ci-test.cer'
+          try {
+            Export-Certificate -Cert $cert -FilePath $public | Out-Null
+            Import-Certificate -FilePath $public -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+            $signtool = python -c "import sys; sys.path.insert(0,'tools'); from build_store_msix import sdk_tool; print(sdk_tool('signtool'))"
+            & $signtool sign /sha1 $cert.Thumbprint /fd SHA256 test.msix
+            & $signtool verify /pa test.msix
+            Add-AppxPackage -Path (Resolve-Path test.msix)
+            $pkg = Get-AppxPackage -Name 'BOERBuddy.PackagingTest'
+            if (-not $pkg -or $pkg.Status -ne 'Ok') { throw "MSIX package registration failed" }
+            $dir = $pkg.InstallLocation
+            # Real Store-style Start menu activation, not a renamed ZIP.
+            python tests/windows_store_activation.py $pkg.PackageFamilyName $pkg.PackageFullName
+            if ($LASTEXITCODE -ne 0) { throw "Installed Store launch failed" }
+            # Test the actual installed frozen helper with an isolated fresh profile.
+            $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Store Offline Profile'
+            New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+            $env:HF_HUB_OFFLINE = "1"
+            $env:HTTP_PROXY = "http://127.0.0.1:9"
+            $env:HTTPS_PROXY = "http://127.0.0.1:9"
+            & (Join-Path $dir 'BOER-PC.exe') --voice-bundle-self-test
+            if ($LASTEXITCODE -ne 0) { throw "Installed offline voice test failed" }
+            $manager = Start-Process -FilePath (Join-Path $dir 'BOER-Integrations.exe') -ArgumentList '--self-test' -Wait -PassThru
+            if ($manager.ExitCode -ne 0) { throw "Installed manager self-test failed" }
+            python tests/windows_panel_features_e2e.py (Join-Path $dir 'BOER-PC.exe')
+            if ($LASTEXITCODE -ne 0) { throw "Installed panel route test failed" }
+            Write-Host "PASS Installed MSIX, fixed app window, local companion, all seven voice engines and panel routes"
+          } finally {
+            Get-AppxPackage -Name 'BOERBuddy.PackagingTest' | Remove-AppxPackage
+            Remove-Item -LiteralPath "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+          }
+          # The privately generated CI certificate is not a production signature.
+          # Don't upload or publish test.msix or distribute the test certificate.

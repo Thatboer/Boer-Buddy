@@ -23,6 +23,7 @@ struct {
     BITMAPINFOHEADER bmiHeader;
     DWORD masks[3];
 } bitmap{{}, {0xf800, 0x7e0, 0x1f}};
+constexpr DWORD panelWindowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false;
 HWND window;
@@ -123,7 +124,9 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto info = reinterpret_cast<MINMAXINFO*>(lp);
-        info->ptMinTrackSize = {500, 330};
+        RECT frame{0, 0, 800, 480};
+        AdjustWindowRect(&frame, panelWindowStyle, FALSE);
+        info->ptMinTrackSize = info->ptMaxTrackSize = {frame.right - frame.left, frame.bottom - frame.top};
         return 0;
     }
     case WM_CHAR:
@@ -432,7 +435,7 @@ bool linked() {
     return true;
 }
 std::string info() {
-    return "Windows x64   /   Scalable 800 x 480\nWinHTTP   /   Mouse touch input";
+    return "Windows x64   /   Fixed 800 x 480\nWinHTTP   /   Mouse touch input";
 }
 } // namespace Device
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
@@ -443,10 +446,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     w.hCursor = LoadCursor(nullptr, IDC_ARROW);
     w.lpszClassName = L"BoerPanel";
     RegisterClassW(&w);
-    DWORD style = WS_OVERLAPPEDWINDOW;
+    DWORD style = panelWindowStyle;
     RECT r{0, 0, 800, 480};
     AdjustWindowRect(&r, style, FALSE);
-    window = CreateWindowW(w.lpszClassName, L"BOER Buddy / CrowPanel Simulator", style, CW_USEDEFAULT,
+    window = CreateWindowW(w.lpszClassName, L"BOER Buddy", style, CW_USEDEFAULT,
                            CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
                            nullptr);
     if (!window)
