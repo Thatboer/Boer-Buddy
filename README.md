@@ -4,10 +4,14 @@
   <h3>One companion. Your whole desk.</h3>
   <p>A customizable desktop AI companion and touch control center for Windows and 5-inch ESP32-S3 displays.</p>
 
-  <p><a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#hardware">Hardware</a> · <a href="#development">Development</a> · <a href="https://github.com/Thatboer/Boer-Buddy/issues">Issues</a></p>
+  <p><strong><a href="https://thatboer.github.io/Boer-Buddy/">Try the live simulator</a></strong> · <a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#hardware">Hardware</a> · <a href="#development">Development</a> · <a href="https://github.com/Thatboer/Boer-Buddy/issues">Issues</a></p>
 
   <p><strong>Windows</strong> &nbsp;•&nbsp; <strong>800 × 480</strong> &nbsp;•&nbsp; <strong>LVGL 9.2.2</strong> &nbsp;•&nbsp; <strong>ESP32-S3</strong></p>
 </div>
+
+## Try BOER Buddy in your browser
+
+**[Open the project website and live demo](https://thatboer.github.io/Boer-Buddy/)** — explore the actual 800 × 480 native LVGL interface running in WebAssembly, no ZIP or account required. Real PC, Spotify, microphone, USB and AI connections remain in the Windows app.
 
 ## Download
 
