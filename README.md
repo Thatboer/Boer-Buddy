@@ -16,16 +16,16 @@
 ## Download
 
 > [!NOTE]
-> **Development preview · Build #12** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
+> **Development preview · Build #17** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
 
 | Platform | Package |
 | :--- | :--- |
-| Windows desktop | **[Download Windows ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17611604250)** |
-| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17612602506)** |
-| Build status and all artifacts | [Build #12 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997) |
+| Windows desktop | **[Download Windows ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-Windows-17.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51232492272/artifacts/17621905002) |
+| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-17.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51232492272/artifacts/17621431180) |
+| Build status and all artifacts | [Build #17 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51232492272) |
 | Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
 
-GitHub artifact downloads may require sign-in and expire. If a ZIP is unavailable, check the test-branch build history. The older binaries in `release/` are not the current build.
+The project website hosts the verified ZIPs directly with [SHA256 checksums](https://thatboer.github.io/Boer-Buddy/downloads/SHA256SUMS.txt); no login required. GitHub CI archives may require sign-in and expire. The older binaries in `release/` are not the current build.
 
 ### Get started on Windows
 
@@ -44,16 +44,26 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 | Your desk | Your controls |
 | :--- | :--- |
-| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered in 3D on Windows. | **Quick Deck** — eight shortcuts configured on the PC, including authenticated OBS and local app launch. |
+| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered as a compact Minecraft Drops-inspired avatar on Windows. | **Quick Deck** — eight shortcuts configured on the PC, including authenticated OBS and local app launch. |
 | **AI chat** — keyboard and opt-in microphone; ChatGPT, Gemini, Claude or your own OpenAI-compatible model. | **Music** — album art, playback control, player switching, and native Spotify volume (no mixer fallback). |
 | **Focus** — whole-surface draggable ten-second dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
-| **Make it yours** — 12 themes, independent desk and screensaver clocks plus five rooms, day/night rain and snow, fog, storm and more. | **Ask about your screen** — review a single frame on Windows or the connected CrowPanel; local vision only. |
+| **Make it yours** — 12 distinct rainbow-ordered themes, independent desk and screensaver clocks plus five rooms, day/night rain and snow, fog, storm and more. | **Ask about your screen** — review a single frame on Windows or the connected CrowPanel; local vision only. |
 
 ### Latest revision
 
+<div align="center">
+  <img src="https://thatboer.github.io/Boer-Buddy/assets/minecraft-drops-preview.png" alt="Minecraft Drops skin renderer examples" width="350" />
+  <img src="https://thatboer.github.io/Boer-Buddy/assets/rainbow-theme-preview.png" alt="Actual rainbow theme picker and palette previews" width="350" />
+</div>
+
+- **Microphone:** waits for the packaged Windows helper to become ready before starting capture. Releasing before readiness cancels safely; clear diagnostics distinguish old helper, disconnected service and missing default input.
+- **Creator identity:** BOER Buddy identifies its app creator as Jesse Bomer (That Boer), while naming the connected AI model or provider accurately when asked.
+- **Minecraft Drops:** clean oversized upright head, shaded right side, tiny body, accurate skin pixels and transparent overlays; classic/slim and legacy formats. [Actual skin renderer preview](https://github.com/Thatboer/Boer-Buddy/blob/85f155de8dd1df56576ab4d90aa1e383685c252b/docs/minecraft-drops-preview.png).
+- **Themes:** rainbow-ordered swatches, distinct electric cyan, preserved theme IDs and readable accent colors.
+
 - **Touch-first focus:** drag anywhere across the moving tick dial, without hunting for a tiny handle.
 - **Desk scenes:** full illuminated windows; rain and snow day/night variants, animated fog and clouds, thunderstorms and sunrise; coastal study and space observatory join three existing rooms.
-- **Companions:** 11 built-in robots with expressive species details, plus a UV-accurate 3D Minecraft skin renderer on Windows with stable proportions and animated poses.
+- **Companions:** 11 built-in robots with expressive species details, plus a UV-accurate Minecraft Drops-inspired pixel avatar renderer with an upright oversized head, shaded side and compact animated body.
 - **Clocks:** unboxed minimal digital, new modern desk clock, and band-free saver backgrounds.
 - **PC manager:** one lightweight Windows tray app for automatic USB connection, optional paired Wi-Fi fallback, deck app picker, Spotify authorization and OBS configuration.
 - **AI:** native Gemini/Claude gateways plus existing ChatGPT and local OpenAI-compatible options. Provider-specific diagnostics and encrypted PC-only credentials.
@@ -96,7 +106,7 @@ cd Boer-Buddy
 git switch --track origin/feature/boer-next-test-release
 ```
 
-**Verified for build #12:** firmware compilation and image checks, headless LVGL UI, network and bridge tests, 87 Python tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
+**Verified for build #17:** firmware compilation and image checks, headless LVGL UI, network and bridge tests, 89 Python tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests, packaged voice endpoint check (runner has no microphone), expanded skin and all twelve theme-selection regressions. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
 
 ### Privacy and limitations
 
