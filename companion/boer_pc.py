@@ -568,6 +568,7 @@ if __name__ == "__main__":
     p.add_argument("--usb-port", default="auto" if sys.platform == "win32" else "off", help="USB CrowPanel port: auto, off, or COMx")
     p.add_argument("--windows-voice", action="store_true", help="Use local selected voice backend and the default microphone")
     p.add_argument("--voice-self-test", action="store_true", help="Test explicitly preinstalled voice packs without microphone or network")
+    p.add_argument("--voice-bundle-self-test", action="store_true", help="Test all shipped voices on a fresh profile, no model downloads")
     p.add_argument("--vlc-port", type=int, default=0)
     p.add_argument(
         "--speech", help="Enable PC audio with this OpenAI-compatible API base"
@@ -582,9 +583,14 @@ if __name__ == "__main__":
         "--wake-model", help="Path to a local Vosk English model. Requires --speech"
     )
     args = p.parse_args()
-    if args.voice_self_test:
+    if args.voice_self_test or args.voice_bundle_self_test:
         from local_voice import self_test
-        self_test();sys.exit(0)
+        if args.voice_bundle_self_test:
+            from unittest.mock import patch
+            with patch("local_voice.download_file",side_effect=AssertionError("No model download is allowed in bundled test")):
+                self_test(bundle_only=True)
+        else:self_test()
+        sys.exit(0)
     host = ipaddress.IPv4Address(args.bind)
     allowed = {"127.0.0.1"}
     panel_key = ""

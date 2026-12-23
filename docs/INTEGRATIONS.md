@@ -44,4 +44,4 @@ These integrations are optional. Offline visual features, focus, and Windows med
 
 ## Local voice
 
-Open the Voice tab to choose offline Whisper recognition and a natural Kokoro or Piper voice. Installation is explicit, models are validated and remain on your PC, and the model subprocesses exit after each utterance. [Setup, model sizes, and licenses](LOCAL-VOICE.md).
+Open the Voice tab to select included offline Whisper recognition and any of seven Pocket voices, with other packs optional. The package contains the verified Pocket and Whisper assets, while other installation is explicit; everything remains on your PC, and the model subprocesses exit after each utterance. [Setup, model sizes, and licenses](LOCAL-VOICE.md).

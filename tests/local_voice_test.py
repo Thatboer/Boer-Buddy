@@ -178,11 +178,38 @@ class LocalVoiceTests(unittest.TestCase):
                 self.assertTrue(args[args.index("--voice")+1].endswith("alba.safetensors"))
                 Path(args[args.index("--output-path")+1]).write_bytes(m.wave_bytes(b"\x01\x00"*RATE))
             speech=m.LocalSpeech(root,windows=windows,runner=runner,selection_override={"stt":"windows","tts":"pocket_alba"})
-            with patch.object(m,"pocket_available",return_value=True),patch.object(m,"_exe",return_value=exe),patch.object(m,"download_file") as download:
+            with patch.object(m,"pocket_pack_root",return_value=root),patch.object(m,"_exe",return_value=exe),patch.object(m,"download_file") as download:
                 self.assertTrue(speech.synthesize("--help").startswith(b"RIFF"))
                 for flag in ("--config","--output-path"):
                     self.assertFalse(Path(captured[0][captured[0].index(flag)+1]).exists())
                 windows.synthesize.assert_not_called();download.assert_not_called()
+
+    def test_bundle_preferred_fresh_default_existing_preferences_no_duplicates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"fresh profile";bundle=Path(tmp)/"BOER Buddy package"/"voice-packs"
+            bundle.mkdir(parents=True)
+            with patch.object(m,"bundled_voice_root",return_value=bundle),patch.object(m,"_whisper_ready",side_effect=lambda p,*a:p==bundle),patch.object(m,"_pocket_ready",side_effect=lambda v,p,*a:v in m.POCKET_VOICES and p==bundle),patch.object(m,"download_file") as download:
+                self.assertEqual(m.load_selection(root),{"stt":"whisper","tts":"pocket_alba"})
+                self.assertFalse(root.exists(),"fresh default must not write AppData")
+                self.assertEqual(m.whisper_pack_root(root,True),bundle)
+                for voice in m.POCKET_VOICES:
+                    self.assertEqual(m.pocket_pack_root(voice,root,True),bundle)
+                    self.assertEqual(m.estimated_download("whisper",voice,root),0)
+                self.assertEqual(m.install("whisper","pocket_anna",root),{"stt":"whisper","tts":"pocket_anna"})
+                self.assertEqual(list(root.iterdir()),[root/"selection.json"])
+                self.assertEqual(m.load_selection(root),{"stt":"whisper","tts":"pocket_anna"})
+                m.save_selection("windows","windows",root)
+                self.assertEqual(m.load_selection(root),{"stt":"windows","tts":"windows"})
+                download.assert_not_called()
+
+    def test_missing_bundle_falls_back_to_verified_user_repair(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/"user";bundle=Path(tmp)/"bundle"
+            with patch.object(m,"bundled_voice_root",return_value=bundle),patch.object(m,"_whisper_ready",side_effect=lambda p,*a:p==root),patch.object(m,"_pocket_ready",side_effect=lambda v,p,*a:p==root),patch.object(m,"download_file") as download:
+                self.assertEqual(m.whisper_pack_root(root,True),root)
+                self.assertEqual(m.pocket_pack_root("pocket_alba",root,True),root)
+                self.assertEqual(m.load_selection(root),{"stt":"windows","tts":"windows"})
+                download.assert_not_called()
 
     def test_missing_neural_voice_falls_back_with_diagnostic(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -209,7 +236,12 @@ class LocalVoiceTests(unittest.TestCase):
                 self.assertTrue(m._engine_ready(root,spec,"test.exe",True))
 
 if __name__=="__main__":
-    if "--install-real" in sys.argv:
+    if "--build-bundle" in sys.argv:
+        m.build_voice_bundle(Path(sys.argv[sys.argv.index("--build-bundle")+1]))
+    elif "--install-optional-real" in sys.argv:
+        for voice in ("john","ljspeech",*m.KOKORO_VOICES):m.install("windows",voice)
+        print("Installed optional legacy voice packs for separate regression.",flush=True)
+    elif "--install-real" in sys.argv:
         # Explicit, authorized CI setup; the packaged executable runs separately.
         for voice in ("john","ljspeech",*m.KOKORO_VOICES,*m.POCKET_VOICES):m.install("whisper",voice)
         print("Installed and verified Whisper, Piper, Kokoro and Pocket voice packs.",flush=True)

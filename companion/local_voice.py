@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -166,6 +167,18 @@ def voice_root():
     local = os.environ.get("LOCALAPPDATA")
     return (Path(local) if local else Path.home() / "AppData/Local") / "BOER-AI" / "voice-packs"
 
+def bundled_voice_root():
+    """Immutable package siblings, not PyInstaller extraction or user data."""
+    if not getattr(sys,"frozen",False):return None
+    candidate=Path(sys.executable).resolve().parent/"voice-packs"
+    return candidate if candidate.is_dir() else None
+
+def _asset_roots(root):
+    package=bundled_voice_root()
+    # Prefer shipped pinned assets; user cache remains optional explicit repair.
+    if package is not None and package!=root:yield package
+    yield root
+
 def validate_selection(stt, tts):
     if stt not in STT or tts not in TTS:
         raise ValueError("Choose a listed microphone and voice backend")
@@ -183,7 +196,11 @@ def load_selection(root=None):
             return validate_selection(obj["stt"],"windows")
         return validate_selection(obj["stt"], obj["tts"])
     except FileNotFoundError:
-        return {"stt": "windows", "tts": "windows"}
+        # No previous settings: default to the bundled offline engines without
+        # creating AppData or triggering any installation.
+        bundle=bundled_voice_root()
+        return {"stt":"whisper" if bundle and _whisper_ready(bundle) else "windows",
+                "tts":"pocket_alba" if bundle and _pocket_ready("pocket_alba",bundle) else "windows"}
     except Exception:
         # Broken local settings must never prevent the default microphone.
         return {"stt": "windows", "tts": "windows"}
@@ -308,9 +325,15 @@ def _engine_ready(root,spec,exe,verify=False):
         return ready
     except (OSError,ValueError,TypeError,AttributeError): return False
 
-def whisper_available(root=None):
+def _whisper_ready(base,verify=False):
+    return _engine_ready(base,WHISPER,"whisper-cli.exe",verify) and _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL,verify)
+
+def whisper_pack_root(root=None,verify=False):
     base=Path(root or voice_root())
-    return _engine_ready(base,WHISPER,"whisper-cli.exe") and _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL)
+    return next((path for path in _asset_roots(base) if _whisper_ready(path,verify)),None)
+
+def whisper_available(root=None):
+    return whisper_pack_root(root) is not None
 
 def piper_available(voice,root=None):
     base=Path(root or voice_root())
@@ -339,10 +362,16 @@ def pocket_files(voice):
     name=voice.removeprefix("pocket_")+".safetensors"
     return (*POCKET_SHARED,(name,POCKET_HF+"embeddings/"+name,size,sha))
 
-def pocket_available(voice,root=None,verify=False):
-    base=Path(root or voice_root())
+def _pocket_ready(voice,base,verify=False):
     return voice in POCKET_VOICES and _engine_ready(base,POCKET_RUNTIME,POCKET_EXE,verify) and all(
         _valid_file(base/POCKET_FOLDER/spec[0],spec,verify) for spec in pocket_files(voice))
+
+def pocket_pack_root(voice,root=None,verify=False):
+    base=Path(root or voice_root())
+    return next((path for path in _asset_roots(base) if _pocket_ready(voice,path,verify)),None)
+
+def pocket_available(voice,root=None,verify=False):
+    return pocket_pack_root(voice,root,verify) is not None
 
 def tts_available(voice,root=None):
     if voice=="windows":return True
@@ -393,11 +422,12 @@ def _install_file(folder,spec):
 def install(stt,tts,root=None):
     validate_selection(stt,tts)
     base=Path(root or voice_root());base.mkdir(parents=True,exist_ok=True)
-    if stt=="whisper":
+    if stt=="whisper" and whisper_pack_root(base,True) is None:
         _install_engine(base,WHISPER,"whisper-cli.exe");_install_file(base/"models",WHISPER_MODEL)
     if tts in POCKET_VOICES:
-        _install_engine(base,POCKET_RUNTIME,POCKET_EXE)
-        for spec in pocket_files(tts):_install_file(base/POCKET_FOLDER,spec)
+        if pocket_pack_root(tts,base,True) is None:
+            _install_engine(base,POCKET_RUNTIME,POCKET_EXE)
+            for spec in pocket_files(tts):_install_file(base/POCKET_FOLDER,spec)
     elif tts in KOKORO_VOICES:
         _install_engine(base,KOKORO_RUNTIME,KOKORO_EXE);_install_kokoro_model(base)
     elif tts!="windows":
@@ -407,13 +437,14 @@ def install(stt,tts,root=None):
 
 def estimated_download(stt,tts,root=None):
     base=Path(root or voice_root());n=0
-    if stt=="whisper":
+    if stt=="whisper" and whisper_pack_root(base) is None:
         if not _engine_ready(base,WHISPER,"whisper-cli.exe"):n+=WHISPER[2]
         if not _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL):n+=WHISPER_MODEL[2]
     if tts in POCKET_VOICES:
-        if not _engine_ready(base,POCKET_RUNTIME,POCKET_EXE):n+=POCKET_RUNTIME[2]
-        for spec in pocket_files(tts):
-            if not _valid_file(base/POCKET_FOLDER/spec[0],spec):n+=spec[2]
+        if pocket_pack_root(tts,base) is None:
+            if not _engine_ready(base,POCKET_RUNTIME,POCKET_EXE):n+=POCKET_RUNTIME[2]
+            for spec in pocket_files(tts):
+                if not _valid_file(base/POCKET_FOLDER/spec[0],spec):n+=spec[2]
     elif tts in KOKORO_VOICES:
         if not _engine_ready(base,KOKORO_RUNTIME,KOKORO_EXE):n+=KOKORO_RUNTIME[2]
         if not _kokoro_model_ready(base):n+=KOKORO_MODEL[2]
@@ -477,9 +508,10 @@ class LocalSpeech:
         cfg=self.selection()
         if cfg["stt"]!="whisper":
             return self.windows.transcribe(samples)
-        if not whisper_available(self.root) or not _engine_ready(self.root,WHISPER,"whisper-cli.exe",True) or not _valid_file(self.root/"models"/WHISPER_MODEL[0],WHISPER_MODEL,True):
+        assets=whisper_pack_root(self.root,True)
+        if assets is None:
             raise AudioError("Whisper pack incomplete or corrupt; reinstall in PC Manager Voice or select Windows speech")
-        exe=_exe(self.root/WHISPER[0],"whisper-cli.exe");model=self.root/"models"/WHISPER_MODEL[0]
+        exe=_exe(assets/WHISPER[0],"whisper-cli.exe");model=assets/"models"/WHISPER_MODEL[0]
         try:
             # v1.8.3 defaults output basename to the input filename. With stdin (-),
             # that disables the stdout segment callback unless an output format is set.
@@ -529,11 +561,12 @@ class LocalSpeech:
             return self.windows.synthesize(text)
 
     def synthesize_pocket(self,chosen,text):
-        if not pocket_available(chosen,self.root,True):
+        assets=pocket_pack_root(chosen,self.root,True)
+        if assets is None:
             self.last_error="Pocket voice pack incomplete; using Windows voice"
             return self.windows.synthesize(text)
-        exe=_exe(self.root/POCKET_RUNTIME[0],POCKET_EXE)
-        model=self.root/POCKET_FOLDER
+        exe=_exe(assets/POCKET_RUNTIME[0],POCKET_EXE)
+        model=assets/POCKET_FOLDER
         voice=model/pocket_files(chosen)[-1][0]
         try:
             with tempfile.TemporaryDirectory(prefix="boer-speech-") as folder:
@@ -591,17 +624,42 @@ class LocalSpeech:
     def play_audio(self,data):return self.windows.play_audio(data)
 
 
-def self_test(root=None):
+def build_voice_bundle(root):
+    """Explicit release-build step: stage verified assets, without preferences."""
+    base=Path(root).resolve();base.mkdir(parents=True,exist_ok=True)
+    _install_engine(base,WHISPER,"whisper-cli.exe");_install_file(base/"models",WHISPER_MODEL)
+    _install_engine(base,POCKET_RUNTIME,POCKET_EXE)
+    for voice in POCKET_VOICES:
+        for spec in pocket_files(voice):_install_file(base/POCKET_FOLDER,spec)
+    assert _whisper_ready(base,True)
+    assert all(_pocket_ready(voice,base,True) for voice in POCKET_VOICES)
+    assert not (base/"selection.json").exists()
+    size=sum(p.stat().st_size for p in base.rglob("*") if p.is_file())
+    print(f"Built verified offline voice bundle: {size:,} bytes; seven voices and Whisper",flush=True)
+
+def self_test(root=None,bundle_only=False):
     """Offline after explicit CI install, use synthesized fixture only (no mic)."""
     import audioop
     base=Path(root or voice_root())
     previous=load_selection(base)
+    bundle=bundled_voice_root()
+    if bundle_only:
+        assert bundle is not None and not base.exists(),"Fresh profile must have no copied model/settings directory"
+        assert previous=={"stt":"whisper","tts":"pocket_alba"},previous
+        assert whisper_pack_root(base,True)==bundle
+        for voice in POCKET_VOICES:
+            assert pocket_pack_root(voice,base,True)==bundle
+            assert estimated_download("whisper",voice,base)==0
     phrase="Who made you? I am asking about my desktop companion."
     outputs=[]
     try:
-        for voice in ("john","ljspeech",*KOKORO_VOICES,*POCKET_VOICES):
-            save_selection("whisper",voice,base)
-            engine=LocalSpeech(base,synthetic_diagnostics=True)
+        voices=tuple(POCKET_VOICES) if bundle_only else ("john","ljspeech",*KOKORO_VOICES,*POCKET_VOICES)
+        for voice in voices:
+            if bundle_only:
+                engine=LocalSpeech(base,synthetic_diagnostics=True,selection_override=None if voice=="pocket_alba" else {"stt":"whisper","tts":voice})
+            else:
+                save_selection("whisper",voice,base)
+                engine=LocalSpeech(base,synthetic_diagnostics=True)
             started=time.monotonic()
             data=engine.synthesize(phrase)
             assert not engine.last_error,engine.last_error
@@ -618,6 +676,9 @@ def self_test(root=None):
             assert engine.transcribe(b"\0\0"*RATE)==""
             print(f"PASS local {voice} TTS -> Whisper transcript {text!r}; {time.monotonic()-started:.2f}s",flush=True)
         assert len(set(outputs))==len(outputs),"Each selected voice must produce different audio"
+        if bundle_only:print("PASS fresh profile: default Alba + Whisper, seven shipped voices, zero extra download and no AppData copies",flush=True)
     finally:
-        save_selection(**previous,root=base)
+        if bundle_only:
+            assert not base.exists(),"Bundled voice use must not create settings or duplicate models in AppData"
+        else:save_selection(**previous,root=base)
 
