@@ -31,7 +31,7 @@ using Sink = std::function<bool(const char*, size_t)>;
 using Emit = std::function<void(Event)>;
 bool validBase(const std::string&);
 bool localVisionBase(const std::string&);
-std::string prompt(const std::string& model, const std::vector<Message>& log,const std::string& image={});
+std::string prompt(const std::string& model, const std::vector<Message>& log,const std::string& image={},bool identity=false);
 std::string speech(const std::string& text);
 int request(const Job&, const Sink&);
 void run(const Job&, const Emit&);

@@ -37,6 +37,7 @@ jobs:
           cp previous-site/styles.css site-dist/
           cp -R previous-site/assets site-dist/
           cp -R web/guides site-dist/
+          cp -R web/assets/. site-dist/assets/
           touch site-dist/.nojekyll
           test -s site-dist/buddy.wasm
       - name: Stage and verify public build packages
@@ -46,9 +47,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p site-dist/downloads
-          windows=site-dist/downloads/BOER-Buddy-Windows-12.zip
-          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-12.zip
-          for spec in "17611604250:$windows" "17612602506:$firmware"; do
+          windows=site-dist/downloads/BOER-Buddy-Windows-17.zip
+          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-17.zip
+          for spec in "17621905002:$windows" "17621431180:$firmware"; do
             id="${spec%%:*}"
             dest="${spec#*:}"
             if [ -s "previous-site/downloads/$(basename "$dest")" ]; then
@@ -57,13 +58,13 @@ jobs:
               curl --fail --location --retry 3 --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$dest"
             fi
           done
-          (cd site-dist/downloads; printf '%s\n' 'ba7c6b1016c7a44112e272ac6acaf578fe4f7d8288d2a95a1b62ae3079776efe  BOER-Buddy-Windows-12.zip' '470f25e7be27241ef8ffec1e854d0f561ed7d8d69e01fb352db881eea89b3f1d  BOER-Buddy-CrowPanel-12.zip' > SHA256SUMS.txt; sha256sum --check SHA256SUMS.txt)
+          (cd site-dist/downloads; printf '%s\n' '1f80ddb4e8ca19b89d81187e2f463c1e7a23709bf21be387ba69955e45c942af  BOER-Buddy-Windows-17.zip' '83c2e71498cd5beaef0c5d6afa0987601bc5f7945be085633132057a6df99ba5  BOER-Buddy-CrowPanel-17.zip' > SHA256SUMS.txt; sha256sum --check SHA256SUMS.txt)
           python - <<'PY'
           import zipfile
           from pathlib import Path
           for name,required in [
-              ("BOER-Buddy-Windows-12.zip", {"BOER-AI.exe","BOER-Integrations.exe","SHA256SUMS.txt"}),
-              ("BOER-Buddy-CrowPanel-12.zip", {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}),
+              ("BOER-Buddy-Windows-17.zip", {"BOER-AI.exe","BOER-Integrations.exe","SHA256SUMS.txt"}),
+              ("BOER-Buddy-CrowPanel-17.zip", {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}),
           ]:
               path=Path("site-dist/downloads")/name
               assert 0 < path.stat().st_size < 100_000_000, path
@@ -113,11 +114,12 @@ jobs:
           cp web-stage/downloads/* downloads/
           mkdir -p guides
           cp web-stage/guides/* guides/
+          cp web-stage/assets/minecraft-drops-preview.png web-stage/assets/rainbow-theme-preview.png assets/
           printf '%s\n' '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=./"><title>BOER Buddy</title></head><body><a href="./">Open BOER Buddy</a></body></html>' > showcase.html
           touch .nojekyll
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.html showcase.html buddy.js buddy.wasm .nojekyll downloads guides
+          git add index.html showcase.html buddy.js buddy.wasm .nojekyll downloads guides assets/minecraft-drops-preview.png assets/rainbow-theme-preview.png
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Publish verified native BOER Buddy web simulator"
           git push origin HEAD:gh-pages

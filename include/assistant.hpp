@@ -22,8 +22,8 @@ struct Assistant {
     void screenCapture();void screenAsk(const std::string&);void screenDiscard();
     std::string voiceIssue="Checking microphone";
     bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
-    bool mediaPending = false, voiceChecking=false, releasePending=false;
-    unsigned stopAt=0,stopDeadline=0;
+    bool mediaPending = false, voiceChecking=false, releasePending=false, waitingMic=false;
+    unsigned stopAt=0,stopDeadline=0,voiceStartDeadline=0;
     unsigned voiceAt=0, weatherAt=0;
     bool weatherPending=false,weatherReady=false;
     int weatherBackground=4;

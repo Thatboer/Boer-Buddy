@@ -805,130 +805,97 @@ void robotPet(int ms,Mood mood,int kind){
     moodMarks(ms,mood,y+2);shine(250,42-bob,2,led);
 }
 #ifndef ARDUINO
-// A real orthographic Minecraft model, rasterized at native output resolution.
-// Each body part is an independent cuboid with proper per-face UVs, depth
-// testing and a separate inflated alpha layer. No projected strips or giant
-// head: the user's pixels remain recognizable in a stable full-body pose.
-struct V3{float x,y,z;};
-struct V2{float x,y,d;};
-struct Tex{int u,v,w,h;bool mirror=false;};
-struct Part{V3 pivot,lo,hi;int u,v,ou,ov,tw,th,td;float yaw,pitch,roll;bool mirror=false;};
-struct SkinView{
-    Pixel* dst;int scale,x0,y0,x1,y1,stride;
-    float yaw,pitch,unit,centerX,centerY;
-    static constexpr int maxPixels=128*2*132*2;
-    static uint16_t depths[maxPixels*4];
-    static Pixel colors[maxPixels*4];
-    int width() const{return x1-x0;}
-    void begin(){
-        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
-            int i=((y-y0)*width()+x-x0)*4;
-            Pixel p=dst[y*stride+x];for(int k=0;k<4;k++){depths[i+k]=0;colors[i+k]=p;}
-        }
-    }
-    void finish(){
-        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
-            int i=((y-y0)*width()+x-x0)*4;
-            int r=0,g=0,b=0;for(int k=0;k<4;k++){Pixel p=colors[i+k];r+=(p>>11)&31;g+=(p>>5)&63;b+=p&31;}
-            dst[y*stride+x]=Pixel(((r+2)/4<<11)|((g+2)/4<<5)|(b+2)/4);
-        }
-    }
-    V2 project(V3 p)const{
-        float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
-        float x=p.x*cy-p.z*sy,z=p.z*cy+p.x*sy;
-        return {centerX+x*unit,centerY+(p.y*cp+z*sp)*unit,z*cp-p.y*sp};
-    }
-    void quad(const V2& a,const V2& b,const V2& c,const V2& d,const Tex& texture,int shade,bool transparent){
-        float ux=b.x-a.x,uy=b.y-a.y,vx=d.x-a.x,vy=d.y-a.y;
-        float det=ux*vy-uy*vx;
-        if(det<.015f)return; // back-facing or edge-on polygon
-        int xmin=std::max(x0,int(floorf(std::min({a.x,b.x,c.x,d.x}))));
-        int xmax=std::min(x1,int(ceilf(std::max({a.x,b.x,c.x,d.x}))));
-        int ymin=std::max(y0,int(floorf(std::min({a.y,b.y,c.y,d.y}))));
-        int ymax=std::min(y1,int(ceilf(std::max({a.y,b.y,c.y,d.y}))));
-        constexpr float offset[4][2]={{.25f,.25f},{.75f,.25f},{.25f,.75f},{.75f,.75f}};
-        for(int y=ymin;y<ymax;y++)for(int x=xmin;x<xmax;x++)for(int k=0;k<4;k++){
-            float px=x+offset[k][0]-a.x,py=y+offset[k][1]-a.y;
-            float s=(px*vy-py*vx)/det,t=(ux*py-uy*px)/det;
-            if(s<0||t<0||s>=1||t>=1)continue;
-            int z=std::clamp(int((a.d+(b.d-a.d)*s+(d.d-a.d)*t+64.f)*256.f),1,65535);
-            int i=((y-y0)*width()+x-x0)*4+k;
-            if(z<=depths[i])continue;
-            int tu=std::clamp(int(s*texture.w),0,texture.w-1);
-            if(texture.mirror)tu=texture.w-1-tu;
-            int u=texture.u+tu,v=texture.v+std::clamp(int(t*texture.h),0,texture.h-1);
-            if(u<0||u>=64||v<0||v>=textureHeight)continue;
-            const uint8_t* q=skin+4*(64*v+u);
-            int alpha=transparent?q[3]:255;if(!alpha)continue;
-            C color=q[0]<<16|q[1]<<8|q[2];
-            if(!q[3]&&!transparent)color=0x473950;
-            if(shade<0)color=mix(color,0xfff1e4,-shade);else if(shade)color=mix(color,0x20233b,shade);
-            if(alpha<255){Pixel prev=colors[i];C under=((prev&0xf800)<<8)|((prev&0x7e0)<<5)|((prev&31)<<3);
-                color=mix(under,color,alpha*256/255);}
-            depths[i]=uint16_t(z);colors[i]=rgb(color);
-        }
-    }
+// Minecraft Drops-inspired 2.5D chibi projection.  Each axis-aligned plate
+// samples the original Java skin UV atlas directly.  The head stays upright,
+// with a broad front and a narrow darkened side (no top-plane perspective).
+// Compressed torso and sleeves, then a short pair of feet, sit beneath it.
+// Never resize the whole sprite or move its registration between mood frames.
+struct SkinUV {
+    int u,v,w,h,ou=-1,ov=-1;
+    bool mirror=false;
 };
-uint16_t SkinView::depths[SkinView::maxPixels*4]{};
-Pixel SkinView::colors[SkinView::maxPixels*4]{};
-V3 rotatePart(V3 p,const Part& part){
-    float s=sinf(part.pitch),c=cosf(part.pitch);
-    float y=p.y*c-p.z*s,z=p.z*c+p.y*s;p.y=y;p.z=z;
-    s=sinf(part.roll);c=cosf(part.roll);
-    float x=p.x*c-p.y*s;y=p.y*c+p.x*s;p.x=x;p.y=y;
-    s=sinf(part.yaw);c=cosf(part.yaw);
-    x=p.x*c-p.z*s;z=p.z*c+p.x*s;p.x=x;p.z=z;
-    // A mirrored legacy limb uses the mirrored geometry and swapped side
-    // texture rectangles, not a duplicated front on both sides.
-    return {p.x+part.pivot.x,p.y+part.pivot.y,p.z+part.pivot.z};
+C texel(const SkinUV& uv,int x,int y){
+    int u=uv.u+(uv.mirror?uv.w-1-x:x),v=uv.v+y;
+    if(u<0||u>=64||v<0||v>=textureHeight)return 0x473950;
+    const uint8_t* base=skin+4*(v*64+u);
+    C c=base[3]?C(base[0]<<16|base[1]<<8|base[2]):0x473950;
+    const int ou=uv.ou+(uv.mirror?uv.w-1-x:x),ov=uv.ov+y;
+    // Match the transparent jacket, sleeve, trousers and hat texels in the
+    // same logical face.  Fully transparent overlay pixels preserve base;
+    // opaque ones replace it exactly.  No painted/deduced facial features.
+    if(uv.ou>=0&&uv.ov>=0&&ou>=0&&ou<64&&ov>=0&&ov<textureHeight){
+        const uint8_t* q=skin+4*(ov*64+ou);
+        if(q[3]==255)c=C(q[0]<<16|q[1]<<8|q[2]);
+        else if(q[3])c=mix(c,C(q[0]<<16|q[1]<<8|q[2]),(q[3]*256+127)/255);
+    }
+    return c;
 }
-void cuboid(SkinView& view,const Part& part,bool overlay){
-    int u=overlay?part.ou:part.u,v=overlay?part.ov:part.v;
-    if(u<0||v<0)return;
-    float e=overlay?(part.th==8?.45f:.24f):0.f;
-    V3 lo={part.lo.x-e,part.lo.y-e,part.lo.z-e},hi={part.hi.x+e,part.hi.y+e,part.hi.z+e};
-    V3 points[8]={{lo.x,lo.y,hi.z},{hi.x,lo.y,hi.z},{hi.x,hi.y,hi.z},{lo.x,hi.y,hi.z},
-                  {lo.x,lo.y,lo.z},{hi.x,lo.y,lo.z},{hi.x,hi.y,lo.z},{lo.x,hi.y,lo.z}};
-    V2 p[8];for(int i=0;i<8;i++)p[i]=view.project(rotatePart(points[i],part));
-    int w=part.tw,h=part.th,d=part.td;
-    auto q=[&](int a,int b,int c,int f,Tex tex,int shade){view.quad(p[a],p[b],p[c],p[f],tex,shade,overlay);};
-    q(0,1,2,3,{u+d,v+d,w,h,part.mirror},0);
-    q(1,5,6,2,{part.mirror?u:u+d+w,v+d,d,h,part.mirror},44);
-    q(5,4,7,6,{u+d+w+d,v+d,w,h,part.mirror},68);
-    q(4,0,3,7,{part.mirror?u+d+w:u,v+d,d,h,part.mirror},32);
-    q(4,5,1,0,{u+d,v,w,d,part.mirror},-20);
-    q(3,2,6,7,{u+d+w,v,w,d,part.mirror},83);
+void skinPlate(Pixel* dst,int scale,const SkinUV& uv,int x,int y,int w,int h,int shade=0){
+    // Render at the native screen size when requested and sample texels by
+    // nearest neighbor.  Integer rectangles ensure every seam is contiguous
+    // and a face remains pixel-sharp even when shown as a small portrait.
+    const int stride=W*scale,limit=H*scale;
+    x*=scale;y*=scale;w*=scale;h*=scale;
+    if(w<=0||h<=0)return;
+    const int xmin=std::max(0,x),ymin=std::max(0,y);
+    const int xmax=std::min(stride,x+w),ymax=std::min(limit,y+h);
+    for(int yy=ymin;yy<ymax;yy++){
+        const int ty=(yy-y)*uv.h/h;
+        for(int xx=xmin;xx<xmax;xx++){
+            C c=texel(uv,(xx-x)*uv.w/w,ty);
+            if(shade)c=mix(c,0x1b1629,shade);
+            dst[yy*stride+xx]=rgb(c);
+        }
+    }
 }
 void paintSkin(Pixel* dst,int scale,int ms,Mood mood){
-    bool modern=textureHeight==64;int aw=modern&&skinny?3:4;
-    // Standard Minecraft 8/12/12 unit proportions. Two gentle offsets
-    // separate the legs and keep the upper arms away from the body silhouette.
-    float arm=float(mood==Mood::Speaking?.20:mood==Mood::Listening?.10:mood==Mood::Processing?.12:.024)*sinf(ms*.009f);
-    float armOpen=.065f,look=.055f*sinf(ms*.0017f);
-    float headPitch=mood==Mood::Disconnected?.14f:mood==Mood::Listening?-.055f:mood==Mood::Processing?.065f:0.f;
-    float headRoll=mood==Mood::Listening?.085f:mood==Mood::Error?-.11f:mood==Mood::Speaking?.035f*sinf(ms*.007f):0.f;
-    if(mood==Mood::Processing)look+=.08f+sinf(ms*.002f)*.06f;
-    SkinView view{dst,scale,136*scale,2*scale,264*scale,134*scale,W*scale,
-                  .47f,.19f,3.20f*scale,200.f*scale,121.f*scale};
-    view.begin();
-    Part parts[]={
-        {{-2.25f,-12,0},{-2,0,-2},{2,12,2},0,16,modern?0:-1,32,4,12,4,.035f,0,.045f,false},
-        {{ 2.25f,-12,0},{-2,0,-2},{2,12,2},modern?16:0,modern?48:16,modern?0:-1,48,4,12,4,-.035f,0,-.045f,!modern},
-        {{0,-18,0},{-4,-6,-2},{4,6,2},16,16,modern?16:-1,32,8,12,4,0,0,0,false},
-        {{-4.f-aw*.5f,-24,0},{-aw*.5f,0,-2},{aw*.5f,12,2},40,16,modern?40:-1,32,aw,12,4,0,arm,armOpen,false},
-        {{4.f+aw*.5f,-24,0},{-aw*.5f,0,-2},{aw*.5f,12,2},modern?32:40,modern?48:16,modern?48:-1,48,aw,12,4,0,-arm,-armOpen,!modern},
-        {{0,-28,0},{-4,-4,-4},{4,4,4},0,0,32,0,8,8,8,look,headPitch,headRoll,false}
-    };
-    for(const auto& part:parts)cuboid(view,part,false);
-    for(const auto& part:parts)cuboid(view,part,true);
-    view.finish();
+    const bool modern=textureHeight==64,slim=modern&&skinny;
+    const int aw=slim?3:4;
+    // Source reference proportions: head 94 wide (front 62 / side 32),
+    // 70 tall; compressed 19-tall torso and 8-tall boots below.
+    constexpr int front=62,side=32,headH=70,shirtH=19,legH=8,footY=122;
+    constexpr int headX=(W-front-side)/2,headY=footY-headH-shirtH-legH;
+    constexpr int shirtY=headY+headH,legY=shirtY+shirtH;
+    constexpr int chestW=34,sideW=26;
+    const int sleeveW=slim?10:13,fullW=chestW+2*sleeveW;
+    const int leftX=headX+(front-fullW)/2+3,chestX=leftX+sleeveW,rightX=chestX+chestW;
+    const int bodyEdge=rightX+sleeveW;
+    const bool animated=mood==Mood::Speaking||mood==Mood::Processing;
+    // Tiny alternating sleeve motion is physically attached under the head.
+    // The two-pixel tucked overlap prevents gaps even mid-gesture.
+    const int motion=animated?((ms/190)%3==1?2:0):mood==Mood::Listening?1:0;
+    const int leftHand=animated&&((ms/190)%2)?motion:0;
+    const int rightHand=animated&&!(ms/190%2)?motion:mood==Mood::Listening?1:0;
+
+    // Compressed legs are drawn first, behind the jacket and sleeve hems.
+    // Legacy 64x32 skins reuse mirrored limb textures, while modern skins
+    // preserve independent left/right leg UVs and trouser layers.
+    skinPlate(dst,scale,{modern?20:4,modern?52:20,4,12,modern?4:-1,52,!modern},
+              chestX+chestW/2,legY,chestW/2,legH);
+    skinPlate(dst,scale,{modern?24:0,modern?52:20,4,12,modern?8:-1,52,!modern},
+              chestX+chestW,legY,sideW*2/3,legH,56);
+    skinPlate(dst,scale,{4,20,4,12,modern?4:-1,36},
+              chestX,legY,chestW/2,legH);
+    // Body-side and right-hand shell stay flush with their front pieces.
+    skinPlate(dst,scale,{modern?36+aw:40,modern?52:20,4,12,modern?52+aw:-1,52,!modern},
+              bodyEdge,shirtY-2,sideW,shirtH+2-rightHand,54);
+    skinPlate(dst,scale,{44,20,aw,12,modern?44:-1,36},
+              leftX,shirtY-2,sleeveW,shirtH+2-leftHand);
+    skinPlate(dst,scale,{20,20,8,12,modern?20:-1,36},
+              chestX,shirtY-2,chestW,shirtH+2);
+    skinPlate(dst,scale,{modern?36:44,modern?52:20,aw,12,modern?52:-1,52,!modern},
+              rightX,shirtY-2,sleeveW,shirtH+2-rightHand);
+    // Head dominates the silhouette.  All eight original front-face texels
+    // retain exact skin colors while the right plane receives subtle shade.
+    // Head overlay is included per texel, so hair/hats/hoods remain intact.
+    skinPlate(dst,scale,{16,8,8,8,48,8},headX+front,headY,side,headH,54);
+    skinPlate(dst,scale,{8,8,8,8,40,8},headX,headY,front,headH);
 }
 void skinMarks(int ms,Mood mood){
-    // Smaller, soft contact shadow and the same mood feedback used by peers.
-    pill(169,121,62,4,2,0x211331);
-    if(mood==Mood::Processing)for(int i=0;i<3;i++)pill(245+i*5,29-(ms/180%3==i?3:0),3,3,1,lilac);
+    pill(162,122,76,4,2,0x211331);
+    if(mood==Mood::Processing)for(int i=0;i<3;i++)pill(250+i*4,29-(ms/180%3==i?3:0),3,3,1,lilac);
     if(mood==Mood::Listening||mood==Mood::Speaking)for(int i=0;i<3;i++){
-        int h=4+int(5*(1+sinf(ms*.013f+i)));pill(246+i*5,51-h/2,2,h,1,0x76ecea);}
+        int h=4+int(5*(1+sinf(ms*.013f+i)));pill(251+i*4,51-h/2,2,h,1,0x76ecea);}
     if(mood==Mood::Disconnected||mood==Mood::Error)pill(251,117,5,5,2,mood==Mood::Error?0xff779d:0xaaa0b8);
 }
 void blockAvatar(int ms,Mood mood){skinMarks(ms,mood);paintSkin(work,1,ms,mood);}
