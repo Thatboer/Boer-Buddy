@@ -1,35 +1,109 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0d0918">
-<meta name="boer-build" content="native-web-12">
-<meta name="description" content="BOER Buddy's actual 800×480 LVGL simulator running directly in your browser.">
-<title>BOER Buddy • Web Simulator</title>
-<style>
-:root{color-scheme:dark;font-family:system-ui,sans-serif;color:#f9f6ff;background:#08060e;--purple:#8f00ff;--line:#342447}
-*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:14px;background:radial-gradient(ellipse at top,#201238,#08060e 65%)}
-main{width:min(100%,1000px);display:grid;gap:11px}
-header{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}h1{font-size:1.12rem;font-weight:650;margin:0;letter-spacing:.04em}header span{font-size:.82rem;color:#bf8aff}
-nav{display:flex;gap:8px;flex-wrap:wrap}button,a{font:inherit;color:#f9f6ff;text-decoration:none;border:1px solid var(--line);background:#211633;border-radius:9px;padding:7px 12px;font-size:.8rem;cursor:pointer}a:hover,button:hover{border-color:#bf8aff}button:focus-visible,a:focus-visible,canvas:focus-visible{outline:2px solid #bc8cff;outline-offset:3px}
-#screen{width:100%;position:relative;aspect-ratio:5/3;background:#0d0918;border:1px solid #594276;border-radius:14px;overflow:hidden;box-shadow:0 14px 60px #0009}
-canvas{display:block;width:100%;height:100%;image-rendering:auto;touch-action:none;outline:0;background:#0d0918;cursor:default}
-#loading{position:absolute;inset:0;display:grid;place-items:center;color:#d2adff;background:#110c20;font-weight:600;text-align:center;padding:20px}#loading[hidden]{display:none}
-footer{display:flex;justify-content:space-between;gap:15px;align-items:center;color:#aaa0c4;font-size:.8rem;flex-wrap:wrap}footer p{margin:0;max-width:780px}footer a{white-space:nowrap}
-:fullscreen{background:#08060e;border:0;border-radius:0;display:grid;place-items:center}#screen:fullscreen canvas{width:min(100vw,166.666vh);height:auto;aspect-ratio:5/3}
-@media(max-width:600px){body{padding:9px;justify-content:start}main{gap:8px}nav a,nav button{padding:6px 9px;font-size:.73rem}header span{display:none}#screen{border-radius:9px}footer{font-size:.73rem}}
-@media(orientation:landscape) and (max-height:600px){body{padding:4px;justify-content:start}header,footer{max-width:min(100%,150dvh);margin:auto}main{width:min(100%,150dvh)}header nav{gap:4px}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#110b20">
+  <meta name="description" content="BOER Buddy is a customizable desktop companion and touch control center. Try the actual native touchscreen simulator in your browser, then download the Windows app or CrowPanel firmware.">
+  <title>BOER Buddy • Your desk, a little more alive</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%231b1131'/%3E%3Cpath d='M32 9v9m-5-5 5-5 5 5' stroke='%23c49bff' stroke-width='3' fill='none'/%3E%3Crect x='8' y='19' width='48' height='34' rx='12' fill='%23e9dbff'/%3E%3Crect x='13' y='24' width='38' height='23' rx='8' fill='%231e1538'/%3E%3Ccircle cx='24' cy='35' r='4' fill='%23c19aff'/%3E%3Ccircle cx='40' cy='35' r='4' fill='%23c19aff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <meta name="boer-build" content="native-web-12">
+  <style>
+  .native-demo{max-width:1020px;margin:0 auto;border:1px solid #583d75;border-radius:20px;padding:12px;background:linear-gradient(135deg,#231533,#100b1c);box-shadow:0 22px 64px #0006}
+  .native-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:4px 4px 12px}
+  .native-toolbar strong{font-size:.85rem;letter-spacing:.035em}.native-toolbar small{display:block;color:var(--muted);font-size:.71rem}
+  #screen{width:100%;position:relative;aspect-ratio:5/3;background:#0d0918;border:1px solid #594276;border-radius:12px;overflow:hidden}
+  #buddy-canvas{display:block;width:100%;height:100%;image-rendering:auto;touch-action:none;outline:0;background:#0d0918;cursor:default}
+  #buddy-canvas:focus-visible{outline:2px solid #bc8cff;outline-offset:-3px}
+  #loading{position:absolute;inset:0;display:grid;place-items:center;color:#d2adff;background:#110c20;font-weight:600;text-align:center;padding:20px}
+  #screen:fullscreen{background:#08060e;border:0;border-radius:0;display:grid;place-items:center}
+  #screen:fullscreen canvas{width:min(100vw,166.666vh);height:auto;aspect-ratio:5/3}
+  .native-info{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 4px 1px;color:var(--muted);font-size:.78rem}
+  .devlog{border:1px solid var(--border);border-radius:20px;background:linear-gradient(135deg,#21152d,#120e1c);padding:clamp(20px,4vw,36px);display:grid;grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);gap:24px}
+  .devlog h3{font-size:1.7rem;margin:12px 0}.devlog p{line-height:1.65}.devlog ul{display:grid;gap:10px;margin:0;padding-left:22px;color:var(--muted)}.devlog li strong{color:var(--fg)}
+  @media(max-width:650px){.native-demo{padding:6px;border-radius:12px}.native-toolbar{padding:6px 3px}.native-toolbar .button{min-height:34px;padding:6px 9px;font-size:.73rem}#screen{border-radius:7px}.devlog{grid-template-columns:1fr}.native-info{font-size:.72rem}}
+  </style>
 </head>
 <body>
-<main>
-<header><h1>BOER Buddy <span> / WEB SIMULATOR</span></h1><nav><button id="fullscreen" type="button">Full screen</button><a href="showcase.html">About & downloads</a><a href="https://github.com/Thatboer/Boer-Buddy">GitHub ↗</a></nav></header>
-<div id="screen"><canvas id="buddy-canvas" width="800" height="480" tabindex="0" aria-label="BOER Buddy interactive 800 by 480 desk simulator"></canvas><div id="loading" role="status" aria-live="polite">Starting BOER Buddy…</div></div>
-<footer><p>Actual native LVGL interface compiled to WebAssembly, with the same visuals and controls. This is offline simulation; real AI, Spotify, USB, microphone, screen capture and OBS require the Windows app.</p><a href="https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17611604250">Windows ZIP ↓</a></footer>
-<input type="file" id="skin-picker" accept="image/png" hidden>
+<a class="skip" href="#demo">Skip to demo</a>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#home" aria-label="BOER Buddy home"><span class="brand-mark" aria-hidden="true"><i></i><b></b><b></b></span><span>BOER<span class="brand-lite"> BUDDY</span></span></a>
+    <nav aria-label="Main navigation"><a href="#demo">Live demo</a><a href="#features">Features</a><a href="#devlog">Devlog</a><a href="#download">Download</a><a href="#hardware">Hardware</a></nav>
+    <a class="button subtle nav-repo" href="https://github.com/Thatboer/Boer-Buddy">GitHub <span aria-hidden="true">↗</span></a>
+  </div>
+</header>
+<main id="home">
+  <section class="hero wrap">
+    <div class="hero-copy">
+      <div class="eyebrow"><i></i> DESKTOP COMPANION <span>•</span> BOER PROJECT</div>
+      <h1>Make your desk<br> <em>feel alive.</em></h1>
+      <p>One little companion for your desk. A character that keeps you company, a focus timer that keeps you on track, and a touch control center built around you.</p>
+      <div class="hero-actions"><a class="button primary" href="#demo">Launch web demo <span aria-hidden="true">↗</span></a><a class="button secondary" href="#download">Download app</a></div>
+      <div class="hero-meta"><span>11 companions</span><span>5 rooms</span><span>12 themes</span><span>Open development</span></div>
+    </div>
+    <a class="hero-art" href="#demo" aria-label="Open the interactive BOER Buddy demo">
+      <div class="hero-glow"></div><div class="hero-device"><div class="device-top"><span><i></i> BOER Buddy</span><span>DESK &nbsp; • &nbsp; DEMO</span></div>
+        <canvas id="heroCanvas" width="400" height="140" aria-label="BOER robot in an illuminated pixel-art studio"><span>BOER Buddy pixel-art scene</span></canvas>
+        <div class="hero-device-footer"><span><b></b> Companion ready</span><span>800 × 480 display</span></div>
+      </div><span class="floating-tag">✦ BUILT FOR YOUR DESK</span>
+    </a>
+  </section>
+  <section id="demo" class="demo-section wrap" aria-labelledby="demo-title">
+    <div class="section-heading"><div><span class="eyebrow">01 / INTERACTIVE EXPERIENCE</span><h2 id="demo-title">Meet your Buddy.</h2><p>Explore the real CrowPanel layout, change your companion, drag the focus dial and try every screen right in your browser.</p></div><span class="status-badge"><i></i> Browser demo · no account needed</span></div>
+    <div class="native-demo">
+      <div class="native-toolbar">
+        <div><strong>BOER BUDDY / LIVE DEVICE</strong><small>Native 800 × 480 · WebAssembly</small></div>
+        <button id="fullscreen" class="button secondary small" type="button">Full screen ⛶</button>
+      </div>
+      <div id="screen"><canvas id="buddy-canvas" width="800" height="480" tabindex="0" aria-label="BOER Buddy interactive 800 by 480 desk simulator"></canvas><div id="loading" role="status" aria-live="polite">Starting BOER Buddy…</div></div>
+      <div class="native-info"><span>Touch or click the real controls. Open Settings to customize your Buddy.</span><span>Browser mode · no sign-in</span></div>
+      <input type="file" id="skin-picker" accept="image/png" hidden>
+    </div>
+    <noscript><p class="demo-note">Enable JavaScript to use the live demo.</p></noscript>
+    <p class="demo-note"><strong>Same interface, no download.</strong> This is the native LVGL simulator compiled to WebAssembly, not a redesigned mockup. AI, PC statistics, media and deck actions run in demo mode; actual Spotify, AI providers, USB, microphone, screen capture and OBS require the Windows app. Preferences and imported skin images stay in your browser.</p>
+  </section>
+  <section id="features" class="section wrap">
+    <div class="section-heading"><div><span class="eyebrow">02 / BEYOND THE DEMO</span><h2>One little control center.</h2><p>Discover what the real Windows and CrowPanel versions are built to do.</p></div></div>
+    <div class="feature-grid">
+      <article><span class="feature-icon">✦</span><h3>Personalize everything</h3><p>11 expressive robot-style companions, 5 desk rooms, animated weather, 12 themes, and a UV-accurate Minecraft skin renderer on Windows.</p></article>
+      <article><span class="feature-icon">◷</span><h3>Find your focus</h3><p>Drag the ten-second focus dial, customize work and break sessions, and receive a gentle completion chime.</p></article>
+      <article><span class="feature-icon">▤</span><h3>Chat your way</h3><p>Configure supported AI providers or an explicitly selected local model, with opt-in voice and reviewed local-only snapshots.</p></article>
+      <article><span class="feature-icon">♫</span><h3>Music and media</h3><p>Album art, playback controls and supported native Spotify volume with an authorized Premium account.</p></article>
+      <article><span class="feature-icon">◇</span><h3>Desk shortcuts</h3><p>Eight configurable Quick Deck tiles with local app launching and authenticated OBS actions through the PC Manager.</p></article>
+      <article><span class="feature-icon">▥</span><h3>PC at a glance</h3><p>Monitor your computer and pair a compatible physical touch panel using USB or an optional private Wi-Fi link.</p></article>
+    </div>
+    <div class="preview-band"><div><div class="eyebrow">REAL DESKTOP UI</div><h3>Designed for 800 × 480.</h3><p>Actual LVGL simulator screenshots, not a concept render. The live web demo above runs the same native interface.</p><a class="text-link" href="https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release/docs">Read the development docs ↗</a></div><img src="assets/desktop-preview.webp" alt="Four real BOER Buddy desktop screenshots showing the desk, focus timer, media screen and companion gallery" loading="lazy" width="1000" height="600"></div>
+  </section>
+  <section id="devlog" class="section wrap">
+    <div class="section-heading"><div><span class="eyebrow">03 / DEVELOPMENT JOURNAL</span><h2>Building Buddy.</h2><p>A look at what’s new as the project grows.</p></div><span class="status-badge">Latest test build #12</span></div>
+    <article class="devlog">
+      <div><span class="eyebrow">DECEMBER 22, 2026 · DEVELOPMENT UPDATE</span><h3>From desk to browser.</h3><p>Buddy now runs its native touchscreen interface in the browser without a ZIP. The latest desktop build also focuses on smoother touch controls, a more expressive desk, and better PC connectivity.</p><p style="margin-top:14px"><a class="text-link" href="https://github.com/Thatboer/Boer-Buddy/actions/runs/51218974361">Web build &amp; verification ↗</a></p></div>
+      <ul><li><strong>Touch-first:</strong> drag the entire focus dial, no tiny handle.</li><li><strong>More personality:</strong> eleven companions, five rooms, and animated weather.</li><li><strong>New clock styles:</strong> cleaner screensavers and desk clocks.</li><li><strong>PC Manager:</strong> paired USB, media, AI and configurable deck controls; actual hardware and accounts still need testing.</li></ul>
+    </article>
+  </section>
+  <section id="download" class="section wrap"><div class="section-heading"><div><span class="eyebrow">04 / GET BOER BUDDY</span><h2>Ready for your desk?</h2><p>Start with the Windows simulator. The dedicated hardware is optional.</p></div><span class="status-badge">Development preview</span></div>
+    <div class="download-grid"><article class="download-card"><span class="download-icon">⊞</span><div class="badge-text">WINDOWS 10 / 11</div><h3>Desktop app</h3><p>Full Windows simulator and PC Manager. Download the complete archive, extract every file, then open <code>BOER-AI.exe</code>.</p><a class="button primary full" data-build="windows" href="https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17611604250">Windows build #12 <span>↓</span></a><a href="https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/GETTING-STARTED.md" class="text-link">Setup guide ↗</a></article>
+    <article class="download-card"><span class="download-icon">▣</span><div class="badge-text">ESP32-S3 / CROWPANEL</div><h3>Touchscreen firmware</h3><p>Firmware for the specified 5-inch CrowPanel. Verify your exact board, back up existing firmware, and follow the flashing guide first.</p><a class="button secondary full" data-build="firmware" href="https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17612602506">Firmware build #12 <span>↓</span></a><a href="#hardware" class="text-link">Check your hardware ↗</a></article></div>
+    <p class="demo-note"><strong>Developer builds:</strong> Build #12 passed automated firmware, UI and Windows verification. <a class="text-link" href="https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997">View checks ↗</a> The archives may require sign-in and expire on January 6, 2027. If expired, open <a class="text-link" href="https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release">test-build history ↗</a> and select the correct artifact from a successful run. These are unsigned development builds; keep Windows security enabled, verify the SHA256 manifest, and review the source.</p>
+  </section>
+  <section id="hardware" class="section wrap"><div class="section-heading"><div><span class="eyebrow">05 / HARDWARE</span><h2>A Buddy of its own.</h2><p>Turn the optional touchscreen into a dedicated desk companion.</p></div></div>
+    <div class="hardware-card"><div class="hardware-visual" aria-hidden="true"><div class="hardware-screen"><canvas id="hardwareCanvas" width="400" height="140"></canvas><div class="hardware-bottom">BOER BUDDY <i></i></div></div><span>5.0″ • 800 × 480</span></div><div class="hardware-copy"><h3>Elecrow CrowPanel 5.0″ HMI</h3><p>Target board: <strong>DIS07050H-1</strong>, ESP32-S3-WROOM-1-N4R8, 4 MB flash / 8 MB PSRAM. Use the Windows simulator without hardware, or connect a compatible panel with the PC Manager.</p><dl><div><dt>Display</dt><dd>800 × 480 RGB touch</dd></div><div><dt>PC connection</dt><dd>USB-C UART0 / paired private Wi-Fi</dd></div><div><dt>Voice and sound</dt><dd>Through the connected Windows PC</dd></div></dl><div class="hardware-links"><a class="button primary" href="https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/HARDWARE.md">Hardware guide ↗</a><a class="button secondary" href="https://github.com/Thatboer/Boer-Buddy/blob/feature/boer-next-test-release/docs/USB-LINK.md">USB setup ↗</a><a class="button secondary" href="https://m.elecrow.com/pages/shop/product/details?id=205990">Manufacturer page ↗</a></div><p class="helper">Physical panel, touch and live integrations still require device-level verification. Do not flash a different board revision based on the simulator alone.</p></div></div>
+  </section>
 </main>
-<noscript>Enable JavaScript to use the web simulator.</noscript>
+<footer><div class="wrap footer-inner"><div><a class="brand" href="#home"><span class="brand-mark" aria-hidden="true"><i></i><b></b><b></b></span><span>BOER<span class="brand-lite"> BUDDY</span></span></a><p>Built for the desk. Made to feel personal.</p></div><div class="footer-links"><a href="https://github.com/Thatboer/Boer-Buddy">Source on GitHub ↗</a><a href="https://github.com/Thatboer/Boer-Buddy/issues">Report an issue ↗</a><a href="#demo">Back to demo ↑</a></div></div><div class="wrap footnote">BOER Buddy is a development project. The web demo is a local simulation; real connections use the separately installed desktop app.</div></footer>
+<script>
+(async()=>{try{
+ const load=src=>new Promise((resolve,reject)=>{const i=new Image();i.onload=()=>resolve(i);i.onerror=reject;i.src=src;});
+ const [worlds,pets]=await Promise.all([load('assets/worlds.webp'),load('assets/companions.webp')]);
+ for(const [id,room,weather,buddy] of [['heroCanvas',0,0,0],['hardwareCanvas',1,1,3]]){
+  const c=document.getElementById(id),ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;
+  ctx.drawImage(worlds,room*400,weather*140,400,140,0,0,400,140);
+  ctx.drawImage(pets,buddy*128,2*132,128,132,136,2,128,132);
+ }
+}catch(e){console.warn('Showcase art unavailable',e);}})();
+</script>
 <script>
 console.log('BOER page script loaded');
 var Module = {
