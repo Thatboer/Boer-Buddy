@@ -1876,6 +1876,10 @@ void tick() {
     }
 }
 #ifdef _WIN32
+bool canCloseWindow(int x, int y) {
+    return current != Editor && current != Asleep && current != Saver &&
+        x >= 316 && x < 364 && y >= 4 && y < 52;
+}
 bool canDragWindow(int x, int y) {
     // The brand label and empty space have no touch affordance; don't intercept
     // the editor, screensaver, or actual clock/status and settings buttons.

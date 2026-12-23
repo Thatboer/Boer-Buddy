@@ -17,7 +17,7 @@
 #include <algorithm>
 #include <lvgl.h>
 #include "net.hpp"
-namespace App { bool canDragWindow(int x, int y); }
+namespace App { bool canDragWindow(int x, int y); bool canCloseWindow(int x, int y); }
 namespace {
 uint16_t pixels[480][800], strip[800 * 32];
 struct {
@@ -26,7 +26,7 @@ struct {
 } bitmap{{}, {0xf800, 0x7e0, 0x1f}};
 constexpr DWORD panelWindowStyle = WS_POPUP | WS_SYSMENU;
 int px = 0, py = 0, brightness = 100;
-bool down = false, pendingDown = false;
+bool down = false, pendingDown = false, closeHeld = false;
 HWND window;
 HANDLE companionProcess=nullptr, companionJob=nullptr, authProcess=nullptr;
 RECT contentRect(HWND hwnd) {
@@ -102,15 +102,29 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONDOWN:
         if (!pointerPosition(w, lp)) return 0;
         SetCapture(w);
+        if (App::canCloseWindow(px, py)) {
+            // LVGL may rebuild the header while a PC status update arrives.
+            // Keep close hit testing stable for the entire pointer gesture.
+            closeHeld = true;
+            return 0;
+        }
         pendingDown = down = true;
         App::activity();
         break;
     case WM_LBUTTONUP:
+        if (closeHeld) {
+            bool close = pointerPosition(w, lp) && App::canCloseWindow(px, py);
+            closeHeld = false;
+            ReleaseCapture();
+            if (close) PostMessageW(w, WM_CLOSE, 0, 0);
+            return 0;
+        }
         pointerPosition(w, lp);
         down = false;
         ReleaseCapture();
         break;
     case WM_CAPTURECHANGED:
+        closeHeld = false;
         down = false;
         return 0;
     case WM_MOUSEMOVE:
