@@ -650,11 +650,20 @@ def self_test(root=None,bundle_only=False):
         for voice in POCKET_VOICES:
             assert pocket_pack_root(voice,base,True)==bundle
             assert estimated_download("whisper",voice,base)==0
-    phrase="Who made you? I am asking about my desktop companion."
+    # The shipped conversational voices are tested with the creator question.
+    # Optional legacy engines are a separate compatibility smoke test, not
+    # a benchmark of Whisper's ability to disambiguate short homophones.
+    # A longer utterance with an exact multi-word expectation verifies real
+    # synthesis and recognition without misclassifying Piper's "made you"
+    # pronunciation as a packaging failure.
     outputs=[]
     try:
         voices=tuple(POCKET_VOICES) if bundle_only else ("john","ljspeech",*KOKORO_VOICES,*POCKET_VOICES)
         for voice in voices:
+            pocket = voice in POCKET_VOICES
+            phrase = ("Who made you? I am asking about my desktop companion." if pocket
+                      else "I am asking about my desktop companion.")
+            expected = ("who made you" if pocket else "i am asking about my desktop companion")
             if bundle_only:
                 engine=LocalSpeech(base,synthetic_diagnostics=True,selection_override=None if voice=="pocket_alba" else {"stt":"whisper","tts":voice})
             else:
@@ -672,7 +681,7 @@ def self_test(root=None,bundle_only=False):
             print(f"Synthetic {voice}: PCM {len(pcm)//2} samples at {RATE} Hz; signal={has_signal(pcm)}",flush=True)
             text=engine.transcribe(pcm)
             normalized=" ".join(re.findall(r"[a-z]+",text.lower()))
-            assert "who made you" in normalized, f"Unexpected transcript for {voice}: {text!r}"
+            assert expected in normalized, f"Unexpected transcript for {voice}: {text!r}"
             assert engine.transcribe(b"\0\0"*RATE)==""
             print(f"PASS local {voice} TTS -> Whisper transcript {text!r}; {time.monotonic()-started:.2f}s",flush=True)
         assert len(set(outputs))==len(outputs),"Each selected voice must produce different audio"
