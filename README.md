@@ -16,13 +16,13 @@
 ## Download
 
 > [!NOTE]
-> **Development preview · Build #28** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
+> **Development preview · Build #30** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
 
 | Platform | Package |
 | :--- | :--- |
-| Windows desktop | **[Download Windows ZIP](https://thatboer.github.io/Boer-Buddy/downloads/windows.html?download=1)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51297670089/artifacts/17648566839) |
-| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-28.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51297670089/artifacts/17647920799) |
-| Build status and all artifacts | [Build #28 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51297670089) |
+| Windows desktop | **[Download Windows ZIP](https://thatboer.github.io/Boer-Buddy/downloads/windows.html?download=1)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51330193812/artifacts/17661058687) |
+| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-30.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51330193812/artifacts/17661837361) |
+| Build status and all artifacts | [Build #30 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51330193812) |
 | Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
 
 The project website starts direct verified ZIP downloads, without a repository page, with [SHA256 checksums](https://thatboer.github.io/Boer-Buddy/downloads/SHA256SUMS.txt); no login required. GitHub CI archives may require sign-in and expire. The older binaries in `release/` are not the current build.
@@ -51,6 +51,8 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 | **Make it yours** — 12 distinct rainbow-ordered themes, independent desk and screensaver clocks plus five rooms, day/night rain and snow, fog, storm and more. | **Ask about your screen** — review a single frame on Windows or the connected CrowPanel; local vision only. |
 
 ### Latest revision
+
+- **Everyday experience:** the desk shows the active focus countdown or playing song with a one-tap shortcut; focus and break presets are remembered separately, and an expiring local PC activity hint keeps Buddy alert without collecting inputs or screenshots.
 
 - **Living companion:** varied natural blinks, glances and idle movements; visible reactions to music, focus, timer completion, connecting to the PC and returning after inactivity. The same native renderer runs on Windows, CrowPanel and in the web demo. No spontaneous speech or screenshot monitoring.
 
