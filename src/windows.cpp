@@ -2,6 +2,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX 1
 #include <windows.h>
+#include <winhttp.h>
+#include <ArduinoJson.h>
 #include <mmsystem.h>
 #include "chime.hpp"
 #include "vision.hpp"
@@ -189,6 +191,26 @@ bool chatgptConnect() {
     authProcess=request.hProcess;return true;
 }
 
+bool existingPcManager(){
+    HINTERNET session=WinHttpOpen(L"BOER-PcCheck/1",WINHTTP_ACCESS_TYPE_NO_PROXY,nullptr,nullptr,0);
+    if(!session)return false;
+    WinHttpSetTimeouts(session,250,250,250,350);
+    auto conn=WinHttpConnect(session,L"127.0.0.1",8768,0);
+    auto req=conn?WinHttpOpenRequest(conn,L"GET",L"/pc/status",nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,0):nullptr;
+    bool good=false;
+    if(req){
+        DWORD policy=WINHTTP_OPTION_REDIRECT_POLICY_NEVER;WinHttpSetOption(req,WINHTTP_OPTION_REDIRECT_POLICY,&policy,sizeof(policy));
+        DWORD status=0,len=sizeof(status);
+        if(WinHttpSendRequest(req,WINHTTP_NO_ADDITIONAL_HEADERS,0,WINHTTP_NO_REQUEST_DATA,0,0,0)&&
+            WinHttpReceiveResponse(req,nullptr)&&WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,nullptr,&status,&len,nullptr)&&status==200){
+            std::string data;char buffer[256];DWORD count=0;
+            while(data.size()<=1024&&WinHttpReadData(req,buffer,sizeof(buffer),&count)&&count)data.append(buffer,count);
+            JsonDocument d;good=data.size()<=1024&&!deserializeJson(d,data)&&(d["protocol"]|0)==4;
+        }
+        WinHttpCloseHandle(req);
+    }
+    if(conn)WinHttpCloseHandle(conn);WinHttpCloseHandle(session);return good;
+}
 bool startCompanion() {
     // Use a separate port from an older/voice companion and keep one launch in flight.
     if(companionProcess){
@@ -196,6 +218,8 @@ bool startCompanion() {
         CloseHandle(companionProcess);companionProcess=nullptr;
     }
     if(companionJob){CloseHandle(companionJob);companionJob=nullptr;}
+    // Standalone tray manager may already own this exact version of the helper.
+    if(existingPcManager())return true;
     wchar_t path[32768];
     DWORD n=GetModuleFileNameW(nullptr,path,32768);
     if(!n||n>=32768)return false;

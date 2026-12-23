@@ -154,7 +154,7 @@ class Tests(unittest.TestCase):
             with self.assertRaises(HTTPError): self.call("/weather/current",{"city":""})
             fetch.assert_not_called()
             result=self.call("/weather/current",{"city":"Fixture"})
-            self.assertEqual(result,{"place":"Fixture, US","temp_f":47,"condition":"Rain","background":2})
+            self.assertEqual(result,{"place":"Fixture, US","temp_f":47,"condition":"Rain","background":7})
             self.assertEqual(self.call("/weather/current",{"city":"Fixture"}),result)
             self.assertEqual(fetch.call_count,2)
 
@@ -165,7 +165,7 @@ class Tests(unittest.TestCase):
             {"current":{"weather_code":73,"temperature_2m":26.1,"is_day":1}},
         ]):
             self.assertEqual(Weather().current("Fixture"),
-                {"place":"Fixture, US","temp_f":26,"condition":"Snow","background":6})
+                {"place":"Fixture, US","temp_f":26,"condition":"Snow","background":9})
 
     def test_per_app_volume_only(self):
         from app_volume import apply_sessions, executable_for_source
@@ -189,14 +189,14 @@ class Tests(unittest.TestCase):
         self.assertIsNone(apply_sessions(sessions,spotify_source,5))
         self.assertEqual(spotify.calls,[])
         media=Media()
-        with patch("boer_pc.sys.platform","win32"),patch.object(media,"windows_media",return_value={"source":source,"media_ready":True,"result":""}),patch("boer_pc.windows_app_volume",return_value=None) as vol,patch.object(media,"media_key") as keys:
+        with patch("boer_pc.sys.platform","win32"),patch.object(media,"windows_media",return_value={"source":source,"media_ready":True,"result":""}),patch("app_volume.windows_app_volume",return_value=None) as vol,patch.object(media,"media_key") as keys:
             self.assertEqual(media.status("louder",source)["result"],"App volume unavailable")
-            vol.assert_called_once_with(source,5);keys.assert_not_called()
+            vol.assert_not_called();keys.assert_not_called()
             vol.reset_mock()
             # Use a fresh response: the status dict receives the result.
             media.windows_media.return_value={"source":source,"media_ready":True,"result":""}
             self.assertEqual(media.status("quieter","other.exe")["result"],"Player changed; try again")
-            vol.assert_called_once_with(source,0);keys.assert_not_called()
+            vol.assert_not_called();keys.assert_not_called()
 
     def test_deck_launch_disabled_and_whitelist(self):
         media=Media()
@@ -220,7 +220,7 @@ class Tests(unittest.TestCase):
 
     def test_media_status_alias(self):
         self.assertEqual(self.call("/media/status")["track"], "Track 1")
-        self.assertEqual(self.call("/media/status")["protocol"], 3)
+        self.assertEqual(self.call("/media/status")["protocol"], 4)
 
     def test_voice_capabilities(self):
         self.assertTrue(self.call("/voice/status")["voice_ready"])

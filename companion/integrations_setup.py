@@ -1,94 +1,573 @@
-"""Local-only setup for optional native Spotify and OBS WebSocket controls."""
+"""One local BOER Buddy PC Manager. All setup credentials stay on this PC."""
+from __future__ import annotations
 import argparse
-import getpass
+import json
+import os
+from pathlib import Path
+import queue
+import socket
+import subprocess
 import sys
+import threading
+import time
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
+import webbrowser
+
 from integration_store import ProtectedStore
-from spotify_player import connect, REDIRECT, SpotifyError
+from spotify_player import connect, REDIRECT, SpotifyError, SpotifyVolume
 from obs_control import OBSControl, OBSError
+from deck_layout import ACTIONS, COLORS, DeckLayout, DeckError, default_tiles
+from ai_providers import ProviderError
+
+TITLE = "BOER Buddy PC Manager"
+LOCAL_PORT = 8768
+DASHBOARD = "https://developer.spotify.com/dashboard"
+SPOTIFY_SETUP = "https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers"
 
 
-def spotify():
-    print("\nSpotify native volume requires a Premium account and a Spotify Web API developer app.")
-    print("Create/select your app at https://developer.spotify.com/dashboard")
-    print("Add this exact Redirect URI in the app settings: " + REDIRECT)
-    print("Select the Web API option. Do not enter your client secret; this uses PKCE.")
-    client = input("Client ID (blank to cancel): ").strip()
-    if not client:
-        return
-    print("Opening Spotify authorization in your default browser. Approve only if you agree.")
-    connect(client)
-    print("Spotify connected. When Spotify is your selected player, BOER Buddy controls its active playback device.")
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
-def obs():
-    print("\nOpen OBS Studio > Tools > WebSocket Server Settings.")
-    print("Enable WebSocket server AND password authentication. Do not disable authentication.")
-    print("BOER Buddy connects only to this PC's 127.0.0.1 address.")
-    port = input("OBS WebSocket port [4455]: ").strip()
-    port = int(port) if port else 4455
-    if not 1 <= port <= 65535:
-        raise ValueError("Invalid port")
-    password = getpass.getpass("OBS server password (blank to cancel): ")
-    if not password:
-        return
-    if len(password) > 1024:
-        raise ValueError("Password is too long")
+def save_obs(port, password, store=None):
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Enter a valid OBS WebSocket port")
+    if not isinstance(password, str) or not 0 < len(password) <= 1024:
+        raise ValueError("Enter the password shown in OBS WebSocket Server Settings")
     config = {"port": port, "password": password}
-    # Validate with a read-only GetVersion request. Never start streaming during setup.
     class Unsaved:
         def load(self):
             return config
-    print(OBSControl(Unsaved()).request("obs_test"))
-    ProtectedStore("obs").save(config)
-    print("OBS connection saved. Assign explicit stream and record actions in your Deck.")
+    # A read-only request; never start or stop a stream when testing.
+    result = OBSControl(Unsaved()).request("obs_test")
+    (store or ProtectedStore("obs")).save(config)
+    return result
+
+
+def probe_helper():
+    """Look for Buddy's loopback-only service, without polling media or recording."""
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect).open(Request(
+                f"http://127.0.0.1:{LOCAL_PORT}/pc/status"), timeout=.7) as reply:
+            data = json.loads(reply.read(8193))
+        if isinstance(data, dict) and data.get("protocol") == 4:
+            return data
+    except Exception:
+        pass
+    return None
+
+
+class HelperManager:
+    """Reuse the simulator's PC link, or own one while the tray is open."""
+    def __init__(self):
+        self.process = None
+        self.last_start = -100.0
+        self.last_error = ""
+
+    def status(self):
+        state = probe_helper()
+        if state is not None:
+            return "PC link ready • " + str(state.get("usb_status", "USB searching"))[:100]
+        if self.process is not None and self.process.poll() is None and time.monotonic() - self.last_start < 25:
+            return "Starting PC link…"
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(.25)
+                occupied = sock.connect_ex(("127.0.0.1", LOCAL_PORT)) == 0
+        except OSError:
+            occupied = True
+        if occupied:
+            return "PC link port busy; close any old BOER helper before retrying"
+        if time.monotonic() - self.last_start < 8:
+            return self.last_error or "Starting PC link…"
+        self.last_start = time.monotonic()
+        try:
+            if getattr(sys, "frozen", False):
+                executable = Path(sys.executable).with_name("BOER-PC.exe")
+                argv = [str(executable)]
+            else:
+                executable = Path(__file__).with_name("boer_pc.py")
+                argv = [sys.executable, str(executable)]
+            if not executable.is_file():
+                raise FileNotFoundError()
+            argv += ["--port", str(LOCAL_PORT), "--windows-voice", "--deck-apps",
+                     "--usb-port", "auto", "--parent-pid", str(os.getpid())]
+            self.process = subprocess.Popen(argv, cwd=str(executable.parent), shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.last_error = ""
+            return "Starting PC link…"
+        except OSError:
+            self.last_error = "PC helper unavailable. Extract the full BOER Buddy ZIP."
+            return self.last_error
+
+
+class Manager:
+    def __init__(self, root, *, initial="", test=False, wake_event=None):
+        import tkinter as tk
+        from tkinter import ttk
+        self.root, self.tk, self.ttk = root, tk, ttk
+        self.test = test
+        self.wake_event = wake_event
+        self.events = queue.Queue()
+        self.jobs = set()
+        self.cancel_spotify = threading.Event()
+        self.tray = None
+        self.tray_ready = False
+        self.closing = False
+        self.deck = DeckLayout()
+        self.spotify = SpotifyVolume()
+        self.helper = HelperManager()
+        self.status = tk.StringVar(value="PC link will start automatically.")
+        root.title(TITLE)
+        root.geometry("850x645")
+        root.minsize(760, 575)
+        root.configure(bg="#16111f")
+        root.protocol("WM_DELETE_WINDOW", self.hide)
+        style = ttk.Style(root)
+        try: style.theme_use("clam")
+        except tk.TclError: pass
+        style.configure("TFrame", background="#21192e")
+        style.configure("TLabel", foreground="#f0eafa", background="#21192e", font=("Segoe UI", 10))
+        style.configure("Title.TLabel", font=("Segoe UI", 19, "bold"), foreground="#e6d6ff")
+        style.configure("Muted.TLabel", foreground="#c2afda")
+        style.configure("TButton", font=("Segoe UI", 10, "bold"), padding=7,
+                        background="#412866", foreground="#f0eafa", borderwidth=1)
+        style.map("TButton",background=[("pressed","#6b3d9e"),("active","#5e368d")],
+                  foreground=[("disabled","#907f9e")])
+        style.configure("TEntry",fieldbackground="#16111f",foreground="#f0eafa",insertcolor="#f0eafa",padding=5)
+        style.configure("TCombobox",fieldbackground="#16111f",foreground="#f0eafa",background="#412866",arrowcolor="#ebdfff",padding=4)
+        style.map("TCombobox",fieldbackground=[("readonly","#16111f")],foreground=[("readonly","#f0eafa")])
+        root.option_add("*TCombobox*Listbox.background","#16111f")
+        root.option_add("*TCombobox*Listbox.foreground","#f0eafa")
+        root.option_add("*TCombobox*Listbox.selectBackground","#6b3d9e")
+        root.option_add("*TCombobox*Listbox.selectForeground","#ffffff")
+        style.configure("TCheckbutton", background="#21192e", foreground="#f0eafa")
+        style.configure("TNotebook", background="#16111f", borderwidth=0)
+        style.configure("TNotebook.Tab", padding=(15, 9), font=("Segoe UI", 10, "bold"),
+                        background="#30233f",foreground="#d5c7e6")
+        style.map("TNotebook.Tab",background=[("selected","#63349d"),("active","#412866")],
+                  foreground=[("selected","#ffffff")])
+        header = ttk.Frame(root, padding=(18, 12))
+        header.pack(fill="x")
+        ttk.Label(header, text=TITLE, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, textvariable=self.status, style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
+        self.tabs = ttk.Notebook(root)
+        self.tabs.pack(fill="both", expand=True, padx=10, pady=9)
+        self.pages = {}
+        for key, title in (("home","Overview"), ("spotify","Spotify"), ("deck","Quick Deck"),
+                           ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen")):
+            f = ttk.Frame(self.tabs, padding=14)
+            self.tabs.add(f, text=title)
+            self.pages[key] = f
+        self.build_home()
+        self.build_spotify()
+        self.build_deck()
+        self.build_obs()
+        self.build_ai()
+        self.build_screen()
+        self.tabs.select(self.pages.get(initial, self.pages["home"]))
+        if not test:
+            root.after(100, self.events_tick)
+            root.after(150, self.helper_tick)
+            self.start_tray()
+
+    def text(self, frame, string, **kwargs):
+        label = self.ttk.Label(frame, text=string, wraplength=700, justify="left", **kwargs)
+        label.pack(anchor="w", fill="x", pady=(2, 8))
+        return label
+
+    def title(self, frame, string):
+        self.text(frame, string, style="Title.TLabel")
+
+    def status_line(self, frame, value):
+        variable = self.tk.StringVar(value=value)
+        self.ttk.Label(frame, textvariable=variable, wraplength=700, justify="left",
+                       style="Muted.TLabel").pack(anchor="w", fill="x", pady=9)
+        return variable
+
+    def btn(self, frame, name, action):
+        w = self.ttk.Button(frame, text=name, command=action)
+        w.pack(side="left", padx=(0, 8), pady=4)
+        return w
+
+    def row(self, frame):
+        row = self.ttk.Frame(frame)
+        row.pack(fill="x", pady=3)
+        return row
+
+    def task(self, key, initial, function, status, done=None):
+        if key in self.jobs:
+            return
+        self.jobs.add(key)
+        status.set(initial)
+        def run():
+            try:
+                value = function()
+                self.events.put(("result", key, status, str(value), done, True))
+            except (SpotifyError, OBSError, DeckError, ProviderError, ValueError) as exc:
+                self.events.put(("result", key, status, str(exc), done, False))
+            except Exception:
+                self.events.put(("result", key, status, "Unable to complete setup. Check your PC settings.", done, False))
+        threading.Thread(target=run, daemon=True).start()
+
+    def events_tick(self):
+        if self.closing:
+            return
+        if self.wake_event:
+            import ctypes
+            if ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(self.wake_event), 0) == 0:
+                self.show()
+        while True:
+            try: event = self.events.get_nowait()
+            except queue.Empty: break
+            if event[0] == "result":
+                _, key, status, result, done, ok = event
+                self.jobs.discard(key)
+                status.set(result)
+                if done: done(ok)
+            elif event[0] == "helper":
+                self.status.set(event[1])
+                self.jobs.discard("helper")
+            elif event[0] == "show":
+                self.show()
+            elif event[0] == "quit":
+                self.quit()
+                return
+            elif event[0] == "tray":
+                self.tray_ready = event[1]
+                if not self.tray_ready:
+                    self.root.deiconify()
+        self.root.after(100, self.events_tick)
+
+    def helper_tick(self):
+        if self.closing:
+            return
+        if "helper" not in self.jobs:
+            self.jobs.add("helper")
+            def run():
+                try: message = self.helper.status()
+                except Exception: message = "PC link unavailable. Close older helpers and retry."
+                self.events.put(("helper", message))
+            threading.Thread(target=run, daemon=True).start()
+        self.root.after(3000, self.helper_tick)
+
+    def start_tray(self):
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except ImportError:
+            self.tray_ready = False
+            return
+        icon = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(icon)
+        draw.rounded_rectangle((3, 3, 61, 61), 15, fill="#8f00ff")
+        draw.rounded_rectangle((12, 13, 52, 49), 10, fill="#251642")
+        draw.ellipse((20, 22, 28, 30), fill="#e7cdff")
+        draw.ellipse((36, 22, 44, 30), fill="#e7cdff")
+        draw.arc((25, 27, 39, 38), 0, 180, fill="#e7cdff", width=2)
+        self.tray = pystray.Icon("boer-buddy", icon, TITLE, menu=pystray.Menu(
+            pystray.MenuItem("Open BOER Buddy", lambda *_: self.events.put(("show",)), default=True),
+            pystray.MenuItem("Exit manager", lambda *_: self.events.put(("quit",)))))
+        def setup(tray):
+            tray.visible = True
+            self.events.put(("tray", True))
+        def run():
+            try: self.tray.run(setup=setup)
+            except Exception: self.events.put(("tray", False))
+        threading.Thread(target=run, daemon=True).start()
+
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def hide(self):
+        if self.tray_ready:
+            self.root.withdraw()
+        else:
+            self.quit()
+
+    def quit(self):
+        self.closing = True
+        self.cancel_spotify.set()
+        if self.tray:
+            try: self.tray.stop()
+            except Exception: pass
+        self.root.destroy()
+
+    def copy(self, value, status, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(value)
+        status.set(text)
+
+    def forget(self, key, status, name, callback=None):
+        from tkinter import messagebox
+        if key in self.jobs:
+            return
+        if not messagebox.askyesno(TITLE, f"Forget {name} on this computer?", parent=self.root):
+            return
+        try:
+            ProtectedStore(key).clear()
+            status.set(f"{name} disconnected.")
+            if callback: callback()
+        except Exception:
+            status.set("Unable to remove local settings.")
+
+    def build_home(self):
+        f = self.pages["home"]
+        self.title(f, "Everything in one place")
+        self.text(f, "BOER Buddy is free. The PC link enables Windows media controls and paired CrowPanel features. Spotify native volume, OBS, AI providers and screen awareness are optional.")
+        for tab, label in (("spotify","Spotify • connect only for direct volume"), ("deck","Quick Deck • choose tile actions and applications"),
+                           ("obs","OBS Studio • configure and test connection"), ("ai","AI providers • choose optional credentials"),
+                           ("screen","Screen awareness • review and approve local captures")):
+            self.ttk.Button(f, text=label, command=lambda tab=tab: self.tabs.select(self.pages[tab])).pack(fill="x", pady=5)
+        self.text(f, "Close this window to keep the manager in your Windows tray. Use the tray menu to reopen or exit.", style="Muted.TLabel")
+        r = self.row(f)
+        self.btn(r, "Minimize to tray", self.hide)
+        self.btn(r, "Exit manager", self.quit)
+
+    def build_spotify(self):
+        f = self.pages["spotify"]
+        self.title(f, "Spotify")
+        self.text(f, "Free play/pause, next/previous and track information work through Windows without Spotify setup. Direct Spotify volume is a Spotify Premium feature, not a BOER subscription. Buddy never changes Spotify through the Windows mixer.")
+        self.text(f, "1. Create or open your own Personal Web API app in the Spotify Developer Dashboard. Sign in as the app owner (Premium), or add your Spotify login under User Management.")
+        r = self.row(f)
+        self.btn(r, "Open developer dashboard", lambda: webbrowser.open(DASHBOARD))
+        self.btn(r, "Personal app guide", lambda: webbrowser.open(SPOTIFY_SETUP))
+        self.text(f, "2. In Spotify app settings, add the exact redirect URI, select Web API, and copy the Client ID. Do not share your Client Secret.")
+        self.ttk.Label(f, text=REDIRECT).pack(anchor="w")
+        r = self.row(f)
+        self.btn(r, "Copy redirect URI", lambda: self.copy(REDIRECT, self.spotify_status, "Redirect copied. Paste it into the Spotify app settings."))
+        r = self.row(f)
+        self.ttk.Label(r, text="Client ID").pack(side="left", padx=(0,8))
+        self.client = self.tk.StringVar()
+        try:
+            saved = ProtectedStore("spotify").load().get("client_id")
+            if isinstance(saved,str): self.client.set(saved)
+        except Exception: pass
+        self.ttk.Entry(r, textvariable=self.client, width=42).pack(side="left")
+        self.text(f, "3. Approve in the browser and start a track on your intended Spotify device. The test reads the native volume without changing it.")
+        self.spotify_status = self.status_line(f, "Saved authorization available; test the active device." if ProtectedStore("spotify").path.exists() else "Free media controls ready.")
+        r = self.row(f)
+        self.btn(r, "Connect Spotify", self.connect_spotify)
+        self.btn(r, "Test connection", self.test_spotify)
+        self.btn(r, "Cancel connection", self.cancel_spotify.set)
+        self.btn(r, "Forget Spotify", lambda: self.forget("spotify", self.spotify_status, "Spotify"))
+
+    def spotify_report(self):
+        result = self.spotify.diagnostic()
+        if result.get("device"):
+            return result["status"] + " • " + result["device"]
+        return result["status"]
+
+    def connect_spotify(self):
+        if "spotify" in self.jobs:
+            return
+        client = self.client.get().strip()
+        self.cancel_spotify.clear()
+        def run():
+            connect(client, cancel=self.cancel_spotify)
+            return "Spotify authorized. " + self.spotify_report()
+        self.task("spotify", "Approve Spotify in your browser. You can cancel here.", run, self.spotify_status)
+
+    def test_spotify(self):
+        self.task("spotify", "Checking your current Spotify playback device…", self.spotify_report, self.spotify_status)
+
+    def build_obs(self):
+        f = self.pages["obs"]
+        self.title(f, "OBS Studio")
+        self.text(f, "In OBS Studio, open Tools → WebSocket Server Settings. Enable the WebSocket server and keep password authentication enabled.")
+        self.text(f, "Buddy only connects to OBS on this PC. Testing the connection does not begin recording or streaming.")
+        self.obs_port = self.tk.StringVar(value="4455")
+        self.obs_password = self.tk.StringVar()
+        try:
+            old = ProtectedStore("obs").load()
+            if old.get("port"):
+                self.obs_port.set(str(old["port"]))
+        except Exception: pass
+        for label,var,secret in (("WebSocket port",self.obs_port,False),("OBS password",self.obs_password,True)):
+            r=self.row(f)
+            self.ttk.Label(r,text=label,width=19).pack(side="left")
+            self.ttk.Entry(r,textvariable=var,width=32,show="*" if secret else "").pack(side="left")
+        self.obs_status = self.status_line(f, "Saved OBS settings available; test the connection." if ProtectedStore("obs").path.exists() else "OBS connection is optional.")
+        r=self.row(f)
+        def save():
+            if "obs" in self.jobs: return
+            try: port=int(self.obs_port.get())
+            except ValueError:
+                self.obs_status.set("Enter a valid numeric port.")
+                return
+            password=self.obs_password.get()
+            self.obs_password.set("")
+            self.task("obs","Checking and saving OBS connection…",lambda: save_obs(port,password),self.obs_status)
+        self.btn(r,"Connect and save",save)
+        self.btn(r,"Test connection",lambda:self.task("obs","Checking OBS…",lambda:OBSControl().request("obs_test"),self.obs_status))
+        self.btn(r,"Forget OBS",lambda:self.forget("obs",self.obs_status,"OBS"))
+        self.text(f, "Assign Start/Stop recording or Start/Stop stream from Quick Deck. Those commands run only when you explicitly press the assigned tile.",style="Muted.TLabel")
+
+    def build_deck(self):
+        f = self.pages["deck"]
+        self.title(f, "Quick Deck")
+        self.text(f, "Select actions, names, colors and local apps for all eight tiles. Save once and your connected Buddy uses this PC-owned layout.")
+        try: tiles = self.deck.load() or default_tiles()
+        except Exception: tiles = default_tiles()
+        grid = self.ttk.Frame(f); grid.pack(fill="both", expand=True)
+        for col, label in enumerate(("Tile","Action","Name (optional)","Color","Local app")):
+            self.ttk.Label(grid,text=label).grid(row=0,column=col,sticky="w",padx=4)
+        self.deck_rows=[]
+        from tkinter import filedialog
+        for i, tile in enumerate(tiles):
+            action=self.tk.StringVar(value=ACTIONS[tile["action"]])
+            label=self.tk.StringVar(value=tile["label"])
+            color=self.tk.StringVar(value=COLORS[tile["color"]])
+            app=self.tk.StringVar(value=tile["app"])
+            self.deck_rows.append((action,label,color,app))
+            self.ttk.Label(grid,text=str(i+1)).grid(row=i+1,column=0,padx=4,sticky="w")
+            self.ttk.Combobox(grid,textvariable=action,values=ACTIONS,state="readonly",width=21).grid(row=i+1,column=1,sticky="ew",padx=4,pady=4)
+            self.ttk.Entry(grid,textvariable=label,width=20).grid(row=i+1,column=2,sticky="ew",padx=4,pady=4)
+            self.ttk.Combobox(grid,textvariable=color,values=COLORS,state="readonly",width=11).grid(row=i+1,column=3,padx=4,pady=4)
+            button=self.ttk.Button(grid,text=(Path(tile["app"]).name[:18] if tile["app"] else "Choose EXE"))
+            def choose(action=action,app=app,button=button,label=label):
+                path=filedialog.askopenfilename(parent=self.root,title="Choose a local Windows application",filetypes=[("Windows application","*.exe")])
+                if path:
+                    app.set(path);action.set(ACTIONS[12]);button.configure(text=Path(path).name[:18])
+                    if not label.get(): label.set(Path(path).stem.encode("utf-8")[:24].decode("utf-8",errors="ignore"))
+            button.configure(command=choose)
+            button.grid(row=i+1,column=4,padx=4,pady=4,sticky="ew")
+        grid.columnconfigure(1,weight=2);grid.columnconfigure(2,weight=2)
+        self.deck_status=self.status_line(f,"PC-managed deck ready." if ProtectedStore("deck").path.exists() else "Using on-device deck until you save.")
+        def save():
+            try:
+                self.deck.save([{"action":ACTIONS.index(a.get()),"label":l.get().strip(),
+                                 "color":COLORS.index(c.get()),"app":p.get()} for a,l,c,p in self.deck_rows])
+                self.deck_status.set("Deck saved. Buddy updates automatically when connected.")
+            except Exception as exc:
+                self.deck_status.set(str(exc) if isinstance(exc, DeckError) else "Unable to save deck.")
+        r=self.row(f)
+        self.btn(r,"Save quick deck",save)
+        self.btn(r,"Return control to Buddy",lambda:self.forget("deck",self.deck_status,"PC deck layout"))
+
+    def build_ai(self):
+        f = self.pages["ai"]
+        self.title(f, "AI providers")
+        self.text(f, "Optional provider keys stay encrypted on this PC. BOER Buddy does not require a subscription; provider quotas and fees are separate.")
+        from ai_providers import AIProviderBridge
+        bridge=AIProviderBridge()
+        for provider, name in (("gemini","Google Gemini"),("claude","Anthropic Claude")):
+            self.text(f,name)
+            key=self.tk.StringVar()
+            r=self.row(f)
+            self.ttk.Entry(r,textvariable=key,show="*",width=42).pack(side="left",padx=(0,8))
+            initial=bridge.status(provider)
+            status=self.status_line(f, str(initial.get("status","Not configured")))
+            def save(provider=provider,key=key,status=status):
+                if provider in self.jobs:return
+                secret=key.get().strip()
+                key.set("")
+                if not secret:
+                    status.set("Paste your provider API key.")
+                    return
+                def configure():
+                    return str(bridge.configure(provider,secret).get("status","Configured"))
+                self.task(provider,"Checking provider and saving key…",configure,status)
+            self.btn(r,"Connect",save)
+            self.btn(r,"Forget",lambda provider=provider,status=status:self.forget(provider,status,provider.title()))
+
+    def build_screen(self):
+        f = self.pages["screen"]
+        self.title(f, "Screen awareness")
+        self.text(f, "Off by default. Explicit captures require review and approval in Buddy. Only a locally hosted vision model may process the image.")
+        from screen_awareness import load_config, save_config
+        try: cfg=load_config()
+        except Exception: cfg={}
+        enabled=self.tk.BooleanVar(value=bool(cfg.get("enabled",False)))
+        base=self.tk.StringVar(value=cfg.get("base","http://127.0.0.1:1234/v1"))
+        model=self.tk.StringVar(value=cfg.get("model",""))
+        self.ttk.Checkbutton(f,text="Allow reviewed screen captures",variable=enabled).pack(anchor="w",pady=8)
+        for label,var in (("Local API base",base),("Vision model",model)):
+            r=self.row(f);self.ttk.Label(r,text=label,width=18).pack(side="left")
+            self.ttk.Entry(r,textvariable=var,width=48).pack(side="left")
+        status=self.status_line(f,"Screen awareness enabled." if enabled.get() else "Screen awareness disabled.")
+        def save():
+            try:
+                save_config(enabled.get(),base.get().strip(),model.get().strip())
+                status.set("Settings saved. Capture still requires review." if enabled.get() else "Screen awareness disabled.")
+            except ValueError as exc: status.set(str(exc))
+            except Exception: status.set("Could not save screen settings.")
+        r=self.row(f);self.btn(r,"Save screen settings",save)
+
+
+def single_instance():
+    """A second launch signals the existing manager to reveal its window."""
+    import ctypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.restype = ctypes.c_void_p
+    kernel.CreateMutexW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p)
+    handle = kernel.CreateMutexW(None, False, "Local\\BOERBuddyPCManager")
+    existed = ctypes.get_last_error() == 183
+    if not handle:
+        raise RuntimeError("Unable to initialize the PC Manager")
+    kernel.CreateEventW.restype = ctypes.c_void_p
+    kernel.CreateEventW.argtypes = (ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_wchar_p)
+    wake_event = kernel.CreateEventW(None, False, False, "Local\\BOERBuddyPCShow")
+    if not wake_event:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+        raise RuntimeError("Unable to initialize the PC Manager window")
+    if existed:
+        kernel.SetEvent(ctypes.c_void_p(wake_event))
+        user32 = ctypes.windll.user32
+        user32.FindWindowW.restype = ctypes.c_void_p
+        user32.FindWindowW.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
+        hwnd = user32.FindWindowW(None, TITLE)
+        if hwnd:
+            user32.ShowWindow(ctypes.c_void_p(hwnd), 9)
+            user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        kernel.CloseHandle(ctypes.c_void_p(wake_event))
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+        return None
+    return handle, wake_event
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    group = parser.add_mutually_exclusive_group()
+    parser=argparse.ArgumentParser(description=TITLE)
+    group=parser.add_mutually_exclusive_group()
     group.add_argument("--spotify", action="store_true")
     group.add_argument("--obs", action="store_true")
-    args = parser.parse_args()
-    if sys.platform != "win32":
-        print("BOER Integrations setup requires Windows.")
-        return
-    while True:
+    group.add_argument("--self-test",action="store_true",help="Check packaged UI dependencies without services or accounts")
+    args=parser.parse_args()
+    if sys.platform!="win32":
+        return 1
+    import tkinter as tk
+    if args.self_test:
+        import pystray
+        from PIL import Image
+        from deck_layout import normalize
+        from ai_providers import AIProviderBridge
+        from screen_awareness import ScreenAwareness
+        assert len(normalize(default_tiles()))==8 and Image.new("RGB",(8,8)).size==(8,8)
+        assert tk.TkVersion>=8.6
+        root=tk.Tk()
+        root.withdraw()
         try:
-            if args.spotify:
-                spotify(); break
-            if args.obs:
-                obs(); break
-            print("\nBOER Buddy Integrations\n  1. Connect Spotify\n  2. Connect OBS Studio\n  3. Forget Spotify authorization\n  4. Forget OBS settings\n  5. Exit")
-            choice = input("> ").strip()
-            if choice == "1":
-                spotify()
-            elif choice == "2":
-                obs()
-            elif choice == "3":
-                if input("Forget local Spotify tokens? (y/N): ").lower() == "y":
-                    ProtectedStore("spotify").clear()
-                    print("Local tokens deleted. To revoke the app, visit https://www.spotify.com/account/apps/")
-            elif choice == "4":
-                if input("Forget local OBS password? (y/N): ").lower() == "y":
-                    ProtectedStore("obs").clear()
-                    print("OBS settings deleted.")
-            elif choice == "5":
-                return
-        except (SpotifyError, OBSError, ValueError) as exc:
-            print(str(exc))
-            if args.spotify or args.obs:
-                break
-        except (OSError, RuntimeError):
-            print("Setup unavailable. Check Windows permissions, the local callback port, and network access.")
-            if args.spotify or args.obs:
-                break
-        except (EOFError, KeyboardInterrupt):
-            return
-    try:
-        input("Press Enter to close.")
-    except (EOFError, KeyboardInterrupt):
-        pass
+            Manager(root,test=True)
+            root.update_idletasks()
+        finally:
+            root.destroy()
+        return 0
+    instance=single_instance()
+    if instance is None:
+        return 0
+    mutex, wake_event=instance
+    root=tk.Tk()
+    Manager(root,initial="spotify" if args.spotify else "obs" if args.obs else "",wake_event=wake_event)
+    root.mainloop()
+    import ctypes
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(wake_event))
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(mutex))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

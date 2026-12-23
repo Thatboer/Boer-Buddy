@@ -77,18 +77,18 @@ bool decode(Settings& s, const string& text) {
 #endif
     s.localTime = j["local"] | true;
     #ifdef ARDUINO
-    s.character = std::clamp(j["character"] | 0, 0, 7);
+    s.character = std::clamp(j["character"] | 0, 0, 11);
     if(s.character==3)s.character=0;
 #else
-    s.character = std::clamp(j["character"] | 0, 0, 7);
+    s.character = std::clamp(j["character"] | 0, 0, 11);
 #endif
     s.theme=std::clamp(j["theme"]|0,0,UI::themeCount-1);
-    s.background=std::clamp(j["background"]|0,0,6);
+    s.background=std::clamp(j["background"]|0,0,14);
     s.weatherCity=j["weatherCity"]|"";
     if(s.weatherCity.size()>64||s.weatherCity.find_first_of("\r\n")!=string::npos)s.weatherCity.clear();
-    s.roomStyle=std::clamp(j["roomStyle"]|0,0,2);
+    s.roomStyle=std::clamp(j["roomStyle"]|0,0,4);
     s.clockStyle=std::clamp(j["clockStyle"]|0,0,3);
-    s.deskClockStyle=std::clamp(j["deskClockStyle"]|0,0,3);
+    s.deskClockStyle=std::clamp(j["deskClockStyle"]|0,0,4);
     s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
     s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);
     if(j["deck"].is<JsonArray>() && j["deck"].size()==s.deck.size())
@@ -215,7 +215,7 @@ string speech(const string& text) {
 }
 // Decode SSE independently of TCP/chunk boundaries. A JSON-only backend may ignore stream.
 void run(const Job& job, const Emit& emit) {
-    string buf, plain;
+    string buf, plain,errorData;
     bool done = false, stream = false, received = false, bad = false;
     auto publish = [&](int status, string data, bool partial = false) {
         emit({job.kind, job.id, status, std::move(data), partial});
@@ -227,9 +227,10 @@ void run(const Job& job, const Emit& emit) {
             return;
         }
         JsonDocument d;
-        if (deserializeJson(d, record) || !d["error"].isNull()) {
-            bad = true;
-            return;
+        if (deserializeJson(d, record)) {bad=true;return;}
+        if(!d["error"].isNull()){
+            if(record.size()<=1024)errorData=record;
+            bad=true;return;
         }
         JsonVariant c = d["choices"][0];
         const char* part = c["delta"]["content"] | c["message"]["content"].as<const char*>();
@@ -261,7 +262,7 @@ void run(const Job& job, const Emit& emit) {
         }
     };
     int code = request(job, [&](const char* p, size_t len) {
-        if (buf.size() + plain.size() + len > (job.kind == Artwork ? artworkBytes : 65536u)) {
+        if (buf.size() + plain.size() + len > (job.kind == Artwork ? artworkBytes : job.kind==ScreenPreviewData ? screenPreviewBytes : 65536u)) {
             bad = true;
             return false;
         }
@@ -284,10 +285,12 @@ void run(const Job& job, const Emit& emit) {
         }
         if (code == 200 && (!received || !done || bad))
             code = bad && total > 6144 ? 413 : 502;
-        publish(code, "");
+        if(code!=200&&errorData.empty()&&plain.size()+buf.size()<=1024)errorData=plain+buf;
+        publish(code,code==200?"":std::move(errorData));
     } else {
         bool voiceError = (job.kind == Record || job.kind == Transcribe || job.kind == Speak) && code == 503 && buf.size() <= 1024;
-        publish(bad ? 413 : code, !bad && (code == 200 || voiceError) ? std::move(buf) : "");
+        bool providerError=(job.kind==Models||job.kind==Media||job.kind==ScreenCapture||job.kind==ScreenAsk)&&code>=400&&buf.size()<=1024;
+        publish(bad ? 413 : code, !bad && (code == 200 || voiceError || providerError) ? std::move(buf) : "");
     }
 }
 namespace {
@@ -362,7 +365,7 @@ bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
     bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake;
-    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather)?mediaJobs:jobs;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif

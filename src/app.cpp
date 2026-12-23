@@ -1,5 +1,8 @@
 #include "assistant.hpp"
 #include "widgets.hpp"
+#ifdef ARDUINO
+#include "usb_link.hpp"
+#endif
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -34,7 +37,7 @@ enum Page {
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
                        "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds"};
-const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog", "Honey Bear", "Night Owl"};
+const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog", "Honey Bear", "Night Owl", "Pearl Bunny", "Indigo Penguin", "Ember Red Panda", "Ocean Turtle"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
 Assistant ai;
@@ -42,22 +45,21 @@ Settings& cfg = ai.cfg;
 Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
 Mood preview = Mood::Idle;
 bool dirty = true;
-Obj gallery=nullptr,volumeSlider=nullptr;
+Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr;
+Obj dialTicks[64]{};bool dialHeld=false;int dialStartX=0,dialSteps=0,dialPhase=0,weatherScroll=0;
 Obj focusProgress=nullptr,focusDial=nullptr,focusMinutes=nullptr,focusStatus=nullptr;
 #ifndef ARDUINO
 bool draftSlim = false, skinApplied = false, skinDirty = false;
 string draftSkinName;
 #endif
-#ifdef _WIN32
-std::vector<uint16_t> screenPixels;
-std::string screenImage,screenQuestion="What is on my screen? Help me understand it.";
+#if defined(_WIN32)||defined(ARDUINO)
+std::string screenQuestion="What is on my screen? Help me understand it.";
 lv_image_dsc_t screenDesc{};
-void discardScreen(){std::fill(screenPixels.begin(),screenPixels.end(),0);std::fill(screenImage.begin(),screenImage.end(),'\0');screenPixels.clear();screenImage.clear();}
 #endif
 int previousTab = -1;
 int deckSlot=-1,deckActionPage=0,avatarScroll=0;
 int scrubStart=0;
-Obj deskClockHour=nullptr,deskClockMinute=nullptr;
+Obj deskClockHour=nullptr,deskClockMinute=nullptr,deskClockShadow=nullptr,deskDateShadow=nullptr;
 Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
 unsigned lastTouch = 0, lastFrame = 0, lastSec = 0, frames = 0, fps = 0;
 string draft, fieldName, initial, ssid, password;
@@ -100,8 +102,10 @@ struct Timer {
         return b;
     }
 } timer;
-const char* backgroundNames[]={"Midnight","Daytime","Rainy","Sunset","Follow clock","Live weather","Snowy"};
+const char* backgroundNames[]={"Midnight","Daytime","Rain (auto)","Sunset","Follow clock","Live weather","Snow (auto)","Rainy day","Rainy night","Snowy day","Snowy night","Fog","Thunderstorm","Sunrise","Cloudy"};
+const char* roomNames[]={"City loft","Woodland studio","Neon arcade","Coastal study","Space observatory"};
 const char* clockNames[]={"Retro digital","Minimal digital","Analog","Modern digital"};
+const char* deskClockNames[]={"Pixel digital","Minimal digital","Analog","Hide clock","Modern digital"};
 void playFocusChime(){
     if(!cfg.chimeVolume)return;
 #ifdef ARDUINO
@@ -112,8 +116,8 @@ void playFocusChime(){
 #endif
 }
 void go(Page p) {
-#ifdef _WIN32
-    if((current==ScreenPreview&&p!=ScreenPreview&&p!=Editor)||(current==Editor&&back==ScreenPreview&&p!=ScreenPreview))discardScreen();
+#if defined(_WIN32)||defined(ARDUINO)
+    if((current==ScreenPreview&&p!=ScreenPreview&&p!=Editor)||(current==Editor&&back==ScreenPreview&&p!=ScreenPreview))ai.screenDiscard();
 #endif
 #ifndef ARDUINO
     bool discardedSkin=false;
@@ -132,7 +136,7 @@ void go(Page p) {
     if(discardedSkin)ai.notify("Unsaved avatar edits discarded");
 #endif
 #ifdef _WIN32
-    if((p==Music||p==System||p==Companion||p==DeckPage)&&!ai.hostOnline){
+    if((p==Music||p==System||p==Companion||p==DeckPage||p==ScreenPreview)&&!ai.hostOnline){
         if(Device::startCompanion()){ai.hostAt=lv_tick_get();}
         else ai.notify("PC link missing: extract the full ZIP");
     }
@@ -140,7 +144,7 @@ void go(Page p) {
     dirty = true;
     lastTouch = lv_tick_get();
 }
-string avatarName(int i) { return i==3 ? cfg.skinName : characters[std::clamp(i,0,7)]; }
+string avatarName(int i) { return i==3 ? cfg.skinName : characters[std::clamp(i,0,11)]; }
 void save() {
     if (!Device::save(cfg))
         ai.notify("Settings could not be saved");
@@ -184,7 +188,9 @@ void updateClock(bool paint) {
     }
     if (dateLabel)
         lv_label_set_text(dateLabel, date.c_str());
+    if(deskDateShadow)lv_label_set_text(deskDateShadow,date.c_str());
     if (clockLabel) lv_label_set_text(clockLabel, clock.c_str());
+    if(deskClockShadow)lv_label_set_text(deskClockShadow,clock.c_str());
     if(deskClockHour&&deskClockMinute){
         lv_obj_set_style_transform_rotation(deskClockHour,(h%12)*300+m*5,0);
         lv_obj_set_style_transform_rotation(deskClockMinute,m*60,0);
@@ -197,9 +203,15 @@ void scene() {
     Scene::setBackground(cfg.background==5?ai.weatherBackground:cfg.background);
     art = lv_image_create(root);
     lv_obj_set_pos(art, 0, 56);
-    if(cfg.deskClockStyle==1){
-        auto plate=rect(root,20,83,223,83,0x151025,18);outline(plate,0x483361);
-        clockLabel=label(plate,0,15,223,"--:--",48,fg,LV_TEXT_ALIGN_CENTER);
+    if(cfg.deskClockStyle==1||cfg.deskClockStyle==4){
+        // No opaque plate; subtle text shadow keeps a fully lit window readable.
+        int x=30,y=96,w=212;
+        deskClockShadow=label(root,x+2,y+2,w,"--:--",48,0x171526,LV_TEXT_ALIGN_LEFT);
+        clockLabel=label(root,x,y,w,"--:--",48,fg,LV_TEXT_ALIGN_LEFT);
+        if(cfg.deskClockStyle==4){
+            for(auto o:{clockLabel,deskClockShadow}){lv_obj_set_style_text_letter_space(o,3,0);lv_obj_set_style_transform_scale_x(o,300,0);lv_obj_set_style_transform_pivot_x(o,0,0);}
+            rect(root,32,157,104,3,violet,2);
+        }
     }else if(cfg.deskClockStyle==2){
         auto face=rect(root,65,73,111,111,0x151025,56);outline(face,violet);
         for(int i=0;i<12;i++){float a=i*3.14159265f/6;rect(face,54+int(46*sinf(a)),54-int(46*cosf(a)),3,3,i%3?violet:fg,2);}
@@ -208,8 +220,15 @@ void scene() {
         lv_obj_set_style_transform_pivot_x(deskClockMinute,2,0);lv_obj_set_style_transform_pivot_y(deskClockMinute,42,0);
         rect(face,52,52,7,7,fg,4);
     }
-    if(cfg.deskClockStyle!=3)dateLabel = label(root,32,cfg.deskClockStyle==2?188:169,201,"",20,0xe7d9ff);
-    label(root,32,cfg.deskClockStyle==3?93:cfg.deskClockStyle==2?218:200,250,cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background],14,0xe7d9ff);
+    if(cfg.deskClockStyle!=3){
+        int y=cfg.deskClockStyle==2?188:169;
+        deskDateShadow=label(root,33,y+1,201,"",20,0x151225);
+        dateLabel=label(root,32,y,201,"",20,0xf9f6ff);
+    }
+    int wy=cfg.deskClockStyle==3?93:cfg.deskClockStyle==2?218:200;
+    string weather=cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background];
+    label(root,33,wy+1,250,weather,14,0x151225);
+    label(root,32,wy,250,weather,14,0xf9f6ff);
 }
 void sleep(bool saver = false) {
     if (ai.recording)
@@ -234,7 +253,11 @@ void header() {
           : ai.connected ? good
                          : bad,
           LV_TEXT_ALIGN_RIGHT);
-    label(status,2,26,204, string("PC: ")+(ai.hostOnline?"linked":"offline")+"  Mic: "+(cfg.demo?"demo":!cfg.voice?"off":ai.voiceReady?"ready":"check"),14,dim,LV_TEXT_ALIGN_RIGHT);
+    label(status,2,26,204, string("PC: ")+(
+#ifdef ARDUINO
+        UsbLink::connected()?"USB":
+#endif
+        ai.hostOnline?"linked":"offline")+"  Mic: "+(cfg.demo?"demo":!cfg.voice?"off":ai.voiceReady?"ready":"check"),14,dim,LV_TEXT_ALIGN_RIGHT);
     rect(status, 214, 9, 8, 8, cfg.demo ? violet : ai.connected ? good : bad, 4);
     bind(status, [] { go(Server); });
     button(
@@ -405,7 +428,7 @@ void chat() {
     lv_obj_set_pos(avatar, 23, 62);
     mini = avatar;
     label(root, 98, 76, 208, "Conversation", 24);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(ARDUINO)
     button(root,310,68,118,46,"Screen",[]{go(ScreenPreview);},soft,Icon::monitor,fg,14);
 #endif
     button(root, 438, 68, 159, 46, "History", [] { go(History); }, panel, Icon::history);
@@ -450,41 +473,39 @@ void chat() {
     }
     command();
 }
-#ifdef _WIN32
+#if defined(_WIN32)||defined(ARDUINO)
 void screenPreview(){
     title("Ask about my screen",Chat,true);
-    bool ready=!cfg.demo&&cfg.provider!="ChatGPT"&&Net::localVisionBase(cfg.server)&&ai.connected&&!ai.busy;
     auto canvas=rect(root,24,126,430,270,panel,14);outline(canvas,stroke);
-    if(!screenImage.empty()){
+    bool ready=ai.screenPreviewData.size()==Net::screenPreviewBytes;
+    if(ready){
         screenDesc.header.magic=LV_IMAGE_HEADER_MAGIC;screenDesc.header.cf=LV_COLOR_FORMAT_RGB565;
-        screenDesc.header.w=640;screenDesc.header.h=360;screenDesc.header.stride=1280;
-        screenDesc.data_size=640*360*2;screenDesc.data=reinterpret_cast<const uint8_t*>(screenPixels.data());
+        screenDesc.header.w=220;screenDesc.header.h=124;screenDesc.header.stride=440;
+        screenDesc.data_size=Net::screenPreviewBytes;
+        screenDesc.data=reinterpret_cast<const uint8_t*>(ai.screenPreviewData.data());
         lv_image_cache_drop(&screenDesc);
-        auto img=lv_image_create(canvas);lv_image_set_src(img,&screenDesc);lv_image_set_scale(img,160);
-        lv_obj_set_pos(img,(430-640)/2,(270-360)/2);
+        auto img=lv_image_create(canvas);lv_image_set_src(img,&screenDesc);lv_image_set_scale(img,460);
+        lv_obj_set_pos(img,(430-220)/2,(270-124)/2);
+    }else if(!ai.screenAnswer.empty()){
+        auto scroll=list(canvas,14,14,400,240);label(scroll,0,1,390,ai.screenAnswer,16,fg,LV_TEXT_ALIGN_LEFT,true);
     }else{
-        label(canvas,12,68,406,"Primary display",24,fg,LV_TEXT_ALIGN_CENTER);
-        label(canvas,36,114,358,"Capture a single frame and review it before sending. No continuous recording.",16,dim,LV_TEXT_ALIGN_CENTER,true);
+        label(canvas,12,68,406,ai.screenPending?"Working on your PC...":"Primary display",24,fg,LV_TEXT_ALIGN_CENTER);
+        label(canvas,36,114,358,ai.screenIssue.empty()?"Review one frame before sending. Local vision only; never continuous recording.":ai.screenIssue,16,dim,LV_TEXT_ALIGN_CENTER,true);
     }
-    label(root,470,130,306,ready?"Local vision model required":"Connect a local vision model",20,ready?violet:dim);
-    label(root,470,162,306,cfg.server,14,dim,LV_TEXT_ALIGN_LEFT,true);
-    button(root,470,205,306,50,screenImage.empty()?"Capture display":"Capture again",[]{
-        discardScreen();
-        if(!Device::captureScreen(screenPixels,screenImage))ai.notify("Screen capture unavailable");
-        refresh();
-    },soft,Icon::monitor);
-    button(root,470,263,306,46,"Edit question",[]{
-        edit("Screen question",screenQuestion,[](string q){if(q.empty())return false;screenQuestion=q;return true;});
+#ifdef _WIN32
+    button(root,470,125,306,46,"PC manager / vision setup",[]{if(!Device::openIntegrations())ai.notify("PC manager missing");},panel,Icon::settings,fg,14);
+#else
+    label(root,470,131,306,"Enable in PC manager",20,violet);
+    label(root,470,164,306,"USB or paired Wi-Fi",14,dim);
+#endif
+    button(root,470,186,306,50,ready?"Capture again":"Capture display",[]{if(!ai.screenPending)ai.screenCapture();},soft,Icon::monitor);
+    button(root,470,244,306,46,"Edit question",[]{
+        edit("Screen question",screenQuestion,[](string q){if(q.empty()||q.size()>256)return false;screenQuestion=q;return true;});
     },panel,Icon::keyboard);
-    button(root,470,318,306,51,"Send reviewed frame",[]{
-        if(screenImage.empty()){ai.notify("Capture and review a frame first");return;}
-        if(cfg.demo||cfg.provider=="ChatGPT"||!Net::localVisionBase(cfg.server)||!ai.connected||ai.busy){
-            ai.notify("Connect an image-capable local backend first");return;
-        }
-        ai.ask(screenQuestion,false,screenImage);discardScreen();go(Chat);
-    },ready&&!screenImage.empty()?accent:soft,Icon::send);
-    label(root,470,379,306,"Only sends after you tap Send",14,dim);
+    button(root,470,302,306,51,"Send reviewed frame",[]{ai.screenAsk(screenQuestion);},ready&&!ai.screenPending?accent:soft,Icon::send);
+    button(root,470,362,306,34,"Discard",[]{ai.screenDiscard();},panel,nullptr,dim,14);
 }
+
 #endif
 void history() {
     title("Recent chats", Chat, true);
@@ -521,34 +542,42 @@ void focus() {
     button(card,451,125,149,47,"Reset",[]{timer.reset();refresh();},soft);
     button(card,611,125,119,47,"+5 min",[]{timer.adjust(5);refresh();},soft);
     label(card,20,183,712,"Drag the dial  /  10 sec per step",14,dim,LV_TEXT_ALIGN_CENTER);
-    // Recessed horizontal wheel with 10-second detents. It returns to center after a drag.
-    auto recess=rect(card,32,213,688,36,0x0b0814,11);outline(recess,0x49375f);
-    auto face=rect(recess,5,4,678,28,0x332b43,7);
-    lv_obj_set_style_bg_grad_color(face,col(0x120f1f),0);
-    lv_obj_set_style_bg_grad_dir(face,LV_GRAD_DIR_VER,0);
-    for(int k=0;k<=60;k++){
-        int x=6+k*11;int h=k%6==0?24:k%3==0?18:10;
-        rect(face,x,(28-h)/2,k%6==0?2:1,h,k==30?violet:k%6==0?0x917aa8:0x56476e,1);
+    // Full-surface relative dial. Any touch starts at the current value, moving
+    // actual alternating tick marks; never jump to an absolute thumb position.
+    auto recess=rect(card,32,211,688,40,0x0b0814,11);outline(recess,0x49375f);
+    auto face=rect(recess,5,4,678,32,0x332b43,7);
+    lv_obj_set_style_bg_grad_color(face,col(0x120f1f),0);lv_obj_set_style_bg_grad_dir(face,LV_GRAD_DIR_VER,0);
+    lv_obj_remove_flag(face,LV_OBJ_FLAG_OVERFLOW_VISIBLE);
+    lv_obj_set_style_clip_corner(face,true,0);
+    for(int k=0;k<64;k++){
+        int h=k%6==0?24:k%3==0?18:10;
+        dialTicks[k]=rect(face,6+k*11,(32-h)/2,k%6==0?2:1,h,k%6==0?0x917aa8:0x56476e,1);
     }
-    focusDial=lv_slider_create(card);lv_obj_remove_style_all(focusDial);
-    lv_obj_set_pos(focusDial,43,217);lv_obj_set_size(focusDial,666,28);
-    lv_slider_set_range(focusDial,-30,30);lv_slider_set_mode(focusDial,LV_SLIDER_MODE_SYMMETRICAL);
-    lv_slider_set_value(focusDial,0,LV_ANIM_OFF);
-    lv_obj_set_style_bg_opa(focusDial,LV_OPA_TRANSP,LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(focusDial,LV_OPA_TRANSP,LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(focusDial,LV_OPA_COVER,LV_PART_KNOB);
-    lv_obj_set_style_bg_color(focusDial,col(violet),LV_PART_KNOB);
-    lv_obj_set_style_width(focusDial,3,LV_PART_KNOB);lv_obj_set_style_height(focusDial,22,LV_PART_KNOB);
-    lv_obj_set_style_radius(focusDial,2,LV_PART_KNOB);
-    lv_obj_set_ext_click_area(focusDial,8);lv_obj_add_flag(focusDial,LV_OBJ_FLAG_PRESS_LOCK);
-    scrubStart=0;
-    bind(focusDial,[]{
-        int step=lv_slider_get_value(focusDial),delta=step-scrubStart;scrubStart=step;
-        if(!delta)return;timer.adjustSeconds(delta*10);
-        lv_label_set_text(countdown,timer.value().c_str());
-        lv_label_set_text(focusStatus,timer.running?"Session running":"Duration adjusted");
-    },LV_EVENT_VALUE_CHANGED);
-    auto release=[] {scrubStart=0;lv_slider_set_value(focusDial,0,LV_ANIM_OFF);};
+    auto positionTicks=[](int shift){
+        // Six detents make one major division. Keep the visual phase across swipes.
+        shift=((shift%66)+66)%66;
+        for(int k=0;k<64;k++){
+            int xx=6+k*11+shift;
+            if(xx>=678)xx-=704;
+            lv_obj_set_x(dialTicks[k],xx);
+        }
+    };
+    positionTicks(dialPhase);
+    focusDial=rect(card,32,207,688,49,clear);lv_obj_add_flag(focusDial,LV_OBJ_FLAG_PRESS_LOCK);
+    lv_obj_set_ext_click_area(focusDial,5);dialHeld=false;
+    bind(focusDial,[]{auto in=lv_indev_active();if(!in)return;lv_point_t p{};lv_indev_get_point(in,&p);
+        dialHeld=true;dialStartX=p.x;dialSteps=0;},LV_EVENT_PRESSED);
+    bind(focusDial,[positionTicks]{
+        if(!dialHeld)return;auto in=lv_indev_active();if(!in)return;lv_point_t p{};lv_indev_get_point(in,&p);
+        int drag=std::clamp(int(p.x)-dialStartX,-720,720);
+        int step=drag/11,delta=step-dialSteps;
+        if(delta){timer.adjustSeconds(delta*10);dialSteps=step;
+            lv_label_set_text(countdown,timer.value().c_str());
+            lv_label_set_text(focusStatus,timer.running?"Session running":"Duration adjusted");
+        }
+        positionTicks(dialPhase+drag);
+    },LV_EVENT_PRESSING);
+    auto release=[positionTicks]{if(dialHeld){dialPhase=((dialPhase+dialSteps*11)%66+66)%66;positionTicks(dialPhase);}dialHeld=false;};
     bind(focusDial,release,LV_EVENT_RELEASED);bind(focusDial,release,LV_EVENT_PRESS_LOST);
     label(card,23,249,90,"-5 min",14,dim);label(card,639,249,90,"+5 min",14,dim,LV_TEXT_ALIGN_RIGHT);
 }
@@ -720,6 +749,7 @@ void themePage(){
 const char* deckNames[]={"Play / pause","Previous track","Next track","Spotify volume -","Spotify volume +","Focus timer","Add 5 minutes","Screensaver","Open calculator","Open Notepad","Music page","PC monitor","Open selected app","Open OBS","Start stream","Stop stream","Start recording","Stop recording"};
 const Image deckIcons[]={Icon::play,Icon::prev,Icon::next,Icon::minus,Icon::plus,Icon::focus,Icon::plus,Icon::moon,Icon::keyboard,Icon::chat,Icon::music,Icon::monitor,Icon::monitor,Icon::monitor,Icon::play,Icon::pause,Icon::play,Icon::pause};
 void deckAction(int action,int slot){
+    if(action==12&&ai.deckManaged){if(slot>=0&&slot<8&&ai.managedApps[slot])ai.media("deck_launch",slot);else ai.notify("Choose an app in PC manager");return;}
     switch(action){
     case 0:ai.media("toggle");break;case 1:ai.media("previous");break;case 2:ai.media("next");break;
     case 3:case 4:if(ai.volumeKind=="spotify")ai.media(action==3?"quieter":"louder");else ai.notify("Connect Spotify in Integrations");break;
@@ -741,16 +771,26 @@ void deckAction(int action,int slot){
 void deckPage(){
     title("Quick deck");
 #ifdef _WIN32
-    button(root,280,68,224,46,"Integrations",[]{if(!Device::openIntegrations())ai.notify("Integration helper missing");},panel,Icon::settings);
+    button(root,280,68,224,46,"PC manager",[]{if(!Device::openIntegrations())ai.notify("Integration helper missing");},panel,Icon::settings);
 #endif
-    button(root,516,68,260,46,deckSlot==-2?"Done editing":"Edit tiles",[]{deckSlot=deckSlot==-2?-1:-2;refresh();},soft,Icon::settings);
+    if(ai.deckManaged){
+        deckSlot=-1;
+        button(root,516,68,260,46,"PC-managed tiles",[]{
+#ifdef _WIN32
+            Device::openIntegrations();
+#else
+            ai.notify("Edit these tiles in the BOER PC manager");
+#endif
+        },soft,Icon::settings);
+    }else button(root,516,68,260,46,deckSlot==-2?"Done editing":"Edit tiles",[]{deckSlot=deckSlot==-2?-1:-2;refresh();},soft,Icon::settings);
     for(int i=0;i<8;i++){
-        int a=cfg.deck[i],x=24+(i%4)*191,y=129+(i/4)*137;
+        int a=ai.deckManaged?ai.managedDeck[i]:cfg.deck[i],x=24+(i%4)*191,y=129+(i/4)*137;
+        int tileColor=ai.deckManaged?ai.managedColors[i]:cfg.deckColors[i];string tileLabel=ai.deckManaged?ai.managedLabels[i]:cfg.deckLabels[i];
         auto tile=rect(root,x,y,179,123,0x1a1429,16);outline(tile,deckSlot==-2?violet:stroke);
         auto badge=rect(tile,59,10,61,61,0x332348,14);outline(badge,0x4c3769);
         icon(badge,18,18,deckIcons[a],violet);
-        if(cfg.deckColors[i])lv_obj_set_style_bg_color(badge,lv_color_hex(themeSwatch(cfg.deckColors[i]-1)),0);
-        label(tile,7,79,165,cfg.deckLabels[i].empty()?deckNames[a]:cfg.deckLabels[i],16,fg,LV_TEXT_ALIGN_CENTER);
+        if(tileColor)lv_obj_set_style_bg_color(badge,lv_color_hex(themeSwatch(tileColor-1)),0);
+        label(tile,7,79,165,tileLabel.empty()?deckNames[a]:tileLabel,16,fg,LV_TEXT_ALIGN_CENTER);
         label(tile,7,100,165,deckSlot==-2?"Tap to assign":a>=13?"OBS Studio":a<=4||a==8||a==9?"PC":"On device",14,dim,LV_TEXT_ALIGN_CENTER);
         bind(tile,[i,a]{if(deckSlot==-2){deckSlot=i;deckActionPage=0;go(DeckEdit);}else deckAction(a,i);});
     }
@@ -821,6 +861,10 @@ void setEndpoint(bool host, string initialValue = "", string provider = "Custom"
 #endif
                  if (cfg.host != value) cfg.panelKey.clear();
                  cfg.host = value;
+#ifdef ARDUINO
+                 if(cfg.provider=="Gemini"||cfg.provider=="Claude"||cfg.provider=="PC relay")
+                     cfg.server=cfg.host+(cfg.provider=="Gemini"?"/gemini/v1":cfg.provider=="Claude"?"/claude/v1":"/v1");
+#endif
                  cfg.localVoice=false;cfg.voiceSelectionExplicit=true;
                  cfg.wake=false;
              } else {
@@ -878,7 +922,7 @@ void skinEditor() {
 #endif
 void appearance() {
     title("Characters", SettingsPage, true);
-    const Color accents[] = {0xb38aff,0xffd34e,0xd7abff,0x65e3cd,0xffa46d,0x83efba,0xf4c37a,0x9baeff};
+    const Color accents[] = {0xb38aff,0xffd34e,0xd7abff,0x65e3cd,0xffa46d,0x83efba,0xf4c37a,0x9baeff,0xf0b5ed,0x9ecbff,0xff976b,0x8ae2cf};
     label(root,520,87,255,"Swipe for more companions",14,dim,LV_TEXT_ALIGN_RIGHT);
     gallery=rect(root,24,124,752,218,clear);
     lv_obj_add_flag(gallery,lv_obj_flag_t(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE));
@@ -888,7 +932,7 @@ void appearance() {
     lv_obj_set_style_bg_opa(gallery,LV_OPA_60,LV_PART_SCROLLBAR);
     lv_obj_set_style_width(gallery,4,LV_PART_SCROLLBAR);
     int j=0;
-    for (int i=0;i<8;i++){
+    for (int i=0;i<12;i++){
 #ifdef ARDUINO
         if(i==3)continue;
 #endif
@@ -922,42 +966,49 @@ void appearance() {
     button(root,24,352,366,48,"Preview expressions",[]{stateReturn=Appearance;preview=Mood::Idle;go(States);},soft,Icon::spark);
     button(root,404,352,372,48,"Back to desk",[]{avatarScroll=0;go(Desk);},accent,Icon::desk);
 }
-void backends() {
-    title("AI backends", Server, true);
+void selectCloud(string provider){
+    if(ai.busy){ai.notify("Wait for the current reply");return;}
+    string route=provider=="Gemini"?"/gemini/v1":"/claude/v1";
 #ifdef _WIN32
-    button(root, 480, 68, 296, 46, "Continue with ChatGPT", [] {
-        if (ai.busy) {
-            ai.notify("Wait for the current reply");
-            return;
+    string base="http://127.0.0.1:8768"+route;
+    Device::startCompanion();Device::openIntegrations();
+#else
+    string base=cfg.host+route;
+#endif
+    if(cfg.server!=base||cfg.provider!=provider){cfg.server=base;cfg.provider=provider;cfg.model.clear();ai.chats={{}};draft.clear();}
+    cfg.demo=false;save();ai.resetLink();go(Server);
+    ai.notify("Configure "+provider+" API key in BOER PC manager");
+}
+void backends() {
+    title("AI backends",Server,true);
+#ifdef _WIN32
+    button(root,480,68,296,46,"Continue with ChatGPT",[]{
+        if(ai.busy){ai.notify("Wait for the current reply");return;}
+        if(!Device::chatgptConnect()){ai.notify("Keep BOER-ChatGPT.exe beside BOER-AI.exe");return;}
+        if(cfg.provider!="ChatGPT"||cfg.server!="http://127.0.0.1:8766/v1"){
+            cfg.server="http://127.0.0.1:8766/v1";cfg.provider="ChatGPT";cfg.model.clear();ai.chats={{}};draft.clear();
         }
-        if (!Device::chatgptConnect()) {
-            ai.notify("Keep BOER-ChatGPT.exe beside BOER-AI.exe");
-            return;
-        }
-        if (cfg.provider != "ChatGPT" || cfg.server != "http://127.0.0.1:8766/v1") {
-            cfg.server = "http://127.0.0.1:8766/v1";
-            cfg.provider = "ChatGPT";
-            cfg.model.clear();
-            ai.chats = {{}};
-            draft.clear();
-        }
-        cfg.demo = false;
-        save();
-        ai.resetLink();
-        go(Server);
-        ai.notify("Authorize in the connection window");
-    }, soft);
+        cfg.demo=false;save();ai.resetLink();go(Server);ai.notify("Authorize in the connection window");
+    },soft);
 #endif
 #ifndef ARDUINO
-    const string host = "http://127.0.0.1";
+    const string host="http://127.0.0.1";
 #else
-    const string host = "http://192.168.1.20"; // editable placeholder; use the server LAN IP
+    const string host="http://192.168.1.20";
 #endif
-    row(0, "BoerGPT / Local", "OpenAI-compatible", [host] { setEndpoint(false, host + ":1234/v1", "BoerGPT"); });
-    row(1, "LM Studio", "Port 1234", [host] { setEndpoint(false, host + ":1234/v1", "LM Studio"); });
-    row(2, "Ollama", "Port 11434", [host] { setEndpoint(false, host + ":11434/v1", "Ollama"); });
-    row(3, "PC relay", "Existing companion", [] { setEndpoint(false, cfg.host + "/v1", "PC relay"); });
-    row(4, "Custom endpoint", "Enter the address", [] { setEndpoint(false); });
+    // All providers are visible at once. Paid cloud APIs and local options stay distinct.
+    const char* names[]={"BoerGPT / Local","LM Studio","Ollama","PC relay","Custom endpoint","Gemini","Claude"};
+    const char* hints[]={"OpenAI-compatible","Port 1234","Port 11434","Existing PC helper","Enter the address","Google API key on PC","Anthropic API key on PC"};
+    const int order[]={0,1,2,3,4,5,6};
+    for(int pos=0;pos<7;pos++){
+        int i=order[pos];auto o=rect(root,24+(pos%2)*382,124+(pos/2)*68,370,60,panel,12);
+        outline(o,cfg.provider==names[i]?violet:stroke);
+        label(o,15,8,320,names[i],20,fg);label(o,15,35,320,hints[i],14,dim);icon(o,337,18,Icon::right,dim);
+        bind(o,[i,host]{switch(i){case 0:setEndpoint(false,host+":1234/v1","BoerGPT");break;case 1:setEndpoint(false,host+":1234/v1","LM Studio");break;
+            case 2:setEndpoint(false,host+":11434/v1","Ollama");break;case 3:setEndpoint(false,cfg.host+"/v1","PC relay");break;case 4:setEndpoint(false);break;
+            case 5:selectCloud("Gemini");break;case 6:selectCloud("Claude");break;}});
+    }
+
 }
 void server() {
     title("AI connections", SettingsPage, true);
@@ -979,6 +1030,8 @@ void server() {
         row(2, "ChatGPT account", "Connect / Manage usage", [] {
             if (!Device::chatgptConnect()) ai.notify("Connection helper not found");
         });
+    else if(cfg.provider=="Gemini"||cfg.provider=="Claude")
+        row(2,"PC manager","Configure provider key",[]{Device::openIntegrations();});
     else
 #endif
         row(2, "API base", cfg.server, [] { setEndpoint(false, cfg.server, cfg.provider); });
@@ -1228,10 +1281,9 @@ void display() {
 void deskStyle(){
     title("Desk & clock",Display,true);
     label(root,475,87,300,"Make Buddy yours",14,dim,LV_TEXT_ALIGN_RIGHT);
-    const char* roomNames[]={"City loft","Woodland studio","Neon arcade"};
     const char* titles[]={"Room & weather","Desk clock","Screensaver","Focus sounds"};
     string values[]={string(roomNames[cfg.roomStyle])+" / "+backgroundNames[cfg.background],
-        cfg.deskClockStyle==3?"Hidden":clockNames[cfg.deskClockStyle],clockNames[cfg.clockStyle],
+        deskClockNames[cfg.deskClockStyle],clockNames[cfg.clockStyle],
         cfg.chimeVolume?to_string(cfg.chimeVolume)+"% bell":"Muted"};
     Page pages[]={RoomStyle,DeskClockStyle,SaverStyle,ChimeSettings};
     Image icons[]={Icon::desk,Icon::focus,Icon::moon,Icon::music};
@@ -1244,11 +1296,15 @@ void deskStyle(){
 }
 void roomStyle(){
     title("Room & weather",DeskStyle,true);
-    const char* rooms[]={"City loft","Woodland studio","Neon arcade"};
-    for(int i=0;i<3;i++)button(root,24+i*254,124,244,56,rooms[i],[i]{cfg.roomStyle=i;save();refresh();},cfg.roomStyle==i?accent:panel);
-    label(root,24,198,750,"Atmosphere",20,fg);
-    const int modes[]={0,1,2,3,4,6};
-    for(int j=0;j<6;j++){int i=modes[j];button(root,24+(j%3)*254,232+(j/3)*51,244,45,backgroundNames[i],[i]{cfg.background=i;ai.clearWeather();save();refresh();},cfg.background==i?accent:soft);}
+    for(int i=0;i<5;i++)button(root,24+i*152,122,144,48,roomNames[i],[i]{cfg.roomStyle=i;save();refresh();},cfg.roomStyle==i?accent:panel,nullptr,fg,14);
+    label(root,24,181,360,"Atmosphere",20,fg);
+    label(root,440,186,330,"Swipe down for more",14,dim,LV_TEXT_ALIGN_RIGHT);
+    weatherList=list(root,24,211,752,123);
+    const int modes[]={0,1,2,3,4,6,7,8,9,10,11,12,13,14};
+    for(int j=0;j<14;j++){int i=modes[j];button(weatherList,(j%3)*250,(j/3)*54,242,47,backgroundNames[i],[i]{
+        weatherScroll=lv_obj_get_scroll_y(weatherList);cfg.background=i;ai.clearWeather();save();refresh();
+    },cfg.background==i?accent:soft,nullptr,fg,14);}
+    lv_obj_update_layout(weatherList);lv_obj_scroll_to_y(weatherList,weatherScroll,LV_ANIM_OFF);
     button(root,24,340,752,54,cfg.background==5?"Live weather: "+cfg.weatherCity:"Set live weather city",[]{
         edit("Weather city (Open-Meteo)",cfg.weatherCity,[](string value){
             if(value.size()<2||value.size()>64||value.find_first_of("\r\n")!=string::npos){ai.notify("Enter a city, 2-64 characters");return false;}
@@ -1278,11 +1334,11 @@ void chimeSettings(){
 }
 void deskClockStyle(){
     title("Desk clock",DeskStyle,true);
-    const char* labels[]={"Pixel digital","Minimal digital","Analog","Hide clock"};
-    const char* hints[]={"Original pixel display","Clean rounded typography","Classic clock face","Just your companion"};
-    for(int i=0;i<4;i++){
-        auto card=rect(root,24+(i%2)*382,126+(i/2)*132,370,119,panel,16);outline(card,cfg.deskClockStyle==i?violet:stroke);
-        label(card,18,22,334,labels[i],24,fg);label(card,18,62,334,hints[i],16,dim);
+    const char* hints[]={"Original pixel display","Clean unboxed typography","Classic clock face","Just your companion","Wide modern digital"};
+    for(int i=0;i<5;i++){
+        int x=24+(i%2)*382,y=122+(i/2)*93;
+        auto card=rect(root,x,y,i==4?752:370,83,panel,16);outline(card,cfg.deskClockStyle==i?violet:stroke);
+        label(card,18,12,334,deskClockNames[i],20,fg);label(card,18,43,334,hints[i],16,dim);
         bind(card,[i]{cfg.deskClockStyle=i;save();refresh();});
     }
 }
@@ -1345,9 +1401,9 @@ void update() {
     }
 }
 void saverView(Obj cover){
-    lv_obj_set_style_bg_color(cover,col(0x080612),0);
-    lv_obj_set_style_bg_grad_color(cover,col(0x170d29),0);
-    lv_obj_set_style_bg_grad_dir(cover,LV_GRAD_DIR_VER,0);
+    // Solid, true RGB565 background avoids banding / horizontal gradient lines.
+    lv_obj_set_style_bg_color(cover,col(0x0a0714),0);
+    lv_obj_set_style_bg_grad_dir(cover,LV_GRAD_DIR_NONE,0);
     for(int i=0;i<26;i++){
         int x=24+(i*137)%752,y=24+(i*61)%432;
         if(x>115&&x<685&&y>88&&y<364)continue;
@@ -1394,10 +1450,11 @@ void saverView(Obj cover){
 }
 void draw() {
     if(gallery&&current==Appearance) avatarScroll=lv_obj_get_scroll_y(gallery);
+    if(weatherList&&current==RoomStyle)weatherScroll=lv_obj_get_scroll_y(weatherList);
     root = reset();
-    gallery=volumeSlider=nullptr;
-    focusProgress=focusDial=focusMinutes=focusStatus=nullptr;
-    deskClockHour=deskClockMinute=nullptr;
+    gallery=volumeSlider=weatherList=nullptr;
+    focusProgress=focusDial=focusMinutes=focusStatus=nullptr;dialHeld=false;
+    deskClockHour=deskClockMinute=deskClockShadow=deskDateShadow=nullptr;
     dirty = false;
     mini = art = ta = toast = toastLabel = chatList = reply = countdown = stateLabel = dateLabel =
         clockLabel = frameLabel = nullptr;
@@ -1473,7 +1530,7 @@ void draw() {
         case RoomStyle:roomStyle();break;
         case SaverStyle:saverStyle();break;
         case ChimeSettings:chimeSettings();break;
-#ifdef _WIN32
+#if defined(_WIN32)||defined(ARDUINO)
         case ScreenPreview:screenPreview();break;
 #endif
 #ifndef ARDUINO
@@ -1513,7 +1570,7 @@ void start() {
     Net::start();
     ai.resetLink();
 #ifdef _WIN32
-    if(cfg.localVoice&&cfg.voice)Device::startCompanion();
+    Device::startCompanion();
 #endif
     lastTouch = lastSec = lv_tick_get();
     draw();
@@ -1554,7 +1611,7 @@ void key(uint32_t code) {
 }
 void tick() {
     auto now = lv_tick_get();
-    ai.tick(current == System || current == Music || current == Companion || current == DeckPage
+    ai.tick(current == System || current == Music || current == Companion || current == DeckPage || current==ScreenPreview
 #ifdef _WIN32
         || (!cfg.demo && cfg.voice)
 #elif defined(ARDUINO)
@@ -1580,7 +1637,7 @@ void tick() {
             go(Chat);
     }
     if (ai.changed) {
-        if (current != Editor && !ai.recording && current != Asleep && current != Saver && !(current==Focus&&focusDial&&lv_obj_has_state(focusDial,LV_STATE_PRESSED)) && !(current==Music&&volumeSlider&&lv_obj_has_state(volumeSlider,LV_STATE_PRESSED)))
+        if (current != Editor && !ai.recording && current != Asleep && current != Saver && !(current==Focus&&dialHeld) && !(current==Music&&volumeSlider&&lv_obj_has_state(volumeSlider,LV_STATE_PRESSED)))
             refresh();
         ai.changed = false;
     }

@@ -12,6 +12,14 @@ struct Assistant {
     bool accountChanged = false;
     std::string modelLabel(const std::string& id) const;
     std::string status = "Offline", notice, companion = "Disconnected", track, artist, mediaSource, mediaBackend, volumeKind="unavailable",volumeError;
+    std::string deckRevision;
+    bool deckManaged=false;
+    std::array<int,8> managedDeck{},managedColors{};
+    std::array<std::string,8> managedLabels{};
+    std::array<bool,8> managedApps{};
+    bool screenPending=false;unsigned screenExpiry=0,screenRequestId=0x40000000u;
+    std::string screenHandle,screenPreviewData,screenAnswer,screenIssue;
+    void screenCapture();void screenAsk(const std::string&);void screenDiscard();
     std::string voiceIssue="Checking microphone";
     bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
     bool mediaPending = false, voiceChecking=false, releasePending=false;

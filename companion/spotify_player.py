@@ -54,13 +54,35 @@ def request(url, *, form=None, access_token=None, method=None):
     except HTTPError as exc:
         status = exc.code
         retry = exc.headers.get("Retry-After", "")
-        exc.close()
-        message = {
-            401: "Spotify authorization expired; reconnect in BOER Integrations",
-            403: "Spotify Premium or authorized playback permissions required",
-            404: "No active Spotify playback device",
-            429: "Spotify is rate-limiting controls; try again shortly",
-        }.get(status, "Spotify request failed")
+        reason = ""
+        try:
+            problem = json.loads(exc.read(8193))
+            detail = problem.get("error", "")
+            reason = detail.get("reason", "") if isinstance(detail, dict) else detail
+        except Exception:
+            pass
+        finally:
+            exc.close()
+        if url == TOKEN:
+            if reason == "invalid_client":
+                message = "Spotify rejected the Client ID. Copy it from your own Personal app's Settings."
+            elif reason == "invalid_grant":
+                message = "Spotify approval expired or redirect did not match. Reconnect once with the exact redirect URI."
+            else:
+                message = f"Spotify authorization failed ({status}). Check app settings and redirect URI."
+        elif status == 403:
+            if reason == "PREMIUM_REQUIRED":
+                message = "Spotify requires Premium for this account (403). Check the account signed in."
+            elif reason in ("VOLUME_CONTROL_DISALLOW", "DEVICE_NOT_CONTROLLABLE"):
+                message = "Spotify rejected volume on this device. Choose the Spotify desktop app."
+            else:
+                message = "Spotify denied access (403). Check app-owner Premium, Personal app User Management, and approved playback permissions."
+        else:
+            message = {
+                401: "Spotify authorization expired; reconnect in BOER Buddy PC Manager",
+                404: "No active Spotify playback device; start Spotify on this PC",
+                429: "Spotify is rate-limiting controls; try again shortly",
+            }.get(status, f"Spotify playback request failed ({status})")
         raise SpotifyError(message, status, min(120, int(retry)) if retry.isdigit() else 15) from None
     except (OSError, ValueError, TimeoutError):
         raise SpotifyError("Spotify connection unavailable") from None
@@ -83,7 +105,7 @@ def token_document(tokens, client, previous=None):
             "expires_at": int(time.time()) + expires}
 
 
-def connect(client, store=None, *, on_url=webbrowser.open):
+def connect(client, store=None, *, on_url=webbrowser.open, cancel=None):
     if not re.fullmatch(r"[a-fA-F0-9]{32}", client):
         raise SpotifyError("Enter the Spotify developer application's 32-character Client ID")
     store = store or ProtectedStore("spotify")
@@ -105,13 +127,13 @@ def connect(client, store=None, *, on_url=webbrowser.open):
                 self.send_error(400)
                 return
             if params.get("error"):
-                pending["error"] = True
+                pending["error"] = "denied"
             elif len(params.get("code", [])) == 1:
                 pending["code"] = params["code"][0]
             else:
                 self.send_error(400)
                 return
-            body = b"Return to BOER Integrations to complete Spotify setup."
+            body = b"Return to BOER Buddy PC Manager to complete Spotify setup."
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -122,16 +144,29 @@ def connect(client, store=None, *, on_url=webbrowser.open):
     url = AUTHORIZE + "?" + urlencode({"client_id": client, "response_type": "code",
         "redirect_uri": REDIRECT, "code_challenge_method": "S256", "code_challenge": challenge,
         "state": state, "scope": SCOPES})
-    with HTTPServer(("127.0.0.1", PORT), Callback) as server:
+    if cancel is not None and cancel.is_set():
+        raise SpotifyError("Spotify connection cancelled")
+    try:
+        listener = HTTPServer(("127.0.0.1", PORT), Callback)
+    except OSError:
+        raise SpotifyError("Spotify callback port 8769 is busy. Close another setup window and retry.") from None
+    with listener as server:
         server.timeout = 1
-        on_url(url)
+        if on_url(url) is False:
+            raise SpotifyError("Could not open your browser. Set a default browser and try again.")
         deadline = time.monotonic() + 180
-        while not pending and time.monotonic() < deadline:
+        while not pending and time.monotonic() < deadline and not (cancel and cancel.is_set()):
             server.handle_request()
+    if cancel and cancel.is_set():
+        raise SpotifyError("Spotify connection cancelled")
+    if pending.get("error"):
+        raise SpotifyError("Spotify permission was declined. Media controls still work without setup.")
     if not pending.get("code"):
-        raise SpotifyError("Spotify approval was declined or timed out")
+        raise SpotifyError("Spotify browser approval timed out. Verify Client ID and exact redirect URI in the app dashboard.")
     tokens = request(TOKEN, form={"grant_type": "authorization_code", "client_id": client,
                                   "code": pending["code"], "redirect_uri": REDIRECT, "code_verifier": verifier})
+    if cancel and cancel.is_set():
+        raise SpotifyError("Spotify connection cancelled")
     store.save(token_document(tokens, client))
 
 
@@ -145,6 +180,7 @@ class SpotifyVolume:
         self.last_error = ""
         self.cached = None
         self.signature = None
+        self.device_name = ""
 
     def configured(self):
         # Reload changes made explicitly by the local setup utility.
@@ -158,12 +194,13 @@ class SpotifyVolume:
             self.signature = sig
             self.data = {}
             self.cached = None
+            self.device_name = ""
             self.cache_until = self.backoff = 0
             self.last_error = ""
             try:
                 self.data = self.store.load()
             except Exception:
-                self.last_error = "Spotify settings unavailable; reconnect in BOER Integrations"
+                self.last_error = "Spotify settings unavailable; reconnect in BOER Buddy PC Manager"
                 return sig is not None
         return bool(self.data or self.last_error)
 
@@ -171,7 +208,7 @@ class SpotifyVolume:
         client = self.data.get("client_id")
         refresh = self.data.get("refresh_token")
         if not client or not refresh:
-            raise SpotifyError("Reconnect Spotify in BOER Integrations")
+            raise SpotifyError("Reconnect Spotify in BOER Buddy PC Manager")
         data = token_document(request(TOKEN, form={"grant_type": "refresh_token", "refresh_token": refresh,
                                                    "client_id": client}), client, self.data)
         # Do not overwrite a connection just removed or replaced from the setup helper.
@@ -200,11 +237,13 @@ class SpotifyVolume:
             state = request(PLAYER, access_token=self.data["access_token"])
         device = state.get("device")
         if not isinstance(device, dict) or not device.get("id"):
-            raise SpotifyError("No active Spotify playback device")
+            raise SpotifyError("No active Spotify playback device; open Spotify and start a track")
         volume = device.get("volume_percent")
         if (type(volume) is not int or not 0 <= volume <= 100 or
                 device.get("supports_volume") is not True or device.get("is_restricted")):
             raise SpotifyError("Active Spotify device does not support volume control")
+        name = device.get("name", "")
+        self.device_name = "".join(c for c in name if c.isprintable())[:64] if isinstance(name, str) else ""
         return device["id"], volume
 
     def volume(self, delta=0, *, absolute=None):
@@ -229,6 +268,8 @@ class SpotifyVolume:
         except SpotifyError as error:
             self.last_error = str(error)
             self.cached = None
+            self.device_name = ""
+            self.device_name = ""
             self.cache_until = now + 2
             if error.status == 429:
                 self.backoff = now + error.retry_after
@@ -238,5 +279,18 @@ class SpotifyVolume:
         except Exception:
             self.last_error = "Spotify connection needs setup"
             self.cached = None
+            self.device_name = ""
             self.cache_until = self.backoff = now + 10
             return None, self.last_error
+
+    def diagnostic(self):
+        """Read-only check; never change the player's volume or play a track."""
+        if not self.configured():
+            return {"configured": False, "usable": False, "status": "Free media controls ready. Connect Spotify only for native volume."}
+        self.cache_until = 0
+        volume, error = self.volume()
+        if volume is None:
+            return {"configured": True, "usable": False, "status": error or "Spotify volume unavailable"}
+        return {"configured": True, "usable": True,
+                "status": f"Native Spotify volume available: {volume}%",
+                "volume": volume, "device": self.device_name}

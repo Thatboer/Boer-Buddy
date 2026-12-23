@@ -7,6 +7,7 @@
 #include <esp_lcd_panel_rgb.h>
 #include <esp_lcd_panel_ops.h>
 #include "platform.hpp"
+#include "usb_link.hpp"
 
 SET_LOOP_TASK_STACK_SIZE(16384);
 namespace {
@@ -144,20 +145,22 @@ void light(int p) {
     ledcWrite(0, p * 255 / 100);
 }
 bool linked() {
-    return WiFi.isConnected();
+    return UsbLink::connected() || WiFi.isConnected();
 }
 std::string info() {
     char b[256];
+    std::string link = UsbLink::connected() ? "USB linked; " : "";
+    link += WiFi.localIP().toString().c_str();
     snprintf(b, sizeof(b),
              "ESP32-S3   /   Flash %u MB   /   PSRAM %u MB\nFree heap %u KB   /   Free PSRAM %u "
              "KB\nGT911 0x%02X   /   PCA9557 %s   /   %s",
              ESP.getFlashChipSize() >> 20, ESP.getPsramSize() >> 20, ESP.getFreeHeap() >> 10,
-             ESP.getFreePsram() >> 10, touch, v3 ? "yes" : "no", WiFi.localIP().toString().c_str());
+             ESP.getFreePsram() >> 10, touch, v3 ? "yes" : "no", link.c_str());
     return b;
 }
 } // namespace Device
 void setup() {
-    Serial.begin(115200);
+    UsbLink::begin();
     if (!psramFound()) {
         Serial.println("PSRAM unavailable. Check N4R8 / OPI selection.");
         while (true)
@@ -183,6 +186,7 @@ void setup() {
     App::start();
 }
 void loop() {
+    UsbLink::poll();
     if (hasNetwork && !WiFi.isConnected() && millis() - lastTry > 20000) {
         lastTry = millis();
         WiFi.reconnect();

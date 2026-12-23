@@ -236,7 +236,7 @@ class Tests(unittest.TestCase):
         media.spotify.volume.return_value=(60,"")
         src="SpotifyAB.SpotifyMusic_abcd!Spotify"
         state = {"source":src,"media_ready":True}
-        with patch("boer_pc.sys.platform","win32"), patch.object(media,"windows_media",side_effect=lambda cmd:dict(state)), patch("boer_pc.windows_app_volume") as mixer:
+        with patch("boer_pc.sys.platform","win32"), patch.object(media,"windows_media",side_effect=lambda cmd:dict(state)), patch("app_volume.windows_app_volume") as mixer:
             result=Service(media).handle("POST","/media/louder",{"source":src})
             self.assertEqual(result["volume_kind"],"spotify")
             self.assertEqual(result["app_volume"],60)
@@ -256,7 +256,7 @@ class Tests(unittest.TestCase):
             result=media.status("louder",src)
             self.assertEqual(result["volume_kind"],"spotify_unavailable")
             self.assertIsNone(result["app_volume"])
-            self.assertIn("Connect Spotify", result["volume_error"])
+            self.assertIn("connect Spotify", result["volume_error"])
             mixer.assert_not_called()
 
             result=media.status("")
@@ -284,7 +284,7 @@ class Tests(unittest.TestCase):
         src="Spotify.exe"
         state={"source":src,"media_ready":True}
         service=Service(media)
-        with patch("boer_pc.sys.platform","win32"), patch.object(media,"windows_media",side_effect=lambda cmd:dict(state)), patch("boer_pc.windows_app_volume") as mixer:
+        with patch("boer_pc.sys.platform","win32"), patch.object(media,"windows_media",side_effect=lambda cmd:dict(state)), patch("app_volume.windows_app_volume") as mixer:
             result=service.handle("POST","/media/volume",{"source":src,"volume":36})
             self.assertEqual(result["app_volume"],36)
             media.spotify.volume.assert_called_once_with(absolute=36)

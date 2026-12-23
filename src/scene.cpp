@@ -21,7 +21,7 @@ int character = 0;
 int roomTheme=-1, requestedTheme=0, roomBackground=-1, requestedBackground=0;
 int roomStyle=-1, requestedRoomStyle=0;
 bool roomLamp=false;
-constexpr int weatherX0=130, weatherX1=335, weatherY1=109;
+constexpr int weatherX0=0, weatherX1=341, weatherY1=109;
 constexpr int weatherWidth=weatherX1-weatherX0;
 uint8_t weatherMask[(weatherWidth*weatherY1+7)/8]{};
 bool weatherMasked(int x,int y){
@@ -29,7 +29,30 @@ bool weatherMasked(int x,int y){
     int i=y*weatherWidth+x-weatherX0;
     return weatherMask[i>>3]&(1u<<(i&7));
 }
-bool precipitation(int atmosphere){return atmosphere==2||atmosphere==4;}
+// Internal sky IDs are independent from persisted public scene IDs.
+enum Sky { Night,Day,RainDay,Sunset,SnowDay,RainNight,SnowNight,FogDay,FogNight,StormDay,StormNight,Sunrise,CloudyDay,CloudyNight };
+bool nightSky(int a){return a==Night||a==RainNight||a==SnowNight||a==FogNight||a==StormNight||a==CloudyNight;}
+bool rainSky(int a){return a==RainDay||a==RainNight||a==StormDay||a==StormNight;}
+bool snowSky(int a){return a==SnowDay||a==SnowNight;}
+bool stormSky(int a){return a==StormDay||a==StormNight;}
+bool fogSky(int a){return a==FogDay||a==FogNight;}
+bool cloudSky(int a){return a==CloudyDay||a==CloudyNight;}
+bool movingSky(int a){return rainSky(a)||snowSky(a)||fogSky(a)||cloudSky(a)||a==Sunrise||a==Sunset;}
+bool clearSky(int a){return a==Night||a==Day||a==Sunset||a==Sunrise;}
+int atmosphereFor(int mode,int hour){
+    const bool daytime=hour>=6&&hour<18;
+    switch(mode){
+        case 0:return Night;case 1:return Day;case 2:return daytime?RainDay:RainNight;
+        case 3:return Sunset;
+        case 6:return daytime?SnowDay:SnowNight;
+        case 7:return RainDay;case 8:return RainNight;case 9:return SnowDay;case 10:return SnowNight;
+        case 11:return daytime?FogDay:FogNight;case 12:return daytime?StormDay:StormNight;
+        case 13:return Sunrise;case 14:return daytime?CloudyDay:CloudyNight;
+        default:return hour>=5&&hour<7?Sunrise:hour>=7&&hour<17?Day:hour>=17&&hour<20?Sunset:Night;
+    }
+}
+bool clockVisible=false;
+int clockHour=0,clockMinute=0;
 #ifndef ARDUINO
 uint8_t skin[64 * 64 * 4]{};
 int textureHeight = 0;
@@ -130,46 +153,45 @@ void book(int x, int y, int w, int h, C c) {
 }
 void room(int atmosphere, int style, bool lamp) {
     seed = 713;
-    // Moonlit window, distant haze and tower lights
-    for (int y = 0; y < 119; y++) {
-        const C upper[]={0x100c2b,0x559bd5,0x455d7b,0x9d4b59,0x607d9c}, middle[]={0x5922ad,0xa3d6f5,0x738da6,0xe6836e,0x99b6d3}, lower[]={0xff7cb1,0xeef6ea,0xa4b9c8,0xffce8c,0xe4eef4};
-        C sky = y < 68 ? mix(upper[atmosphere], middle[atmosphere], y * 256 / 68) : mix(middle[atmosphere], lower[atmosphere], (y - 68) * 6);
-        for (int x = 0; x < W; x++) {
-            int a=atmosphere==1?std::clamp((x-98)*10+125,60,256):std::clamp((x-65)*2+(y-75)*3,0,240);
-            dot(x, y, mix(0x100c25, sky, a));
-        }
+    // Full-width window: atmosphere crosses all panes, including behind the clock.
+    // Furniture has independent lighting, not a dark veil over the left pane.
+    constexpr C upper[]={0x100c2b,0x559bd5,0x57718a,0x9d4b59,0x7795b4,0x142839,0x1b344b,0x8fa0ad,0x263d50,0x48546e,0x101b33,0x6478a6,0x7f9bb5,0x24364f};
+    constexpr C middle[]={0x5922ad,0xa3d6f5,0x819bb2,0xe6836e,0xaeccdf,0x314e66,0x446581,0xb9c5c9,0x536778,0x6b738b,0x2b405d,0xf0a49b,0xb2c6d4,0x506682};
+    constexpr C lower[]={0xff7cb1,0xeef6ea,0xb1c3cc,0xffce8c,0xe7f0f5,0x586e7c,0x67869f,0xd9e0df,0x708593,0x929aa9,0x495773,0xffd6a0,0xe3e8e5,0x8291a4};
+    for(int y=0;y<119;y++){
+        C sky=y<68?mix(upper[atmosphere],middle[atmosphere],y*256/68):mix(middle[atmosphere],lower[atmosphere],(y-68)*5);
+        box(0,y,W,1,sky);
     }
-    if(!precipitation(atmosphere))glow(271, 35, 49, atmosphere==1?0xfff3c7:atmosphere==3?0xffcd86:0xb465ff, 161);
-    for (int i = 0; i < 180; i++) {
-        int x = rnd(355), y = rnd(87);
-        if (atmosphere!=0 || (x < 112 && y < 69))
-            continue;
-        dot(x, y, i % 4 ? 0x9167d4 : 0xf4d4ff);
+    if(clearSky(atmosphere))
+        glow(271,35,49,atmosphere==Day?0xfff3c7:atmosphere==Night?0xb465ff:0xffcd86,161);
+    for(int i=0;i<180;i++){
+        int x=rnd(342),y=rnd(87);
+        if(atmosphere!=Night)continue;
+        dot(x,y,i%4?0x9167d4:0xf4d4ff);
     }
-    for (int i = 0; atmosphere==0 && i < 14; i++)
-        shine(119 + rnd(210), 4 + rnd(58), 1 + rnd(2), 0xe5befd);
-    for (int j = -14; j <= 14; j++) {
-        int w = int(sqrtf(208 - j * j));
-        for (int i = -w; i <= w; i++)
-            if (atmosphere==1 || atmosphere==3 || (atmosphere==0 && (i - 7) * (i - 7) + (j + 5) * (j + 5) > 172))
-                dot(273 + i, 33 + j, j > 10 ? 0xffc2df : 0xffeddb);
+    for(int i=0;atmosphere==Night&&i<14;i++)shine(13+rnd(315),4+rnd(58),1+rnd(2),0xe5befd);
+    int sunY=atmosphere==Sunrise?51:33;
+    for(int j=-14;j<=14;j++){
+        int w=int(sqrtf(208-j*j));
+        for(int i=-w;i<=w;i++)
+            if(atmosphere==Day||atmosphere==Sunset||atmosphere==Sunrise||(atmosphere==Night&&(i-7)*(i-7)+(j+5)*(j+5)>172))
+                dot(273+i,sunY+j,j>10?0xffc2df:0xffeddb);
     }
-    for (int i = 0; i < 23; i++) {
-        int x = 120 + rnd(212), y = 54 + rnd(32);
-        C c=atmosphere==1?(y>68?0xb1ccdb:0xa3c3d4):atmosphere==3?(y>68?0xd18c8e:0xf1ab92):atmosphere==4?(y>68?0xc1d5e4:0xa6bbcf):atmosphere==2?(y>68?0x8ea6b6:0x687f9a):y>68?0xa34fce:0x7639bc;
-        box(x, y, 6 + rnd(32), 1, c);
-        box(x + 5, y - 1, 4 + rnd(15), 1, c);
+    for(int i=0;i<23;i++){
+        int x=rnd(315),y=54+rnd(32);
+        C c=mix(middle[atmosphere],lower[atmosphere],y>68?90:35);
+        box(x,y,6+rnd(32),1,c);box(x+5,y-1,4+rnd(15),1,c);
     }
     if(style==1) {
         // Pine valley: three parallax ridges, snow-capped peaks, and a bank of firs.
         C ridge[3];
-        if(atmosphere==0){ridge[0]=0x38375e;ridge[1]=0x282d48;ridge[2]=0x142f31;}
-        else if(atmosphere==3){ridge[0]=0xc18582;ridge[1]=0x846762;ridge[2]=0x344b46;}
+        if(nightSky(atmosphere)){ridge[0]=0x383b5b;ridge[1]=0x26354a;ridge[2]=0x19363b;}
+        else if(atmosphere==Sunset||atmosphere==Sunrise){ridge[0]=0xc18582;ridge[1]=0x846762;ridge[2]=0x344b46;}
         else {ridge[0]=0x8aa8b5;ridge[1]=0x587d83;ridge[2]=0x2c5656;}
         for(int z=0;z<3;z++)for(int x=0;x<342;x++){
             int top=69+z*12+int(9*sinf(x*.025f+z*2.5f)+5*cosf(x*.061f+z));
             box(x,top,1,117-top,ridge[z]);
-            if(atmosphere==4&&z<2)box(x,top,1,3,0xd8e5eb);
+            if(snowSky(atmosphere)&&z<2)box(x,top,1,3,nightSky(atmosphere)?0x9ab3c8:0xd8e5eb);
         }
         for(int x=6;x<338;x+=7+rnd(9)){
             int y=112-rnd(10), h=8+rnd(21);
@@ -177,23 +199,52 @@ void room(int atmosphere, int style, bool lamp) {
             for(int j=0;j<h;j++){
                 int w=1+(j%std::max(3,h/3))*5/std::max(3,h/3)+j/5;
                 box(x-w,y-h+j,w*2+1,1,c);
-                if(atmosphere==4&&j%7==0)box(x-w+1,y-h+j,w,1,0xbdcfdb);
+                if(snowSky(atmosphere)&&j%7==0)box(x-w+1,y-h+j,w,1,nightSky(atmosphere)?0x8aa4bc:0xbdcfdb);
             }
             box(x,y-2,2,7,0x493c3d);
         }
-    }else for (int z = 0; z < 3; z++) {
+    }else if(style==3){
+        // Coastal study: layered sea, distant island silhouette, lighthouse,
+        // and warm sand. Everything shares the selected atmosphere.
+        C seaTop=mix(middle[atmosphere],0x427b8b,nightSky(atmosphere)?104:155);
+        C seaBottom=mix(seaTop,nightSky(atmosphere)?0x14324a:0x75b5b2,155);
+        for(int y=76;y<119;y++)box(0,y,341,1,mix(seaTop,seaBottom,(y-76)*6));
+        for(int x=0;x<120;x++){
+            int y=76-int(8*sinf(x*.025f)+3*cosf(x*.13f));
+            box(x,y,1,76-y,mix(seaTop,0x3d585d,120));
+        }
+        for(int i=0;i<65;i++){int x=rnd(339),y=79+rnd(33);box(x,y,3+rnd(21),1,mix(seaTop,0xe1f3ee,nightSky(atmosphere)?62:110));}
+        // A distant lighthouse on the far shore.
+        box(61,52,7,30,0xa9a9ae);box(59,51,11,4,0x986d64);
+        box(62,56,5,5,0x606d84);box(62,68,5,3,0xae776a);
+        if(nightSky(atmosphere)){box(62,53,5,3,0xffdf8b);glow(64,54,16,0xffde8a,120);}
+        box(241,90,14,2,0x3f575d);line(246,89,246,80,1,0xdedce1);line(246,81,252,88,2,0xe4d9d0);
+    }else if(style==4){
+        // Mountain observatory: high alpine horizon and a real dome silhouetted
+        // beneath the selected sky, not a weather-inconsistent outer-space overlay.
+        C far=mix(middle[atmosphere],0x586580,150),near=mix(far,0x22344b,170);
+        for(int x=0;x<341;x++){
+            int y=81-int(11*sinf(x*.037f)+4*cosf(x*.12f));
+            box(x,y,1,119-y,far);if(snowSky(atmosphere))box(x,y,1,3,0xd0e2e9);
+            int yy=98+int(4*cosf(x*.04f)+6*sinf(x*.015f));
+            box(x,yy,1,119-yy,near);
+        }
+        pill(46,70,40,27,13,mix(far,0xdee3e8,145));
+        box(46,89,40,17,mix(far,0x8c98a7,90));box(64,72,5,18,near);
+        line(67,76,79,57,4,mix(near,0xbec5d3,90));box(77,56,8,3,0x202d42);
+        box(57,95,19,4,near);box(51,100,4,4,0xdeba86);
+        for(int i=0;i<11;i++)box(rnd(340),108+rnd(8),2,1,mix(near,0xbab7d3,105));
+    }else for(int z=0;z<3;z++){
         int x = 0;
         while (x < 342) {
             int w = 6 + rnd(11), y = 71 + z * 11 + rnd(18);
-            if (x < 100)
-                y += 14;
+
             if (rnd(7) == 0)
                 y -= 10;
-            C c=(atmosphere==1||atmosphere==4)?(z==0?0x8eafc8:z==1?0x63879e:0x476579):atmosphere==2?(z==0?0x748b9e:z==1?0x4b6079:0x35475e):atmosphere==3?(z==0?0xa4778d:z==1?0x74586f:0x49394f):z==0?0x502699:z==1?0x281a62:0x181339;
-            if (x < 105)
-                c = mix(0x14102d, c, x * 2);
+            C c=mix(middle[atmosphere],nightSky(atmosphere)?0x151d35:0x354f67,72+z*56);
+            if(atmosphere==Night)c=z==0?0x502699:z==1?0x281a62:0x181339;
             box(x, y, w, 119 - y, c);
-            box(x, y, w, atmosphere==4?2:1, atmosphere==4?0xd7e6ed:mix(c, lilac, 65));
+            box(x,y,w,snowSky(atmosphere)?2:1,snowSky(atmosphere)?(nightSky(atmosphere)?0x8ea7bf:0xd7e6ed):mix(c,lilac,65));
             if (rnd(3) == 0) {
                 box(x + 3, y - 3, 4, 3, c);
                 box(x + 4, y - 10, 1, 9, c);
@@ -202,7 +253,7 @@ void room(int atmosphere, int style, bool lamp) {
             for (int j = y + 3; j < 112; j += 4)
                 for (int i = x + 2; i < x + w - 1; i += 4)
                     if (!rnd(3))
-                        box(i,j,2,1,(atmosphere==1||atmosphere==4)?mix(c,0xeaf7ff,78):x<92?0x59457d:rnd(4)?0xac6de3:0xffb073);
+                        box(i,j,2,1,!nightSky(atmosphere)?mix(c,0xeaf7ff,78):rnd(4)?0xacb7e3:0xffcf89);
             x += w + 1;
         }
     }
@@ -211,9 +262,18 @@ void room(int atmosphere, int style, bool lamp) {
         box(0,98,340,2,0x252943);box(0,100,340,1,0x508b9e);
         for(int x=4;x<335;x+=41){box(x,98,2,14,0x252943);box(x,94,12,3,0x476b91);box(x+2,95,8,1,0x6bc7d1);}
     }
+    if(fogSky(atmosphere)){
+        C mist=nightSky(atmosphere)?0x8199ad:0xd9e2e2;
+        for(int y=48;y<109;y++){
+            int a=std::clamp((y-48)*2,0,89);
+            for(int x=0;x<341;x++){
+                Pixel p=work[y*W+x];dot(x,y,mix(((p&63488)<<8)|((p&2016)<<5)|((p&31)<<3),mist,a));
+            }
+        }
+    }
     // Capture the window before furniture. Precipitation is masked against the
     // finished static scene so drops never pass through the cup, plants or laptop.
-    if(precipitation(atmosphere))memcpy(base,work,W*H*sizeof(Pixel));
+    memcpy(base,work,W*H*sizeof(Pixel));
     // Mullions, sill and bookcase
     for (int x : {129, 307, 334}) {
         box(x, 0, 6, 114, 0x130e2a);
@@ -329,40 +389,53 @@ void room(int atmosphere, int style, bool lamp) {
         dot(359,74,0xff8ada);dot(366,75,0xa9f8e3);box(354,88,17,2,0x9285dc);
         dot(357,90,0xf4b1f1);dot(365,90,0x89e5f0);
     }
-    if(atmosphere==1||atmosphere==3){
-        // Bounce light changes the furniture and trim, not only the window's sky.
-        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
-            Pixel p=work[y*W+x];C c=((p&63488)<<8)|((p&2016)<<5)|((p&31)<<3);
-            const C ambient=atmosphere==1?0xf8e6cf:0xffb084;
-            int amount=atmosphere==1?(x<112?26:63):(x<112?12:35);
-            dot(x,y,mix(c,ambient,amount));
-        }
+    if(style==3){
+        // Sea-glass shelves, a framed shell, and pale trim.
+        box(320,49,80,2,0x91c0bc);box(325,55,75,3,0x366a72);
+        box(349,62,34,34,0x395b70);box(351,64,30,30,0xa5c3b5);box(353,66,26,26,0xeddfc1);
+        pill(359,75,14,11,5,0xba8e7e);line(361,84,366,76,1,0xf1c4a5);line(365,85,369,76,1,0xf1c4a5);
+        box(0,137,W,1,0x88c5c3);
+    }else if(style==4){
+        // Observatory shelf with star chart and a miniature telescope.
+        box(320,49,80,2,0x718bc2);box(325,55,75,3,0x292e53);
+        box(349,61,35,35,0x222b4d);box(351,63,31,31,0x516b92);box(353,65,27,27,0x232d49);
+        line(358,84,366,72,1,0xbac7e3);line(366,72,374,80,1,0xbac7e3);
+        shine(358,84,2,0xffe4a7);shine(366,72,2,0xe1eaff);shine(374,80,2,0xe1eaff);
+        box(0,137,W,1,0x6e81cc);
     }
+    // Calculate the foreground mask before recoloring furnishings. Weather and
+    // room-material tints never obscure objects or the illuminated window.
     memset(weatherMask,0,sizeof(weatherMask));
-    if(precipitation(atmosphere)){
-        for(int y=0;y<weatherY1;y++)for(int x=weatherX0;x<weatherX1;x++){
-            // Ignore structural mullions and the shelf even if a color coincides.
-            if((x>=129&&x<=135)||(x>=307&&x<=313)||(x>=320&&y>=49&&y<=57)||(x>=334))continue;
-            int i=y*W+x;
-            int bit=y*weatherWidth+x-weatherX0;
-            if(base[i]==work[i])weatherMask[bit>>3]|=1u<<(bit&7);
+    for(int y=0;y<weatherY1;y++)for(int x=weatherX0;x<weatherX1;x++){
+        if((x>=129&&x<=135)||(x>=307&&x<=313)||(x>=320&&y>=49&&y<=57)||(x>=334))continue;
+        int i=y*W+x,bit=y*weatherWidth+x-weatherX0;
+        if(base[i]==work[i])weatherMask[bit>>3]|=1u<<(bit&7);
+    }
+    if(atmosphere==Day||atmosphere==Sunset||atmosphere==Sunrise||!nightSky(atmosphere)){
+        C ambient=atmosphere==Day?0xf8e6cf:(atmosphere==Sunset||atmosphere==Sunrise)?0xffb084:0xb6c8d8;
+        int amount=atmosphere==Day?55:(atmosphere==Sunset||atmosphere==Sunrise)?35:24;
+        for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+            if(weatherMasked(x,y))continue;
+            Pixel p=work[y*W+x];C c=((p&63488)<<8)|((p&2016)<<5)|((p&31)<<3);
+            dot(x,y,mix(c,ambient,amount));
         }
     }
     if(style!=0){
         // A genuine furniture/material change rather than a global hue filter:
         // preserve landscape and botanicals, tint only the purple furnishings.
         for(int y=0;y<H;y++)for(int x=0;x<W;x++){
-            bool interior=y>=109||x<129||x>=341||(x>=307&&x<=313)||(x>=129&&x<=135)||
-                          (x>=263&&x<=350&&y>=83)||(x>=320&&y>=49&&y<=57);
+            bool interior=!weatherMasked(x,y);
             if(!interior)continue;
             int i=y*W+x;
-            if(precipitation(atmosphere)&&weatherMasked(x,y))continue;
+
             Pixel p=work[i];int r=((p>>11)&31)*255/31,g=((p>>5)&63)*255/63,b=(p&31)*255/31;
             if(b<r+10||b<g+14||r<g+5)continue;
             int l=(r+g+b)/3;
             C recolor=style==1?C((std::min(255,l+37)<<16)|(std::min(255,l+13)<<8)|std::max(0,l-10)):
+                style==3?C((std::max(0,l-10)<<16)|(std::min(255,l+24)<<8)|std::min(255,l+18)):
+                style==4?C((std::max(0,l-8)<<16)|(std::min(255,l+11)<<8)|std::min(255,l+35)):
                 C((std::max(0,l-15)<<16)|(std::min(255,l+12)<<8)|std::min(255,l+27));
-            work[i]=rgb(mix(C(r<<16|g<<8|b),recolor,style==1?158:112));
+            work[i]=rgb(mix(C(r<<16|g<<8|b),recolor,style==1||style==3?158:124));
         }
     }
 }
@@ -491,25 +564,41 @@ void robot(int ms, Mood mood) {
 }
 // Original stylized yellow duck and violet cat, with the same bounded animation region.
 // The companions share the robot's rounded, outlined, layered pixel-art silhouette.
-void creatureEyes(int ms,Mood mood,int y,C light) {
+void creatureEyes(int ms,Mood mood,int y,C light,bool joined=true) {
+    // Inset glossy expression panel borrowed from the BOER robot. The soft
+    // species silhouette, ears, cheeks, beaks and muzzle remain unchanged.
+    C led=mix(light,0xffeefa,90),rim=mix(light,0x5a466b,105);
     bool off=mood==Mood::Disconnected,err=mood==Mood::Error,think=mood==Mood::Processing;
     int look=think?3:((ms/2700)%4==1?-2:((ms/2700)%4==3?2:0));
+    if(joined){
+        pill(170,y-15,60,30,10,rim);pill(172,y-13,56,27,9,ink);
+        pill(174,y-11,52,23,8,0x21192c);line(176,y-7,180,y-10,2,0x50415f);
+    }
     for(int i=0;i<2;i++){
         int x=(i?215:185)+look,cy=y-(think?3:0);
         int h=off||(ms%3890<120&&!err)?2:mood==Mood::Listening?17:14;
-        if(err){line(x-4,cy-4,x+4,cy+4,2,light);line(x+4,cy-4,x-4,cy+4,2,light);}
+        if(!joined){
+            pill(x-9,cy-11,18,23,8,rim);pill(x-7,cy-9,14,19,6,ink);
+            line(x-5,cy-6,x-2,cy-9,1,0x514463);
+        }
+        if(err){line(x-4,cy-4,x+4,cy+4,2,0xff6585);line(x+4,cy-4,x-4,cy+4,2,0xff6585);}
         else{
-            pill(x-6,cy-h/2,12,h,std::min(5,h/2),0x281d31);
-            if(h>5){pill(x-4,cy-h/2+1,8,h-3,3,light);box(x-3,cy-h/2+2,4,4,white);dot(x+3,cy+3,white);}
+            if(joined)glow(x,cy,9,led,75);
+            pill(x-5,cy-h/2,10,h,std::min(5,h/2),led);
+            if(h>5){pill(x-3,cy-h/2+1,6,h-3,3,mix(led,white,82));
+                box(x-2,cy-h/2+2,3,4,white);dot(x+3,cy+3,white);}
         }
     }
 }
 void deskKeyboard(int ms,Mood mood,C keyColor){
-    pill(166,116,68,12,5,ink);
-    pill(169,117,62,8,3,0xa99abf);
-    for(int r=0;r<2;r++)for(int x=174;x<225;x+=6)box(x,118+r*3,4,2,0x4b3e67);
-    box(185,123,30,2,keyColor);
-    if(mood==Mood::Speaking||mood==Mood::Processing){int k=ms/110%8;box(174+6*k,118,4,2,keyColor);}
+    pill(161,115,78,13,4,ink);
+    pill(163,115,74,10,3,0x8d79ad);box(166,116,68,1,0xd4c4e9);
+    for(int r=0;r<2;r++)for(int n=0;n<11;n++){
+        int x=166+n*6,y=118+r*3;
+        C c=(mood==Mood::Speaking||mood==Mood::Processing)&&(ms/110+r)%11==n?keyColor:0x453657;
+        box(x,y,4,2,c);dot(x,y,mix(c,white,64));
+    }
+    box(184,124,32,1,keyColor);dot(233,124,keyColor);
 }
 void duck(int ms,Mood mood){
     int beat=int(2.3f*sinf(ms*.003f)),y=43+(mood==Mood::Disconnected?5:beat);
@@ -648,87 +737,202 @@ void owl(int ms,Mood mood){
     // Two large soft-feather disks and amber eyes are a distinct owl expression.
     pill(165,y+15,35,33,15,light);pill(200,y+15,35,33,15,light);
     pill(168,y+17,29,28,13,pale);pill(203,y+17,29,28,13,pale);
-    creatureEyes(ms,mood,y+28,0xd2a46c);
+    creatureEyes(ms,mood,y+28,0xd2a46c,false);
     poly({{193,y+39},{206,y+39},{200,y+48}},0xad7147);
     poly({{195,y+39},{204,y+39},{200,y+44}},0xffd193);
     if(mood==Mood::Speaking)box(198,y+44,5,3+ms/140%3,0xad7147);
     moodMarks(ms,mood,y+2);shine(249,42-beat,2,pale);deskKeyboard(ms,mood,0xbac6ff);
 }
+void robotPet(int ms,Mood mood,int kind){
+    const C shell[]={0xdacaf0,0x849edc,0xe69b78,0x78cbbf};
+    const C shade[]={0x9277ba,0x485b9a,0xa75549,0x367f85};
+    const C pale[]={0xfff3ff,0xeaf0ff,0xffe9cd,0xdbfff3};
+    const C light[]={0xe5abff,0x9adfff,0xffc994,0x8ff6cc};
+    C dark=shade[kind],color=shell[kind],hi=pale[kind],led=light[kind];
+    int bob=int(2*sinf(ms*.003f)),y=45+(mood==Mood::Disconnected?4:bob);
+    pill(153,119,94,8,4,0x281b36);
+    if(kind==2){ // red panda's striped curled tail
+        pill(225,87,30,34,13,ink);pill(228,90,24,27,11,dark);
+        box(229,95,23,5,color);box(231,106,20,5,hi);
+    }else if(kind==3){ // turtle's back shell, segmented teal panels
+        pill(147,82,108,43,17,ink);pill(150,84,102,39,15,dark);
+        pill(154,86,94,32,13,0x477b83);line(158,99,171,86,2,0x92d3bf);
+        line(232,86,247,101,2,0x92d3bf);
+        line(239,93,249,94,2,0x92d3bf);line(149,94,160,94,2,0x92d3bf);
+        pill(149,108,17,14,6,dark);pill(236,108,17,14,6,dark);
+    }
+    pill(166,87,68,38,15,ink);pill(168,89,64,34,13,dark);
+    pill(173,90,54,28,11,color);pill(183,96,34,20,8,hi);
+    if(kind==1){ // penguin flippers and little orange feet
+        for(int k:{0,1}){int x=k?228:153;int f=mood==Mood::Speaking?ms/230%2:0;
+            pill(x,91-f,17,25,7,ink);pill(x+2,92-f,13,21,5,dark);box(x+4,94-f,7,10,color);
+            pill(k?210:175,116,17,8,3,0xf3b46a);}
+    }
+    if(kind==0){ // bunny ears, each with a porcelain bevel and illuminated inset
+        for(int k:{0,1}){int x=k?207:171,tilt=mood==Mood::Listening?2:0;
+            pill(x,y-24-tilt,22,37+tilt,9,ink);pill(x+2,y-23-tilt,18,33+tilt,8,dark);
+            pill(x+4,y-22-tilt,14,30+tilt,6,color);pill(x+7,y-19-tilt,8,22+tilt,4,0xe9a9d0);
+            box(x+8,y-17-tilt,3,12,hi);}
+    }else if(kind==2){ // rounded red-panda ears
+        for(int x:{157,218}){pill(x,y-12,25,29,10,ink);pill(x+2,y-10,21,25,9,dark);pill(x+4,y-8,17,20,7,hi);pill(x+7,y-6,11,12,5,color);}
+    }
+    // Glossy molded shell and inset dark display repeat the BOER robot visual grammar.
+    pill(153,y,94,60,18,ink);pill(155,y+2,90,56,17,dark);
+    pill(158,y+2,84,52,16,color);pill(161,y+4,78,47,15,hi);
+    if(kind==1){pill(160,y+4,80,38,15,dark);pill(163,y+5,74,11,5,color);}
+    else{pill(164,y+6,68,10,5,hi);box(180,y+8,18,2,white);}
+    pill(163,y+12,74,42,13,dark);pill(165,y+14,70,39,12,ink);
+    pill(167,y+16,66,35,11,0x17152a);
+    line(169,y+22,174,y+17,2,0x4c486b);
+    int eh=mood==Mood::Disconnected||(ms%3890<120&&mood!=Mood::Error)?2:mood==Mood::Listening?17:13;
+    int look=mood==Mood::Processing?3:(ms/2600%3==1?-2:0);
+    for(int k:{0,1}){int x=(k?215:185)+look,cy=y+30;
+        if(mood==Mood::Error){line(x-4,cy-4,x+4,cy+4,2,0xff6585);line(x+4,cy-4,x-4,cy+4,2,0xff6585);}
+        else{glow(x,cy,10,led,102);pill(x-5,cy-eh/2,10,eh,std::min(5,eh/2),led);
+            if(eh>5){pill(x-3,cy-eh/2+1,6,eh-2,3,hi);box(x-2,cy-eh/2+1,3,4,white);}}
+    }
+    if(kind==0){pill(181,y+38,9,3,1,0xeea6cf);pill(210,y+38,9,3,1,0xeea6cf);pill(195,y+38,10,5,2,0xf2aed6);}
+    else if(kind==1){poly({{192,y+38},{208,y+38},{200,y+45}},0xc98356);poly({{194,y+38},{206,y+38},{200,y+43}},0xffcf84);}
+    else if(kind==2){pill(180,y+38,10,3,1,0xeaa55d);pill(210,y+38,10,3,1,0xeaa55d);pill(195,y+38,10,5,2,hi);}
+    else{pill(184,y+38,8,3,1,0x8af4d1);pill(208,y+38,8,3,1,0x8af4d1);box(197,y+39,6,2,led);}
+    if(mood==Mood::Speaking)pill(195,y+44,10,3+ms/150%3,2,led);
+    else if(mood==Mood::Processing)for(int k=-1;k<=1;k++)box(199+k*5,y+44-((ms/160)%3==k+1?2:0),3,2,led);
+    else {line(196,y+44,200,y+46,1,led);line(200,y+46,204,y+44,1,led);}
+    deskKeyboard(ms,mood,led);
+    for(int k:{0,1}){int hand=108-((mood==Mood::Speaking||mood==Mood::Processing)?(ms/180+k)%2*3:0),x=k?215:162;
+        pill(x,hand,23,14,6,ink);pill(x+2,hand+1,19,11,5,dark);
+        pill(x+3,hand+1,17,8,4,color);box(x+6,hand+2,11,3,hi);}
+    moodMarks(ms,mood,y+2);shine(250,42-bob,2,led);
+}
 #ifndef ARDUINO
-// Minecraft UV atlas: sample the user's own texels; never infer or redraw facial features.
-// Each rectangular face is projected using nearest-neighbour sampling at native scene resolution.
-struct UV { int u,v,w,h,ou=-1,ov=-1; bool mirror=false; };
-C skinPixel(const UV& patch,int i,int j) {
-    const int k=patch.mirror?patch.w-1-i:i;
-    const int u=patch.u+k,v=patch.v+j;
-    if(u<0||u>=64||v<0||v>=textureHeight)return 0x473950;
-    const uint8_t* p=skin+4*(64*v+u);
-    C c=p[0]<<16|p[1]<<8|p[2];
-    if(!p[3])c=0x473950;
-    int ou=patch.ou+k,ov=patch.ov+j;
-    if(patch.ou>=0&&patch.ov>=0&&ou>=0&&ou<64&&ov>=0&&ov<textureHeight){
-        const auto* q=skin+4*(64*ov+ou);
-        c=mix(c,q[0]<<16|q[1]<<8|q[2],q[3]*256/255);
+// A real orthographic Minecraft model, rasterized at native output resolution.
+// Each body part is an independent cuboid with proper per-face UVs, depth
+// testing and a separate inflated alpha layer. No projected strips or giant
+// head: the user's pixels remain recognizable in a stable full-body pose.
+struct V3{float x,y,z;};
+struct V2{float x,y,d;};
+struct Tex{int u,v,w,h;bool mirror=false;};
+struct Part{V3 pivot,lo,hi;int u,v,ou,ov,tw,th,td;float yaw,pitch,roll;bool mirror=false;};
+struct SkinView{
+    Pixel* dst;int scale,x0,y0,x1,y1,stride;
+    float yaw,pitch,unit,centerX,centerY;
+    static constexpr int maxPixels=128*2*132*2;
+    static uint16_t depths[maxPixels*4];
+    static Pixel colors[maxPixels*4];
+    int width() const{return x1-x0;}
+    void begin(){
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+            int i=((y-y0)*width()+x-x0)*4;
+            Pixel p=dst[y*stride+x];for(int k=0;k<4;k++){depths[i+k]=0;colors[i+k]=p;}
+        }
     }
-    return c;
-}
-void face(const UV& uv,int x,int y,int w,int h,int shade=0,int rise=0,int swing=0) {
-    // Horizontal shear projects the far side; vertical shear animates arms at the shoulder.
-    for(int j=0;j<h;j++)for(int i=0;i<w;i++){
-        C c=skinPixel(uv,i*uv.w/w,j*uv.h/h);
-        dot(x+i+swing*j/h,y+j-rise*i/w,mix(c,0x181124,shade));
+    void finish(){
+        for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){
+            int i=((y-y0)*width()+x-x0)*4;
+            int r=0,g=0,b=0;for(int k=0;k<4;k++){Pixel p=colors[i+k];r+=(p>>11)&31;g+=(p>>5)&63;b+=p&31;}
+            dst[y*stride+x]=Pixel(((r+2)/4<<11)|((g+2)/4<<5)|(b+2)/4);
+        }
     }
-}
-void cap(const UV& uv,int x,int y,int width,int depth,int rise,int shade=16) {
-    // Use exactly the same shear as the side face. Rasterizing by depth
-    // rather than by row prevents a hairline of background along their seam.
-    for(int d=depth-1;d>=0;d--)for(int i=0;i<width;i++)
-        dot(x+i+d,y-rise*d/depth,
-            mix(skinPixel(uv,i*uv.w/width,d*uv.h/depth),0x181124,shade));
-}
-void blockAvatar(int ms,Mood mood) {
-    const bool modern=textureHeight==64;
-    const int aw=skinny&&modern?3:4;
-    const bool listening=mood==Mood::Listening,speaking=mood==Mood::Speaking;
-    const bool thinking=mood==Mood::Processing;
-    // Proportionate full-body model: each visible plane uses the original UVs.
-    // The head is mildly stylized but no longer obscures the torso or trousers.
-    constexpr int foot=121,legH=23,torsoH=32,headH=35;
-    constexpr int bodyY=foot-legH-torsoH,headY=bodyY-headH;
-    constexpr int bodyW=32,bodyDepth=9,frontW=38,sideW=12,rise=5;
-    constexpr int bx=180,headX=bx+(bodyW-frontW)/2;
-    const int armW=aw==3?11:14,armDepth=9;
-    const int swing=speaking?(ms/200%2?1:-1):listening?-1:0;
-    pill(154,120,92,6,3,0x211331);
-    // Trousers, boots and sleeve overlays are deliberately drawn as real faces
-    // rather than a flattened strip. Far leg goes behind its nearer neighbor.
-    face({4,20,4,12,modern?4:-1,36},bx,foot-legH,bodyW/2,legH,5);
-    face({modern?20:4,modern?52:20,4,12,modern?4:-1,52,!modern},bx+bodyW/2,foot-legH,bodyW/2,legH);
-    face({modern?24:8,modern?52:20,4,12,modern?8:-1,52,!modern},bx+bodyW,foot-legH,bodyDepth,legH,43,3);
-    // A minimal arm motion retains stable shoulder and foot anchors.
-    cap({44,16,aw,4,modern?44:-1,32},bx-armW,bodyY,armW,armDepth,3);
-    cap({20,16,8,4,modern?20:-1,32},bx,bodyY,bodyW,bodyDepth,3);
-    cap({modern?36:44,modern?48:16,aw,4,modern?52:-1,48,!modern},bx+bodyW,bodyY,armW,armDepth,3);
-    face({44,20,aw,12,modern?44:-1,36},bx-armW,bodyY,armW,torsoH,12,0,-swing);
-    face({20,20,8,12,modern?20:-1,36},bx,bodyY,bodyW,torsoH);
-    face({28,20,4,12,modern?28:-1,36},bx+bodyW,bodyY,bodyDepth,torsoH,42,3);
-    face({modern?36:44,modern?52:20,aw,12,modern?52:-1,52,!modern},bx+bodyW,bodyY,armW,torsoH,5,0,swing);
-    face({modern?36+aw:44+aw,modern?52:20,4,12,modern?52+aw:-1,52,!modern},
-         bx+bodyW+armW,bodyY,armDepth,torsoH,43,3,swing);
-    // Draw the shared front edge last: the UV planes meet without a cap gap,
-    // flattened nose, or a moving side strip.
-    cap({8,0,8,8,40,0},headX,headY,frontW,sideW,rise);
-    face({16,8,8,8,48,8},headX+frontW,headY,sideW,headH,43,rise);
-    face({8,8,8,8,40,8},headX,headY,frontW,headH);
-    if(thinking) for(int i=0;i<3;i++)
-        pill(245+i*5,headY+2-(ms/180%3==i?3:0),3,3,1,lilac);
-    if(listening||speaking) for(int i=0;i<3;i++){
-        int h=4+int(5*(1+sinf(ms*.013f+i)));
-        pill(246+i*5,headY+24-h/2,2,h,1,0x76ecea);
+    V2 project(V3 p)const{
+        float sy=sinf(yaw),cy=cosf(yaw),sp=sinf(pitch),cp=cosf(pitch);
+        float x=p.x*cy-p.z*sy,z=p.z*cy+p.x*sy;
+        return {centerX+x*unit,centerY+(p.y*cp+z*sp)*unit,z*cp-p.y*sp};
     }
-    if(mood==Mood::Disconnected||mood==Mood::Error)
-        pill(251,foot-4,5,5,2,mood==Mood::Error?0xff779d:0xaaa0b8);
+    void quad(const V2& a,const V2& b,const V2& c,const V2& d,const Tex& texture,int shade,bool transparent){
+        float ux=b.x-a.x,uy=b.y-a.y,vx=d.x-a.x,vy=d.y-a.y;
+        float det=ux*vy-uy*vx;
+        if(det<.015f)return; // back-facing or edge-on polygon
+        int xmin=std::max(x0,int(floorf(std::min({a.x,b.x,c.x,d.x}))));
+        int xmax=std::min(x1,int(ceilf(std::max({a.x,b.x,c.x,d.x}))));
+        int ymin=std::max(y0,int(floorf(std::min({a.y,b.y,c.y,d.y}))));
+        int ymax=std::min(y1,int(ceilf(std::max({a.y,b.y,c.y,d.y}))));
+        constexpr float offset[4][2]={{.25f,.25f},{.75f,.25f},{.25f,.75f},{.75f,.75f}};
+        for(int y=ymin;y<ymax;y++)for(int x=xmin;x<xmax;x++)for(int k=0;k<4;k++){
+            float px=x+offset[k][0]-a.x,py=y+offset[k][1]-a.y;
+            float s=(px*vy-py*vx)/det,t=(ux*py-uy*px)/det;
+            if(s<0||t<0||s>=1||t>=1)continue;
+            int z=std::clamp(int((a.d+(b.d-a.d)*s+(d.d-a.d)*t+64.f)*256.f),1,65535);
+            int i=((y-y0)*width()+x-x0)*4+k;
+            if(z<=depths[i])continue;
+            int tu=std::clamp(int(s*texture.w),0,texture.w-1);
+            if(texture.mirror)tu=texture.w-1-tu;
+            int u=texture.u+tu,v=texture.v+std::clamp(int(t*texture.h),0,texture.h-1);
+            if(u<0||u>=64||v<0||v>=textureHeight)continue;
+            const uint8_t* q=skin+4*(64*v+u);
+            int alpha=transparent?q[3]:255;if(!alpha)continue;
+            C color=q[0]<<16|q[1]<<8|q[2];
+            if(!q[3]&&!transparent)color=0x473950;
+            if(shade<0)color=mix(color,0xfff1e4,-shade);else if(shade)color=mix(color,0x20233b,shade);
+            if(alpha<255){Pixel prev=colors[i];C under=((prev&0xf800)<<8)|((prev&0x7e0)<<5)|((prev&31)<<3);
+                color=mix(under,color,alpha*256/255);}
+            depths[i]=uint16_t(z);colors[i]=rgb(color);
+        }
+    }
+};
+uint16_t SkinView::depths[SkinView::maxPixels*4]{};
+Pixel SkinView::colors[SkinView::maxPixels*4]{};
+V3 rotatePart(V3 p,const Part& part){
+    float s=sinf(part.pitch),c=cosf(part.pitch);
+    float y=p.y*c-p.z*s,z=p.z*c+p.y*s;p.y=y;p.z=z;
+    s=sinf(part.roll);c=cosf(part.roll);
+    float x=p.x*c-p.y*s;y=p.y*c+p.x*s;p.x=x;p.y=y;
+    s=sinf(part.yaw);c=cosf(part.yaw);
+    x=p.x*c-p.z*s;z=p.z*c+p.x*s;p.x=x;p.z=z;
+    // A mirrored legacy limb uses the mirrored geometry and swapped side
+    // texture rectangles, not a duplicated front on both sides.
+    return {p.x+part.pivot.x,p.y+part.pivot.y,p.z+part.pivot.z};
 }
+void cuboid(SkinView& view,const Part& part,bool overlay){
+    int u=overlay?part.ou:part.u,v=overlay?part.ov:part.v;
+    if(u<0||v<0)return;
+    float e=overlay?(part.th==8?.45f:.24f):0.f;
+    V3 lo={part.lo.x-e,part.lo.y-e,part.lo.z-e},hi={part.hi.x+e,part.hi.y+e,part.hi.z+e};
+    V3 points[8]={{lo.x,lo.y,hi.z},{hi.x,lo.y,hi.z},{hi.x,hi.y,hi.z},{lo.x,hi.y,hi.z},
+                  {lo.x,lo.y,lo.z},{hi.x,lo.y,lo.z},{hi.x,hi.y,lo.z},{lo.x,hi.y,lo.z}};
+    V2 p[8];for(int i=0;i<8;i++)p[i]=view.project(rotatePart(points[i],part));
+    int w=part.tw,h=part.th,d=part.td;
+    auto q=[&](int a,int b,int c,int f,Tex tex,int shade){view.quad(p[a],p[b],p[c],p[f],tex,shade,overlay);};
+    q(0,1,2,3,{u+d,v+d,w,h,part.mirror},0);
+    q(1,5,6,2,{part.mirror?u:u+d+w,v+d,d,h,part.mirror},44);
+    q(5,4,7,6,{u+d+w+d,v+d,w,h,part.mirror},68);
+    q(4,0,3,7,{part.mirror?u+d+w:u,v+d,d,h,part.mirror},32);
+    q(4,5,1,0,{u+d,v,w,d,part.mirror},-20);
+    q(3,2,6,7,{u+d+w,v,w,d,part.mirror},83);
+}
+void paintSkin(Pixel* dst,int scale,int ms,Mood mood){
+    bool modern=textureHeight==64;int aw=modern&&skinny?3:4;
+    // Standard Minecraft 8/12/12 unit proportions. Two gentle offsets
+    // separate the legs and keep the upper arms away from the body silhouette.
+    float arm=float(mood==Mood::Speaking?.20:mood==Mood::Listening?.10:mood==Mood::Processing?.12:.024)*sinf(ms*.009f);
+    float armOpen=.065f,look=.055f*sinf(ms*.0017f);
+    float headPitch=mood==Mood::Disconnected?.14f:mood==Mood::Listening?-.055f:mood==Mood::Processing?.065f:0.f;
+    float headRoll=mood==Mood::Listening?.085f:mood==Mood::Error?-.11f:mood==Mood::Speaking?.035f*sinf(ms*.007f):0.f;
+    if(mood==Mood::Processing)look+=.08f+sinf(ms*.002f)*.06f;
+    SkinView view{dst,scale,136*scale,2*scale,264*scale,134*scale,W*scale,
+                  .47f,.19f,3.20f*scale,200.f*scale,121.f*scale};
+    view.begin();
+    Part parts[]={
+        {{-2.25f,-12,0},{-2,0,-2},{2,12,2},0,16,modern?0:-1,32,4,12,4,.035f,0,.045f,false},
+        {{ 2.25f,-12,0},{-2,0,-2},{2,12,2},modern?16:0,modern?48:16,modern?0:-1,48,4,12,4,-.035f,0,-.045f,!modern},
+        {{0,-18,0},{-4,-6,-2},{4,6,2},16,16,modern?16:-1,32,8,12,4,0,0,0,false},
+        {{-4.f-aw*.5f,-24,0},{-aw*.5f,0,-2},{aw*.5f,12,2},40,16,modern?40:-1,32,aw,12,4,0,arm,armOpen,false},
+        {{4.f+aw*.5f,-24,0},{-aw*.5f,0,-2},{aw*.5f,12,2},modern?32:40,modern?48:16,modern?48:-1,48,aw,12,4,0,-arm,-armOpen,!modern},
+        {{0,-28,0},{-4,-4,-4},{4,4,4},0,0,32,0,8,8,8,look,headPitch,headRoll,false}
+    };
+    for(const auto& part:parts)cuboid(view,part,false);
+    for(const auto& part:parts)cuboid(view,part,true);
+    view.finish();
+}
+void skinMarks(int ms,Mood mood){
+    // Smaller, soft contact shadow and the same mood feedback used by peers.
+    pill(169,121,62,4,2,0x211331);
+    if(mood==Mood::Processing)for(int i=0;i<3;i++)pill(245+i*5,29-(ms/180%3==i?3:0),3,3,1,lilac);
+    if(mood==Mood::Listening||mood==Mood::Speaking)for(int i=0;i<3;i++){
+        int h=4+int(5*(1+sinf(ms*.013f+i)));pill(246+i*5,51-h/2,2,h,1,0x76ecea);}
+    if(mood==Mood::Disconnected||mood==Mood::Error)pill(251,117,5,5,2,mood==Mood::Error?0xff779d:0xaaa0b8);
+}
+void blockAvatar(int ms,Mood mood){skinMarks(ms,mood);paintSkin(work,1,ms,mood);}
+
 #endif
 void assistant(int ms, Mood mood) {
 #ifndef ARDUINO
@@ -740,27 +944,21 @@ void assistant(int ms, Mood mood) {
     else if(character==5)frog(ms,mood);
     else if(character==6)bear(ms,mood);
     else if(character==7)owl(ms,mood);
+    else if(character>=8&&character<=11)robotPet(ms,mood,character-8);
     else cat(ms,mood);
 }
-void digits(int h, int m) {
-    static const char* maps[] = {"6999996", "2622227", "691248f", "e11611e", "1359f11",
-                                 "f8e1196", "688e996", "f112444", "6996996", "6997116"};
-    int x = 16;
-    for (int n : {h / 10, h % 10, -1, m / 10, m % 10}) {
-        if (n == -1) {
-            box(x + 1, 28, 4, 4, lilac);
-            box(x + 1, 40, 4, 4, lilac);
-            x += 11;
-            continue;
+void digits(int h,int m){
+    static const char* maps[]={"6999996","2622227","691248f","e11611e","1359f11","f8e1196","688e996","f112444","6996996","6997116"};
+    // Two-pass close outline, not a darkened pane: legibility remains on snow
+    // and midday skies while the entire window is equally illuminated.
+    for(int pass=0;pass<2;pass++){
+        int x=16,r=pass==0?1:0;C c=pass==0?0x25223c:white;
+        for(int n:{h/10,h%10,-1,m/10,m%10}){
+            if(n==-1){box(x+1-r,28-r,4+2*r,4+2*r,pass?lilac:c);box(x+1-r,40-r,4+2*r,4+2*r,pass?lilac:c);x+=11;continue;}
+            for(int j=0;j<7;j++){char d=maps[n][j];int row=d<='9'?d-'0':10+d-'a';
+                for(int i=0;i<4;i++)if(row&(8>>i))box(x+i*4-r,22+j*4-r,4+2*r,4+2*r,c);}
+            x+=20;
         }
-        for (int j = 0; j < 7; j++) {
-            char c = maps[n][j];
-            int row = c <= '9' ? c - '0' : 10 + c - 'a';
-            for (int i = 0; i < 4; i++)
-                if (row & (8 >> i))
-                    box(x + i * 4, 22 + j * 4, 4, 4, white);
-        }
-        x += 20;
     }
 }
 void expand(int a, int b, int c, int d) {
@@ -782,26 +980,41 @@ void weatherDot(int x,int y,C c,int alpha){
 uint32_t particleHash(uint32_t x){
     x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;return x;
 }
+void driftingMist(uint32_t t,int atmosphere){
+    bool fog=fogSky(atmosphere),warm=atmosphere==Sunrise||atmosphere==Sunset;int count=fog?9:6;
+    C mist=warm?0xffe5d4:nightSky(atmosphere)?0x9bbcc9:0xf1f6ef;
+    for(int n=0;n<count;n++){
+        uint32_t h=particleHash(n+921u);int w=45+int(h%85),hgt=(fog?7:warm?3:5)+int((h>>12)%5);
+        int y=(fog?48:6)+int((h>>7)%(fog?57u:42u));
+        int cx=int((t/(fog?110u:160u)+h%480u)%480u)-70;
+        for(int dy=-hgt;dy<=hgt;dy++){
+            int ww=w-(w*dy*dy)/(2*hgt*hgt);
+            int alpha=(fog?65:warm?23:48)*(hgt+1-abs(dy))/(hgt+1);
+            for(int dx=-ww;dx<=ww;dx+=2){
+                int a=alpha*(ww+1-abs(dx))/(ww+1);
+                weatherDot(cx+dx,y+dy,mist,a);weatherDot(cx+dx+1,y+dy,mist,a);
+            }
+        }
+    }
+}
 void animateWeather(uint32_t t,int atmosphere){
-    // Use distinct trajectories, lengths and fall speeds with newly hashed
-    // positions whenever a drop exits the window. No fixed-frame GIF loop.
-    const int count=atmosphere==2?116:120;
-    const int span=weatherX1-weatherX0;
+    if(fogSky(atmosphere)||cloudSky(atmosphere)||atmosphere==Sunrise||atmosphere==Sunset){driftingMist(t,atmosphere);return;}
+    bool rain=rainSky(atmosphere),storm=stormSky(atmosphere),night=nightSky(atmosphere);
+    const int count=rain?(storm?230:174):175,span=weatherX1-weatherX0;
     for(int n=0;n<count;n++){
         uint32_t h=particleHash(n+313u);
-        int speed=atmosphere==2?42+int(h%49):8+int(h%15);
+        int speed=rain?(storm?75:42)+int(h%(storm?75:49)):8+int(h%15);
         uint32_t travel=(uint32_t)(((uint64_t)t*speed)/1000u)+(h>>9)%135u;
         uint32_t pass=travel/135u;
         uint32_t drift=particleHash(h^pass*0x9e3779b9u);
-        int y=int(travel%135u)-13;
-        int x=weatherX0+int(drift%span);
-        if(atmosphere==2){
-            x-=((y+13)*(2+int(h%4)))/16;
+        int y=int(travel%135u)-13,x=weatherX0+int(drift%span);
+        if(rain){
+            x-=((y+13)*(2+int(h%(storm?7:4))))/16;
             if(x<weatherX0)x+=span;
-            int len=3+int((h>>7)%8),alpha=65+int((h>>17)%75);
-            for(int j=0;j<len;j++)weatherDot(x-j/3,y+j,0xc4d8f0,alpha*(j+1)/len);
+            int len=3+int((h>>7)%(storm?12:8)),alpha=(night?78:90)+int((h>>17)%82);
+            C c=night?0xb3d4fd:0xeff9ff;
+            for(int j=0;j<len;j++)weatherDot(x-j/(storm?2:3),y+j,c,alpha*(j+1)/len);
         }else{
-            // Snowflakes drift more slowly and independently with light crosswinds.
             float phase=float(h%628u)*.01f+float(t%240000u)*.0008f;
             x+=int(5*sinf(phase)+3*sinf(phase*1.7f))+((y+13)/16);
             if(x>=weatherX1)x-=span;else if(x<weatherX0)x+=span;
@@ -810,30 +1023,49 @@ void animateWeather(uint32_t t,int atmosphere){
             if(h%3==0){weatherDot(x+1,y,0xe4f1fc,alpha*2/3);weatherDot(x,y+1,0xf3f9ff,alpha*3/4);}
         }
     }
+    if(storm){
+        // Infrequent, softened lightning: one distant fork; never a full-screen
+        // bright flash or a repeated rapid strobe.
+        uint32_t epoch=t/11000u,h=particleHash(epoch+1971),phase=t%11000u,arrival=1500u+h%7000u;
+        if(phase>=arrival&&phase<arrival+280u){
+            int alpha=int((arrival+280u-phase)*112u/280u),x=30+int(h%268u),y=0;
+            for(int branch=0;branch<8;branch++){
+                int xx=x+int(particleHash(h+branch)%31)-15;
+                int yy=y+7+int(particleHash(h+branch+37)%7);
+                int n=std::max(abs(xx-x),yy-y);
+                for(int i=0;i<=n;i++)weatherDot(x+(xx-x)*i/std::max(n,1),y+(yy-y)*i/std::max(n,1),0xf0f3ff,alpha);
+                if(branch==3)for(int k=0;k<13;k++)weatherDot(xx+k,yy+k/2,0xc6d8ec,alpha/2);
+                x=xx;y=yy;
+            }
+        }
+    }
 }
 void live(uint32_t t, Mood state) {
     int ms=t%120000;
-    bool wet=precipitation(roomBackground);
-    int right=wet?weatherX1:270;
+    bool wet=movingSky(roomBackground);
+    int left=wet?weatherX0:105,right=wet?weatherX1:270;
     for(int y=0;y<132;y++)
-        memcpy(work+y*W+105,base+y*W+105,(right-105)*sizeof(Pixel));
-    if(wet)animateWeather(t,roomBackground);
+        memcpy(work+y*W+left,base+y*W+left,(right-left)*sizeof(Pixel));
+    if(wet){animateWeather(t,roomBackground);if(clockVisible)digits(clockHour,clockMinute);}
     for(int k=0;k<2;k++)for(int i=0;i<9;i++){
         int u=ms/160%10;
         dot(115+k*6+int(1.7*sinf((i+u)*.7f)),103-i-u/3,0xd9b3ef);
     }
+#ifndef ARDUINO
+    if(character==3&&textureHeight){skinMarks(ms,state);expand(left,0,right,132);paintSkin(screen,2,ms,state);return;}
+#endif
     assistant(ms,state);
-    expand(105,0,right,132);
+    expand(left,0,right,132);
 }
 } // namespace
 void setTheme(int theme){requestedTheme=theme;}
-void setBackground(int mode){requestedBackground=std::clamp(mode,0,6);}
-void setRoomStyle(int style){requestedRoomStyle=std::clamp(style,0,2);}
+void setBackground(int mode){requestedBackground=std::clamp(mode,0,14);}
+void setRoomStyle(int style){requestedRoomStyle=std::clamp(style,0,4);}
 void setCharacter(int selected) {
 #ifndef ARDUINO
-    character = selected==3&&!textureHeight?0:std::clamp(selected,0,7);
+    character = selected==3&&!textureHeight?0:std::clamp(selected,0,11);
 #else
-    character = selected==3?0:std::clamp(selected,0,7);
+    character = selected==3?0:std::clamp(selected,0,11);
 #endif
 }
 #ifndef ARDUINO
@@ -871,12 +1103,13 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
         desc.data = (const uint8_t*)screen;
         desc.data_size = W * H * 8;
     }
-    int atmosphere=requestedBackground==6?4:(requestedBackground==4||requestedBackground==5)?(hour>=6&&hour<17?1:hour>=17&&hour<20?3:0):requestedBackground;
-    bool lamp=atmosphere!=1&&(!precipitation(atmosphere)||hour<6||hour>=18);
+    int atmosphere=atmosphereFor(requestedBackground,hour);
+    bool lamp=nightSky(atmosphere)||atmosphere==Sunset;
+    clockVisible=showTime;clockHour=std::clamp(hour,0,23);clockMinute=std::clamp(minute,0,59);
     if(roomTheme!=requestedTheme||roomBackground!=atmosphere||roomStyle!=requestedRoomStyle||roomLamp!=lamp){
         room(atmosphere,requestedRoomStyle,lamp);roomTheme=requestedTheme;roomBackground=atmosphere;
         roomStyle=requestedRoomStyle;roomLamp=lamp;
-        if(roomTheme && atmosphere==0)for(int i=0;i<W*H;i++){
+        if(roomTheme && atmosphere==Night)for(int i=0;i<W*H;i++){
             unsigned v=work[i];C c=((v&0xf800)<<8)|((v&0x7e0)<<5)|((v&31)<<3);
             work[i]=rgb(UI::themeColor(c));
         }
@@ -884,7 +1117,7 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
     }
     memcpy(work, base, W * H * 2);
     if (showTime)
-        digits(hour, minute);
+        digits(clockHour,clockMinute);
     expand(0, 0, W, H);
     live(ms, state);
     return &desc;
@@ -913,12 +1146,12 @@ const lv_image_dsc_t* avatar(uint32_t ms, Mood state) {
 }
 const lv_image_dsc_t* portrait(int selected) {
 #ifndef ARDUINO
-    selected=selected==3&&!textureHeight?0:std::clamp(selected,0,7);
+    selected=selected==3&&!textureHeight?0:std::clamp(selected,0,11);
 #else
-    selected=selected==3?0:std::clamp(selected,0,7);
+    selected=selected==3?0:std::clamp(selected,0,11);
 #endif
-    static Pixel* faces[8]{};
-    static lv_image_dsc_t cards[8]{};
+    static Pixel* faces[12]{};
+    static lv_image_dsc_t cards[12]{};
     if(!work&&!render(900,Mood::Idle,0,0,false))return nullptr;
     if(!faces[selected]){
 #ifdef ARDUINO
@@ -944,8 +1177,9 @@ void animate(lv_obj_t* view, uint32_t ms, Mood state) {
     live(ms, state);
     lv_area_t area;
     lv_obj_get_coords(view, &area);
-    area.x2 = area.x1 + (precipitation(roomBackground)?weatherX1*2-1:539);
-    area.x1 += 210;
+    bool wet=movingSky(roomBackground);
+    area.x2=area.x1+(wet?weatherX1*2-1:539);
+    area.x1+=wet?weatherX0*2:210;
     area.y2 = area.y1 + 263;
     lv_obj_invalidate_area(view, &area);
 }

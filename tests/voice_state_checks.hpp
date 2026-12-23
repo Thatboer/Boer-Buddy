@@ -33,6 +33,22 @@ void voiceStateChecks(Check check) {
     voice.handle({Net::VoiceStatus,1000,200,R"({"voice_ready":true,"voice_error":""})",false});
     check(voice.voiceReady&&voice.voiceIssue.empty(),"successful readiness clears prior diagnostic");
 
+    Assistant ai;
+    ai.cfg.demo=false;ai.cfg.provider="Gemini";
+    ai.handle({Net::Models,0,200,R"({"boer_connection_id":"gem-tag","data":[{"id":"gemini-example","display_name":"Gemini"}]})",false});
+    check(ai.connected&&ai.accountTag=="gem-tag"&&ai.cfg.model=="gemini-example","provider native account-bound catalog");
+    ai.chats={{{true,"old private chat"}}};
+    ai.handle({Net::Models,0,200,R"({"boer_connection_id":"new-tag","data":[{"id":"gemini-example"}]})",false});
+    check(ai.accountChanged&&ai.chat().empty()&&ai.accountTag=="new-tag","provider account change isolates conversation");
+    ai.handle({Net::Models,0,403,R"({"error":{"message":"Gemini API key denied","code":"auth"}})",false});
+    check(!ai.connected&&ai.status=="Gemini API key denied","provider-specific error");
+    ai.cfg.provider="Claude";ai.handle({Net::Models,0,200,R"({"data":[{"id":"claude-test"}]})",false});
+    check(!ai.connected,"missing provider account tag rejected");
+    Assistant deck;
+    deck.handle({Net::Status,0,200,R"({"deck_layout":{"configured":true,"revision":"deck-test","tiles":[{"action":12,"managed_app":true,"label":"Notes","color":3},{"action":1},{"action":2},{"action":3},{"action":4},{"action":5},{"action":6},{"action":7}]}})",false});
+    check(deck.deckManaged&&deck.managedDeck[0]==12&&deck.managedApps[0]&&deck.managedLabels[0]=="Notes","PC manager syncs deck layout, not executable path");
+    deck.handle({Net::Status,0,200,R"({"deck_layout":{"configured":false,"tiles":[]}})",false});
+    check(!deck.deckManaged,"unconfigured PC deck falls back to local");
     Assistant music;
     music.handle({Net::Media,0,200,R"({"volume_kind":"spotify","app_volume":60,"result":"Command accepted"})",false});
     check(music.notice.empty()&&music.volumeKind=="spotify"&&music.volume==60,"music success stays quiet with provider-specific volume");

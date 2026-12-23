@@ -24,9 +24,10 @@ import psutil
 from bridge import Bridge
 from artwork import panel_artwork, MAX_IMAGE_BYTES
 from windows_speech import WindowsSpeech
-from app_volume import windows_app_volume, executable_for_source
+from app_volume import executable_for_source
 from spotify_player import SpotifyVolume
 from obs_control import OBSControl, OBSError, COMMANDS as OBS_COMMANDS, open_obs
+from deck_layout import DeckLayout, DeckError
 
 
 class Media:
@@ -280,7 +281,7 @@ class Media:
                     delta = 5 if command == "louder" else -5
             if is_spotify:
                 if not self.spotify.configured():
-                    volume, error = None, "Connect Spotify in BOER Integrations (Premium required)"
+                    volume, error = None, "Free media controls ready; connect Spotify in PC Manager for native volume"
                 elif not state.get("media_ready"):
                     volume, error = None, "Spotify player unavailable"
                 elif target is not None:
@@ -300,10 +301,11 @@ class Media:
                 if not state.get("result"):
                     state["result"] = "Select Spotify to change native volume"
             else:
-                volume = windows_app_volume(source, delta) if state.get("media_ready") and source else None
-                state["volume_kind"] = "windows_mixer" if volume is not None else "unavailable"
+                # Ordinary Windows media transport remains free; don't touch any Windows mixer.
+                volume = None
+                state["volume_kind"] = "unavailable"
                 if is_volume and not state.get("result"):
-                    state["result"] = ("App volume " + str(volume) + "%") if volume is not None and delta else "App volume unavailable"
+                    state["result"] = "App volume unavailable"
             state["app_volume"] = volume
             return state
         if shutil.which("playerctl"):
@@ -348,6 +350,12 @@ class Service:
     def __init__(self, media, audio=None, bridge=None, audio_backend="external", voice_error=""):
         self.bridge = bridge
         self.media = media
+        self.deck = DeckLayout()
+        from ai_providers import AIProviderBridge
+        self.ai_providers = AIProviderBridge()
+        from screen_awareness import ScreenAwareness
+        self.screen = ScreenAwareness()
+        self.usb = None
         self.audio = audio
         self.audio_backend = audio_backend
         self.voice_error = voice_error
@@ -356,6 +364,11 @@ class Service:
         from weather import Weather
         self.weather = Weather()
         psutil.cpu_percent()
+
+    def pc_status(self):
+        return {"protocol": 4,
+                "usb_connected": bool(self.usb and self.usb.connected),
+                "usb_status": self.usb.status if self.usb else "USB disabled"}
 
     def voice_status(self):
         details = self.audio.status() if self.audio else {
@@ -376,12 +389,28 @@ class Service:
                 cpu=round(psutil.cpu_percent(interval=0.12)),
                 memory=round(psutil.virtual_memory().percent),
                 disk=round(psutil.disk_usage(str(Path.home())).percent),
-                protocol=3,
+                **self.pc_status(),
+                deck_layout=self.deck.public(),
+                screen_awareness=self.screen.status(),
                 **self.voice_status(),
                 **meta,
             )
 
     def handle(self, method, route, body):
+        if method == "GET" and route == "/pc/status":
+            return self.pc_status()
+        if method == "GET" and route == "/deck/layout":
+            return self.deck.public()
+        if method == "POST" and route == "/deck/launch":
+            if not self.media.deck_apps:
+                return dict(self.status(), result="PC shortcuts are not enabled", opened=False)
+            if set(body) != {"slot"}:
+                raise KeyError("Invalid deck action")
+            try:
+                result = self.deck.launch(body["slot"])
+                return dict(self.status(), result=result, opened=True)
+            except DeckError as error:
+                return dict(self.status(), result=str(error), opened=False)
         if method == "GET" and route in ("/status", "/media/status"):
             return self.status()
         if method == "GET" and route.startswith("/media/artwork/"):
@@ -480,6 +509,12 @@ class Handler(BaseHTTPRequestHandler):
             bridge = self.server.service.bridge
             if bridge and (self.command, self.path) in bridge.routes:
                 return bridge.forward(self, doc)
+            providers = self.server.service.ai_providers
+            if (self.command, self.path) in providers.routes:
+                return providers.forward(self, doc)
+            screen = self.server.service.screen.handle(self.command, self.path, doc)
+            if screen is not None:
+                return self.answer(*screen)
             result = self.server.service.handle(self.command, self.path, doc)
         except KeyError:
             return self.answer(404, {})
@@ -521,7 +556,8 @@ if __name__ == "__main__":
     p.add_argument("--allow", help="One panel IPv4 address")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
-    p.add_argument("--deck-apps", action="store_true", help="Allow fixed Calculator, Notepad and OBS actions")
+    p.add_argument("--deck-apps", action="store_true", help="Allow local enrolled PC shortcuts and fixed OBS actions")
+    p.add_argument("--usb-port", default="auto" if sys.platform == "win32" else "off", help="USB CrowPanel port: auto, off, or COMx")
     p.add_argument("--windows-voice", action="store_true", help="Use installed Windows speech and the default microphone")
     p.add_argument("--vlc-port", type=int, default=0)
     p.add_argument(
@@ -587,9 +623,16 @@ if __name__ == "__main__":
             f'BOER PC ready on {host}:{args.port}. Audio {"enabled" if audio else "off"}.',
             flush=True,
         )
+        if args.usb_port != "off":
+            from usb_link import USBLink
+            service.usb = USBLink(service, port=args.usb_port)
+            service.usb.start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if service.usb:
+                service.usb.stop()
 
 

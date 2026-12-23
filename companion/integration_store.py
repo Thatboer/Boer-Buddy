@@ -30,7 +30,7 @@ def dpapi(data, decrypt=False):
 
 class ProtectedStore:
     def __init__(self, name, root=None):
-        if name not in ("spotify", "obs"):
+        if name not in ("spotify", "obs", "deck", "gemini", "claude", "screen"):
             raise ValueError("Unknown integration")
         if root is None:
             local = os.environ.get("LOCALAPPDATA")

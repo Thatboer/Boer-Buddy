@@ -37,10 +37,10 @@ class OBSControl:
         try:
             config = self.store.load()
         except Exception:
-            raise OBSError("OBS configuration unavailable; open BOER Integrations") from None
+            raise OBSError("OBS configuration unavailable; open BOER Buddy PC Manager") from None
         port, password = config.get("port"), config.get("password")
         if type(port) is not int or not 1 <= port <= 65535 or not isinstance(password, str) or not password:
-            raise OBSError("Configure OBS WebSocket in BOER Integrations")
+            raise OBSError("Configure OBS WebSocket in BOER Buddy PC Manager")
         ws = None
         try:
             if self.connect is None:

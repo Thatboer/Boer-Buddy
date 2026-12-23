@@ -38,10 +38,12 @@ class Weather:
             code, temp, day = int(current["weather_code"]),float(current["temperature_2m"]),int(current["is_day"])
             if not math.isfinite(temp) or not -150 <= temp <= 160 or not 0 <= code <= 99 or day not in (0,1):
                 raise ValueError("Invalid weather")
-            rainy = code in (51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99)
+            storm = code in (95,96,99)
+            rainy = code in (51,53,55,56,57,61,63,65,66,67,80,81,82)
             snowy = code in (71,73,75,77,85,86)
-            condition = "Rain" if rainy else "Snow" if snowy else "Fog" if code in (45,48) else "Cloudy" if code in (1,2,3) else "Clear"
+            condition = "Storm" if storm else "Rain" if rainy else "Snow" if snowy else "Fog" if code in (45,48) else "Cloudy" if code in (1,2,3) else "Clear"
+            backdrop = 12 if storm else (7 if day else 8) if rainy else (9 if day else 10) if snowy else 11 if code in (45,48) else 14 if code in (1,2,3) else 1 if day else 0
             result={"place":str(place["name"])[:64]+", "+str(place.get("country_code",""))[:2],
-                    "temp_f":round(temp),"condition":condition,"background":6 if snowy else 2 if rainy or code in (45,48) else 1 if day else 0}
+                    "temp_f":round(temp),"condition":condition,"background":backdrop}
             self.cached=(city,time.monotonic(),result)
             return result

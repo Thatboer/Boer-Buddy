@@ -2,7 +2,7 @@
 
 ## Check the board first
 
-This build targets the **Elecrow CrowPanel 5.0-inch HMI, DIS07050H**, 800 × 480 capacitive RGB display with ESP32-S3-WROOM-1-N4R8, 4 MB flash and 8 MB octal PSRAM. Read the board marking and module marking before flashing. A CrowPanel Pro, a different size, or another controller needs its own pin and timing review.
+This build targets the **[Elecrow CrowPanel 5.0-inch HMI, DIS07050H-1](https://m.elecrow.com/pages/shop/product/details?id=205990)**, 800 × 480 capacitive RGB display with ESP32-S3-WROOM-1-N4R8, 4 MB flash and 8 MB octal PSRAM. Read the board marking and module marking before flashing. A CrowPanel Pro, a different size, or another controller needs its own pin and timing review.
 
 The code and images have been built and checked offline. No panel was connected. The setup below is based on Elecrow documentation and the V2/V3 drawing archive.
 
@@ -32,7 +32,7 @@ Elecrow lists I²S LRCLK on 18, BCLK on 42 and speaker data on 17. These are res
 
 ## Power and initial connection
 
-Use a known-good USB-C data cable and a stable 5 V USB supply. Connect the panel directly to the PC, leaving batteries and expansion peripherals disconnected during the first test. Locate its serial port in Windows Device Manager under **Ports (COM & LPT)**. If there is no port, check the cable and the USB-to-serial chip and use the matching manufacturer's driver. Close any serial monitor before flashing.
+Use a known-good USB-C data cable and a stable 5 V USB supply. Connect the panel directly to the PC, leaving batteries and expansion peripherals disconnected during the first test. Locate its serial port in Windows Device Manager under **Ports (COM & LPT)**. If there is no port, check the cable and the USB-to-serial chip and use the matching manufacturer's driver. Close the BOER PC manager/helper and any serial monitor before flashing. USB-C is a UART0 data link; use [the wired PC setup](USB-LINK.md) after installation.
 
 **Back up existing firmware first.** Writing the merged file replaces the bootloader, table and application and overwrites the NVS region with padding. Settings there will be lost. Protect the backup because it may contain secrets. The example assumes a standard, unlocked 4 MB board. If secure boot or flash encryption is active, use the provisioning process for that board instead.
 
@@ -57,7 +57,7 @@ Get-FileHash .\BOER-CrowPanel5-full.bin -Algorithm SHA256
 .\.flash\Scripts\python.exe -m esptool --chip esp32s3 --port COM5 verify_flash 0x0 .\BOER-CrowPanel5-full.bin
 ```
 
-Reset once. The device should open the simulated desk. If programming fails, inspect the serial output at 115200 baud, check power and re-enter download mode.
+Reset once. The device should open the simulated desk. If programming fails, inspect the serial output at 460800 baud after boot (bootloader logs may use 115200), check power and re-enter download mode.
 
 ### Later app update
 
@@ -80,7 +80,7 @@ py -3 -m venv .pioenv
 .\.pioenv\Scripts\python.exe tools\merge.py
 ```
 
-The build pins Espressif32 6.10.0 and uses Arduino-ESP32 2.0.17. The merge script updates both release binaries. For a direct source upload after backup, use `.\.pioenv\Scripts\pio.exe run -e crowpanel5 -t upload --upload-port COM5`. For serial output use `.\.pioenv\Scripts\pio.exe device monitor -p COM5 -b 115200`.
+The build pins Espressif32 6.10.0 and uses Arduino-ESP32 2.0.17. The merge script updates both release binaries. For a direct source upload after backup, use `.\.pioenv\Scripts\pio.exe run -e crowpanel5 -t upload --upload-port COM5`. Runtime UART uses 460800 baud. Close the PC helper before opening a serial monitor.
 
 ## Verified storage layout
 
@@ -101,9 +101,9 @@ The build pins Espressif32 6.10.0 and uses Arduino-ESP32 2.0.17. The merge scrip
 1. Confirm stable power, expected boot logs and PSRAM initialization. Check the firmware-reported flash and PSRAM sizes in **Diagnostics**. A missing PSRAM device stops initialization.
 2. Verify color order, both screen edges, lack of rolling or tearing, and stable backlight from 10–100%. Check that the moon blanks the panel and touch wakes it.
 3. Confirm GT911 detection in the serial log. Tap all four corners, type on the keyboard, drag a transcript and hold the microphone. Check cold and warm resets.
-4. Verify Wi-Fi association, reconnection after an access-point restart, NTP, and preference retention through a power cycle. The clock uses an adjustable fixed UTC offset on hardware.
+4. Verify USB handshake and clock sync first, then Wi-Fi association, reconnection after an access-point restart, NTP, and preference retention through a power cycle. The clock uses an adjustable fixed UTC offset on hardware.
 5. Run **Diagnostics → Test assistant states** for several minutes. Check temperature, free heap and PSRAM before and after long chats. The single RGB scanout buffer needs a physical test for tearing during Wi-Fi and NVS activity.
-6. Test the companion on an isolated LAN. Verify playback volume on the PC first. Confirm the wake listener turns off when the feature is disabled.
+6. Test the companion over USB, then on an isolated paired LAN. Verify playback volume on the PC first. Confirm the wake listener turns off when the feature is disabled.
 
 ## Official references
 
