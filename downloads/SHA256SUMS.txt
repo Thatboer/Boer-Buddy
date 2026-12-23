@@ -1,2 +1,2 @@
-1f80ddb4e8ca19b89d81187e2f463c1e7a23709bf21be387ba69955e45c942af  BOER-Buddy-Windows-17.zip
-83c2e71498cd5beaef0c5d6afa0987601bc5f7945be085633132057a6df99ba5  BOER-Buddy-CrowPanel-17.zip
+e277f110679f53190aafa78f9dc06ee2a50ad987329307ad7f1381754d99f8aa  BOER-Buddy-Windows-20.zip
+c5f344dcfeed6db2b7b952574afe8bc49aeea04907ca266ea0bae176575a5935  BOER-Buddy-CrowPanel-20.zip
