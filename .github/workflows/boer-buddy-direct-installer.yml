@@ -1,0 +1,95 @@
+name: BOER Buddy direct installer
+on:
+  push:
+    branches: [feature/windows-direct-installer]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the exact tested Build 35 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          curl.exe -fL --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" 'https://api.github.com/repos/Thatboer/Boer-Buddy/actions/artifacts/17706475446/zip' -o buddy35.zip
+          python tools/prepare_direct_installer.py buddy35.zip ce6760972c0a21c1992785a98f486f30f796c23a67c83a45d5925834cf49eeb3 installer-stage
+      - name: Compile installer and upgrade fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Pinned Windows runner requires Inno Setup 6" }
+          $stage = (Resolve-Path installer-stage).Path
+          New-Item -ItemType Directory out,fixture | Out-Null
+          function Compile($version,$output,$name) {
+            & $iscc "/DVersion=$version" "/DStage=$stage" "/DOutDir=$((Resolve-Path $output).Path)" "/DOutName=$name" tools/BOER-Buddy.iss
+          }
+          Compile '1.0.34' fixture 'upgrade-test'
+          Compile '1.0.35' out 'BOER-Buddy-Setup-35'
+      - name: Test clean installation, in-place upgrade, launch and uninstallation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy'
+          $state = Join-Path $env:LOCALAPPDATA 'BOER-AI'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'BOER Buddy.lnk'
+          $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+          function Install($path) {
+            $proc = Start-Process $path -ArgumentList $flags -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Installer returned $($proc.ExitCode)" }
+            if (!(Test-Path "$folder\BOER-AI.exe") -or !(Test-Path $link)) { throw "Installed app or shortcut missing" }
+          }
+          Install (Resolve-Path fixture/upgrade-test.exe)
+          New-Item -ItemType Directory -Force $state | Out-Null
+          $sentinel = Join-Path $state 'installer-test-preserve.txt'
+          [IO.File]::WriteAllText($sentinel,'retain user settings')
+          Install (Resolve-Path out/BOER-Buddy-Setup-35.exe)
+          if ((Get-Content -Raw $sentinel) -ne 'retain user settings') { throw "Upgrade lost settings" }
+          $reg = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy_is1'
+          if ($reg.DisplayVersion -ne '1.0.35') { throw "Version registration failed" }
+          $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if ($shortcut.TargetPath -ne "$folder\BOER-AI.exe") { throw "Wrong shortcut target" }
+          python tests/windows_direct_installer.py $folder
+          python tests/windows_panel_features_e2e.py "$folder\BOER-PC.exe"
+          $uninstaller = @(Get-ChildItem $folder -Filter 'unins*.exe')
+          if ($uninstaller.Count -ne 1) { throw "Duplicate installation entries" }
+          $un = Start-Process $uninstaller[0].FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($un.ExitCode -ne 0 -or (Test-Path "$folder\BOER-AI.exe") -or (Test-Path $link)) { throw "Uninstall failed" }
+          if (!(Test-Path $sentinel)) { throw "Uninstall deleted user data" }
+          Write-Host "PASS installed, upgraded, exact payload, native window, helper, uninstalled; user data preserved"
+      - name: Verify installer hash and provenance
+        shell: pwsh
+        run: |
+          $file='out/BOER-Buddy-Setup-35.exe'
+          $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sig = Get-AuthenticodeSignature $file
+          if ($sig.Status -ne 'NotSigned') { throw "Unexpected signature state: $($sig.Status)" }
+          "$digest  BOER-Buddy-Setup-35.exe" | Set-Content -Encoding ascii out/SHA256SUMS.txt
+          Write-Host "Installer SHA256 $digest (unsigned)"
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: out/BOER-Buddy-Setup-35.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-Direct-Installer-35
+          path: out/
+          compression-level: 0
+          if-no-files-found: error
