@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "companion"))
-from boer_pc import Media, Service, serve
+from boer_pc import Media, Service, serve, classify_pc_activity, pc_activity
 from audio import Audio, SpeechServer
 
 
@@ -80,6 +80,18 @@ class Sound:
 
 
 class Tests(unittest.TestCase):
+    def test_pc_activity_classification(self):
+        self.assertEqual(classify_pc_activity(60000, 59999), "active")
+        self.assertEqual(classify_pc_activity(60001, 1), "idle")
+        self.assertEqual(classify_pc_activity(30, 0xfffffff0), "active")
+        self.assertEqual(classify_pc_activity(10, 20), "unknown")
+        with patch("sys.platform","linux"):
+            self.assertEqual(pc_activity(),"unknown")
+        with patch("boer_pc.pc_activity",return_value="active"):
+            status=self.call("/status")
+        self.assertEqual(status["pc_activity"],"active")
+        self.assertNotIn("last_input", status)
+
     def start(self, server):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)

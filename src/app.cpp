@@ -61,7 +61,7 @@ lv_image_dsc_t screenDesc{};
 int previousTab = -1;
 int deckSlot=-1,deckActionPage=0,avatarScroll=0;
 int scrubStart=0;
-Obj deskClockHour=nullptr,deskClockMinute=nullptr,deskClockShadow=nullptr,deskDateShadow=nullptr;
+Obj deskClockHour=nullptr,deskClockMinute=nullptr,deskClockShadow=nullptr,deskDateShadow=nullptr,deskContextLabel=nullptr;
 Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
 unsigned lastTouch = 0, lastFrame = 0, lastSec = 0, frames = 0, fps = 0;
 string draft, fieldName, initial, ssid, password;
@@ -74,8 +74,15 @@ Obj bars[3]{}, percents[3]{};
 struct Timer {
     int seconds[2] = {1500, 300};
     int mode = 0;
-    bool running = false;
-    unsigned remaining = 1500000, anchor = 0;
+    bool running = false, savePending = false;
+    unsigned remaining = 1500000, anchor = 0, changedAt = 0;
+    void load() {
+        seconds[0]=cfg.focusSeconds[0];seconds[1]=cfg.focusSeconds[1];
+        mode=0;savePending=false;reset();
+    }
+    bool started() const {
+        return running || remaining!=unsigned(seconds[mode])*1000u;
+    }
     void reset() {
         running = false;
         remaining = seconds[mode] * 1000;
@@ -86,15 +93,19 @@ struct Timer {
     }
     void adjustSeconds(int delta) {
         unsigned before=left();
+        if(!running&&!before)before=unsigned(seconds[mode])*1000u;
         int next=std::clamp(seconds[mode]+delta,10,5700);
-        int applied=next-seconds[mode];seconds[mode]=next;
+        int applied=next-seconds[mode];
+        if(!applied)return;
+        seconds[mode]=next;cfg.focusSeconds[mode]=next;
+        savePending=true;changedAt=lv_tick_get();
         remaining=unsigned(std::clamp<int64_t>(int64_t(before)+int64_t(applied)*1000,
             1000,int64_t(next)*1000));
         anchor=lv_tick_get();
     }
     void adjust(int minutes){adjustSeconds(minutes*60);}
     void toggle(){
-        if(running){remaining=left();running=false;}
+        if(running){auto value=left();if(!value)return;remaining=value;running=false;}
         else {if(!remaining)reset();running=true;anchor=lv_tick_get();}
     }
     string value() const {
@@ -419,14 +430,43 @@ void command() {
     bind(ptt, stop, LV_EVENT_RELEASED);
     bind(ptt, stop, LV_EVENT_PRESS_LOST);
 }
+bool mediaPlaying() {
+#if defined(_WIN32)||defined(ARDUINO)
+    return ai.hostOnline && ai.playing;
+#else
+    return (cfg.demo||ai.hostOnline)&&ai.playing;
+#endif
+}
+bool actualPCLinked() {
+#if defined(_WIN32)||defined(ARDUINO)
+    return ai.hostOnline;
+#else
+    return !cfg.demo && ai.hostOnline;
+#endif
+}
 void desk() {
     scene();
     auto hit = rect(root, 291, 91, 228, 224, clear);
     bind(hit, [] { go(Chat); });
-    if (ai.mood != Mood::Idle && !ai.busy) {
+    // One contextual shortcut rather than several permanent controls.
+    // AI errors take priority; the connection indicator remains in the header.
+    if (ai.mood==Mood::Error) {
+        auto tag=rect(root,607,65,166,32,0x241442,10);
+        label(tag,4,8,158,"AI error",14,bad,LV_TEXT_ALIGN_CENTER);
+        bind(tag,[]{go(Chat);});
+    } else if (timer.started()) {
+        auto card=rect(root,572,65,204,43,0x241442,12);
+        outline(card,0x4b3766);icon(card,11,11,Icon::focus,violet);
+        deskContextLabel=label(card,43,13,152,"",16,fg);
+        bind(card,[]{go(Focus);});
+    } else if (mediaPlaying()) {
+        auto card=rect(root,552,65,224,43,0x241442,12);
+        outline(card,0x4b3766);icon(card,11,11,Icon::music,violet);
+        label(card,43,13,170,ai.track.empty()?"Now playing":ai.track,14,fg);
+        bind(card,[]{go(Music);});
+    } else if (ai.mood != Mood::Idle && !ai.busy) {
         auto tag = rect(root, 607, 65, 166, 32, 0x241442, 10);
-        label(tag, 4, 8, 158, moods[int(ai.mood)], 14, ai.mood == Mood::Error ? bad : violet,
-              LV_TEXT_ALIGN_CENTER);
+        label(tag, 4, 8, 158, moods[int(ai.mood)], 14, violet, LV_TEXT_ALIGN_CENTER);
     }
     command();
 }
@@ -537,11 +577,15 @@ void history() {
 void focus() {
     title("Focus timer");
     for(int i=0;i<2;i++) button(root,500+140*i,68,136,46,i?"Break":"Focus",[i]{
-        if(timer.mode!=i){timer.mode=i;timer.reset();refresh();}
+        if(timer.mode!=i){
+            // Prevent a stray tap from throwing away a running session.
+            if(timer.running){ai.notify("Pause the timer before switching");return;}
+            timer.mode=i;timer.reset();refresh();
+        }
     },timer.mode==i?accent:panel,nullptr,timer.mode==i?fg:dim);
     auto card=rect(root,24,126,752,273,panel,20);outline(card,stroke);
     countdown=label(card,160,12,432,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
-    focusStatus=label(card,160,72,432,timer.running?"Session running":!timer.remaining?"Session complete":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
+    focusStatus=label(card,160,72,432,timer.running?"Session running":!timer.remaining?"Session complete":timer.started()?"Session paused":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
     auto progress=rect(card,22,103,708,4,stroke,2);
     unsigned max=unsigned(timer.seconds[timer.mode])*1000;
     focusProgress=rect(progress,0,0,std::max(1,int(std::min<uint64_t>(708,uint64_t(timer.left())*708/max))),4,violet,2);
@@ -1382,6 +1426,11 @@ void states() {
     }
 }
 void update() {
+    if(deskContextLabel){
+        string prefix=timer.mode?"Break ":"Focus ";
+        string text=!timer.remaining?prefix+"done":timer.running?prefix+timer.value():"Paused "+timer.value();
+        if(text!=lv_label_get_text(deskContextLabel))lv_label_set_text(deskContextLabel,text.c_str());
+    }
     updateClock(false);
     if (countdown)
         lv_label_set_text(countdown, timer.value().c_str());
@@ -1466,7 +1515,7 @@ void draw() {
     root = reset();
     gallery=volumeSlider=weatherList=nullptr;
     focusProgress=focusDial=focusMinutes=focusStatus=nullptr;dialHeld=false;
-    deskClockHour=deskClockMinute=deskClockShadow=deskDateShadow=nullptr;
+    deskClockHour=deskClockMinute=deskClockShadow=deskDateShadow=deskContextLabel=nullptr;
     dirty = false;
     mini = art = ta = toast = toastLabel = chatList = reply = countdown = stateLabel = dateLabel =
         clockLabel = frameLabel = nullptr;
@@ -1566,7 +1615,7 @@ void draw() {
 }
 } // namespace
 void start() {
-    Device::load(cfg);
+    Device::load(cfg);timer.load();
     UI::setTheme(cfg.theme);Scene::setTheme(cfg.theme);Scene::setBackground(cfg.background==5?4:cfg.background);
 #ifndef ARDUINO
     Device::loadSkin();
@@ -1667,6 +1716,11 @@ void tick() {
             refresh();
         ai.changed = false;
     }
+    // Coalesce dial adjustments into one settings write; never flash-write
+    // for each ten-second detent. A session itself never auto-starts on boot.
+    if(timer.savePending&&!dialHeld&&now-timer.changedAt>=800u){
+        timer.savePending=false;save();
+    }
     if (timer.running && !timer.left()) {
         timer.running = false;
         timer.remaining = 0;
@@ -1674,7 +1728,7 @@ void tick() {
         wake();
         ai.notify(timer.mode ? "Break finished" : "Focus session complete");
         playFocusChime();
-        if (current == Focus)
+        if (current == Focus || current == Desk)
             refresh();
     }
     if (current != Asleep && current != Saver && current != Editor && cfg.saver && !ai.busy &&
@@ -1684,9 +1738,9 @@ void tick() {
         (ai.mood != Mood::Idle && ai.mood != Mood::Disconnected);
     auto presenceFrame = presence.update(now, {
         timer.running,
-        ai.playing && (cfg.demo || ai.hostOnline),
-        !cfg.demo && ai.hostOnline,
-        now - lastTouch >= 60000u,
+        mediaPlaying(),
+        actualPCLinked(),
+        now - lastTouch >= 60000u && !(ai.hostOnline && ai.pcActivity.recentActive(now)),
         active
     });
     Scene::setPresence(current == States ? Presence::Frame{} : presenceFrame);

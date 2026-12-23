@@ -46,6 +46,10 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **At-a-glance desk controls:** active/paused/completed focus timer and current music shortcut, only when relevant.
+- **Focus presets:** independent remembered work/break lengths, coalesced settings writes and protection against accidentally switching an active session.
+- **PC presence:** local coarse active/idle signal from the paired Windows session, with expiry when the connection is stale; no keystroke, title or screenshot collection.
+
 - **Living companion:** varied blinks, gentle glances and motion, quiet focus posture, music reactions, welcome and completion celebrations, and resting after inactivity. Works locally using the existing scene renderer and status summary; no extra AI, always-on microphone or screen monitoring.
 
 - **Touch-first focus:** drag anywhere across the moving tick dial, without hunting for a tiny handle.

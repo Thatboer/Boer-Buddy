@@ -31,6 +31,30 @@ from obs_control import OBSControl, OBSError, COMMANDS as OBS_COMMANDS, open_obs
 from deck_layout import DeckLayout, DeckError
 
 
+def classify_pc_activity(now_ms, last_ms):
+    """Coarse session-local presence; never expose timestamps or input details."""
+    elapsed = (now_ms - last_ms) & 0xffffffff
+    if elapsed > 0x7fffffff:  # inconsistent or future timestamp
+        return "unknown"
+    return "active" if elapsed < 60000 else "idle"
+
+
+def pc_activity():
+    if sys.platform != "win32":
+        return "unknown"
+    class LastInputInfo(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint32), ("dwTime", ctypes.c_uint32)]
+    try:
+        info = LastInputInfo(ctypes.sizeof(LastInputInfo), 0)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return "unknown"
+        # Both values are DWORD tick counts, including their 49-day wrap.
+        now = ctypes.windll.kernel32.GetTickCount() & 0xffffffff
+        return classify_pc_activity(now, info.dwTime)
+    except Exception:
+        return "unknown"
+
+
 class Media:
     commands = {
         "toggle": "pl_pause",
@@ -395,6 +419,7 @@ class Service:
                 cpu=round(psutil.cpu_percent(interval=0.12)),
                 memory=round(psutil.virtual_memory().percent),
                 disk=round(psutil.disk_usage(str(Path.home())).percent),
+                pc_activity=pc_activity(),
                 **self.pc_status(),
                 deck_layout=self.deck.public(),
                 screen_awareness=self.screen.status(),

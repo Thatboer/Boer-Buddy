@@ -34,6 +34,8 @@ Set **BoerGPT → API base** on the panel to `http://192.168.1.20:8765/v1`. The 
 
 ## Monitoring and music
 
+- The existing status summary includes a session-local active/idle/unknown presence hint on Windows. It uses the operating system's last-input timing and sends only the coarse classification; no actual input, timestamps, window titles or screenshots are recorded or provided. The display expires a stale hint and retains existing explicit screen-awareness permissions.
+
 - The System tab requests PC CPU utilization, memory use and the usage of the drive holding the user's home directory. Connected polling is approximately every 2.5 seconds while a relevant screen is open.
 - On Windows, the default controls emit system media keys. The active player decides how to handle them. Play/pause state is estimated. The Music slider and deck volume actions are Spotify-only; configure the native Spotify integration as described in [INTEGRATIONS.md](INTEGRATIONS.md). Other legacy PC service endpoints are separate.
 - For track metadata and player-reported state on Windows or Linux, enable VLC's web interface with a password and limit access to loopback. Set `BOER_VLC_PASSWORD` for the companion process and start it with `--vlc-port 8080`, using the actual port. VLC handles its own playback and volume. No music is bundled.

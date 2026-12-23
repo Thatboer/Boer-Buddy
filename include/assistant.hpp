@@ -34,6 +34,7 @@ struct Assistant {
     unsigned artworkAt = 0;
     int sources = 0;
     Mood mood = Mood::Idle;
+    Presence::ActivityHint pcActivity;
     bool busy = false, recording = false, streaming = false, connected = false, probing = false,
          checking = false;
     bool wakePending = false, playing = false, hostOnline = false, changed = false, textChanged = false,

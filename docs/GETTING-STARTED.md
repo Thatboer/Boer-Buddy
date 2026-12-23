@@ -27,6 +27,10 @@ Detailed instructions for the next-test build. Configure optional services from 
 
 ### Explore the controls
 
+- **At-a-glance desk:** while a timer is running, paused or completed, the upper-right desk card shows its current status and opens Focus with one tap. Otherwise, when media is playing, a compact track card opens Music. No extra cards when nothing is happening.
+- **Focus presets:** your focus and break durations are remembered separately (10 seconds to 95 minutes). Scrubbing the dial saves only after adjustments settle, not on every detent. A running timer cannot be switched to another mode accidentally; pause first. Restarting Buddy restores the durations but does not resume an old session.
+- **PC presence:** the paired Windows helper supplies a coarse active/idle/unknown state for the current Windows session, not keystrokes, window titles, captured screen or timestamps. Buddy stays alert if you are using the PC and welcomes you back when you return; the status expires quickly when the PC stops responding. Browser demo stays offline.
+
 - **Living companion:** Buddy blinks and glances naturally, looks curious occasionally, rests after a minute without panel activity, welcomes you back or acknowledges a PC connection, bobs along with detected music, settles during focus, and briefly celebrates when the timer finishes. Listening, processing, speaking and errors always override idle expressions. Tap Buddy to open Chat as before. These visual reactions work locally without an AI account; music and PC-link reactions use the existing connection status, not screenshots, keystrokes or background microphone access. Buddy never speaks spontaneously.
 
 - **Theme:** Settings → Theme (top right). Choose Purple, Blue, Green, Red, Yellow, Orange, Cyan, Rose, Slate, Lavender, Lime or Copper. The theme is saved.
