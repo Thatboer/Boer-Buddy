@@ -18,10 +18,13 @@ jobs:
           cmake --build build-store --parallel 4
           g++ -std=c++17 -DARDUINO -Itests/usb_stubs -Iinclude tests/usb_transport_test.cpp src/transport.cpp -o /tmp/boer-usb-transport
           /tmp/boer-usb-transport
+          x86_64-w64-mingw32-g++ -std=c++17 -municode -mwindows -static tests/store_ci_host.cpp -o build-store/BOER-CI-Test.exe -lshell32
       - uses: actions/upload-artifact@v4
         with:
           name: store-prototype-ui
-          path: build-store/BoerAI.exe
+          path: |
+            build-store/BoerAI.exe
+            build-store/BOER-CI-Test.exe
           if-no-files-found: error
           retention-days: 3
   test-install:
@@ -43,9 +46,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           Invoke-WebRequest -Uri 'https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-33/BOER-Buddy-Windows-33.zip' -OutFile buddy33.zip
-          python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.33.0 --test-identity --test-app-exe ui/BoerAI.exe --output test.msix
+          python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.33.0 --test-identity --test-app-exe ui/BoerAI.exe --test-host ui/BOER-CI-Test.exe --output test.msix
           if ($LASTEXITCODE -ne 0) { throw "MSIX packaging failed" }
-          python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.34.0 --test-identity --test-app-exe ui/BoerAI.exe --output update.msix
+          python tools/build_store_msix.py buddy33.zip --sha256 19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751 --version 1.0.34.0 --test-identity --test-app-exe ui/BoerAI.exe --test-host ui/BOER-CI-Test.exe --output update.msix
           if ($LASTEXITCODE -ne 0) { throw "MSIX update packaging failed" }
       - name: Test installation and core features on the isolated Windows runner
         shell: pwsh
@@ -78,18 +81,10 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Installed upgrade did not preserve selected voice" }
             $dir = $updated.InstallLocation
             Write-Host "PASS same app update in place; selected voice survives"
-            # Test the actual installed frozen helper with an isolated fresh profile.
-            $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Store Offline Profile'
-            New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
-            $env:HF_HUB_OFFLINE = "1"
-            $env:HTTP_PROXY = "http://127.0.0.1:9"
-            $env:HTTPS_PROXY = "http://127.0.0.1:9"
-            & (Join-Path $dir 'BOER-PC.exe') --voice-bundle-self-test
-            if ($LASTEXITCODE -ne 0) { throw "Installed offline voice test failed" }
-            $manager = Start-Process -FilePath (Join-Path $dir 'BOER-Integrations.exe') -ArgumentList '--self-test' -Wait -PassThru
-            if ($manager.ExitCode -ne 0) { throw "Installed manager self-test failed" }
-            python tests/windows_panel_features_e2e.py (Join-Path $dir 'BOER-PC.exe')
-            if ($LASTEXITCODE -ne 0) { throw "Installed panel route test failed" }
+            # Direct execution from WindowsApps is intentionally blocked by Windows.
+            # Test via the hidden, CI-only package activation target instead.
+            python tests/windows_store_diagnostics.py $updated.PackageFamilyName (Join-Path $env:RUNNER_TEMP 'boer-store-diagnostics.log')
+            if ($LASTEXITCODE -ne 0) { throw "Installed package diagnostics failed" }
             Write-Host "PASS Installed MSIX, fixed app window, local companion, all seven voice engines and panel routes"
           } finally {
             Get-AppxPackage -Name 'BOERBuddy.PackagingTest' | Remove-AppxPackage

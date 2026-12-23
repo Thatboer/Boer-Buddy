@@ -93,7 +93,18 @@ try:
         req = Request("http://127.0.0.1:8768/voice/preferences", data=json.dumps({"action":"select","voice":next_voice}).encode(), headers={"Content-Type":"application/json"})
         with opener.open(req, timeout=20) as response:
             assert json.load(response)["selected"] == next_voice
-    print(f"PASS installed app launches companion, detects all seven voices and selected {expected_voice}")
+    with opener.open("http://127.0.0.1:8768/status", timeout=10) as response:
+        status = json.load(response)
+    assert 1600000000 <= status["clock_epoch"] <= 2145916800
+    assert status["pc_activity"] in ("active", "idle", "unknown")
+    from urllib.error import HTTPError
+    try:
+        opener.open("http://127.0.0.1:8768/avatar/skin?path=settings.json", timeout=5)
+    except HTTPError as error:
+        assert error.code == 404
+    else:
+        raise AssertionError("Unexpected arbitrary-file route")
+    print(f"PASS installed app launches companion, detects all seven voices and selected {expected_voice}; panel clock and route boundary")
     # Native internal close button, not Alt+F4 or a frame control.
     point = (28 << 16) | 340
     user.PostMessageW(hwnd, 0x201, 1, point)

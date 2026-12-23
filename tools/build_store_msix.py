@@ -37,7 +37,7 @@ def node(parent, tag, text=None, ns=FOUNDATION, **attrs):
     return elem
 
 
-def manifest(name, publisher, publisher_display, version, display):
+def manifest(name, publisher, publisher_display, version, display, test_host=False):
     package = ET.Element(q("Package"), {"IgnorableNamespaces": "uap uap10 rescap"})
     node(package, "Identity", Name=name, Publisher=publisher, Version=version, ProcessorArchitecture="x64")
     props = node(package, "Properties")
@@ -55,6 +55,13 @@ def manifest(name, publisher, publisher_display, version, display):
          Description="Meet your customizable desktop companion.",
          BackgroundColor="#171124", Square150x150Logo=r"Assets\Square150x150Logo.png",
          Square44x44Logo=r"Assets\Square44x44Logo.png")
+    if test_host:
+        diagnostics = node(apps, "Application", Id="Diagnostics", Executable="BOER-CI-Test.exe",
+                           **{q("RuntimeBehavior", UAP10): "packagedClassicApp", q("TrustLevel", UAP10): "mediumIL"})
+        node(diagnostics, "VisualElements", ns=UAP, DisplayName="CI diagnostics",
+             Description="Development-only package tests", AppListEntry="none",
+             BackgroundColor="#171124", Square150x150Logo=r"Assets\Square150x150Logo.png",
+             Square44x44Logo=r"Assets\Square44x44Logo.png")
     node(node(package, "Capabilities"), "Capability", ns=RESCAP, Name="runFullTrust")
     ET.indent(package)
     return ET.tostring(package, encoding="utf-8", xml_declaration=True)
@@ -116,6 +123,7 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--test-identity", action="store_true")
     parser.add_argument("--test-app-exe", type=Path, help="Test only: replace UI with newly compiled Store candidate")
+    parser.add_argument("--test-host", type=Path, help="Test-only hidden activation host for packaged diagnostics")
     parser.add_argument("--name")
     parser.add_argument("--publisher")
     parser.add_argument("--publisher-display")
@@ -125,7 +133,7 @@ def main():
         parser.error("Pass the exact public archive SHA256.")
     if not re.fullmatch(r"\d+\.\d+\.\d+\.0", args.version) or any(int(x) > 65535 for x in args.version.split(".")) or int(args.version.split(".")[0]) == 0:
         parser.error("Store version has four parts, major > 0 and revision 0.")
-    if args.test_app_exe and not args.test_identity:
+    if (args.test_app_exe or args.test_host) and not args.test_identity:
         parser.error("Real Store packages require the complete verified release ZIP, without binary replacement.")
     if args.test_identity:
         if any((args.name, args.publisher, args.publisher_display)):
@@ -150,6 +158,10 @@ def main():
                 raise ValueError("Test app is not a Windows executable")
             shutil.copy2(args.test_app_exe, staged / EXES[0])
             print("CI prototype UI SHA-256:", digest(staged / EXES[0]))
+        if args.test_host:
+            if args.test_host.read_bytes()[:2] != b"MZ":
+                raise ValueError("Test host is not a Windows executable")
+            shutil.copy2(args.test_host, staged / "BOER-CI-Test.exe")
         # These development conveniences are redundant in the installed app;
         # frozen executables and all models, notices and docs remain intact.
         shutil.rmtree(staged / "companion")
@@ -160,7 +172,7 @@ def main():
         for file in ("StoreLogo.png", "Square150x150Logo.png", "Square44x44Logo.png"):
             shutil.copy2(ASSETS / file, assets / file)
         (staged / "AppxManifest.xml").write_bytes(manifest(args.name, args.publisher,
-                    args.publisher_display, args.version, args.display))
+                    args.publisher_display, args.version, args.display, bool(args.test_host)))
         subprocess.run([str(sdk_tool("makeappx")), "pack", "/d", str(staged), "/p", str(args.output)], check=True)
         # Prove every packaged file survived SDK packing, including dot-prefixed
         # offline model metadata, and that no unintended file was added.
