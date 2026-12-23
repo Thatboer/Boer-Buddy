@@ -3,6 +3,9 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <Preferences.h>
+#include <sys/time.h>
+#include <ctime>
+#include "clock_link.hpp"
 #include <lvgl.h>
 #include <esp_lcd_panel_rgb.h>
 #include <esp_lcd_panel_ops.h>
@@ -129,6 +132,12 @@ void load(Settings& s) {
         WiFi.begin(s.ssid.c_str(), prefs.getString("wifi", "").c_str());
     }
     configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+}
+bool syncClock(int64_t epoch) {
+    if(!ClockLink::valid(epoch,0)||!ClockLink::needsAdjustment(int64_t(time(nullptr)),epoch))return false;
+    timeval value{};
+    value.tv_sec=static_cast<decltype(value.tv_sec)>(epoch);
+    return settimeofday(&value,nullptr)==0;
 }
 bool save(const Settings& s) {
     return prefs.putString("prefs", encode(s).c_str()) > 0;

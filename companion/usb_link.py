@@ -18,7 +18,7 @@ MAX_ERROR = 4096
 HELLO = re.compile(rb"BUSB1 HELLO CROW5 ([0-9a-f]{16})")
 REQUEST = re.compile(rb"BUSB1 REQ ([0-9a-f]{16}) ([0-9]{1,10}) ([GP]) ([a-z0-9_/-]{1,110}) ([0-9]{1,5})")
 GET_ROUTES = frozenset((
-    "/status", "/pc/status", "/media/status", "/voice/status", "/voice/preferences", "/voice/wake", "/deck/layout", "/screen/status",
+    "/status", "/pc/status", "/media/status", "/avatar/skin", "/voice/status", "/voice/preferences", "/voice/wake", "/deck/layout", "/screen/status",
     "/v1/models", "/gemini/v1/models", "/claude/v1/models",
 ))
 POST_ROUTES = frozenset((
@@ -53,6 +53,8 @@ def allowed(method: str, path: str) -> bool:
 
 
 def reply_limit(path: str) -> int:
+    if path=="/avatar/skin":
+        return 7+24+64*64*4
     if ARTWORK.fullmatch(path):
         return MAX_ARTWORK
     if PREVIEW.fullmatch(path):

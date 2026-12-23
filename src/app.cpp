@@ -61,6 +61,11 @@ lv_image_dsc_t screenDesc{};
 int previousTab = -1;
 int deckSlot=-1,deckActionPage=0,avatarScroll=0,voiceCandidate=-1,voiceRetries=0;
 unsigned voiceRetryAt=0;
+#ifdef ARDUINO
+unsigned skinAutoAt=0;
+int skinAutoAttempts=0;
+bool skinAutoLinked=false;
+#endif
 int scrubStart=0;
 Obj deskClockHour=nullptr,deskClockMinute=nullptr,deskClockShadow=nullptr,deskDateShadow=nullptr,deskContextLabel=nullptr;
 Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
@@ -175,9 +180,14 @@ void clockText(string& clock, string& day, int& hour, int& minute) {
         hour = minute = 0;
         return;
     }
+#ifdef ARDUINO
+    now += ai.pcClock.effective(cfg.followPcClock,cfg.utcMinutes)*60;
+    std::tm t = *gmtime(&now);
+#else
     if (!cfg.localTime)
         now += cfg.utcMinutes * 60;
     std::tm t = cfg.localTime ? *localtime(&now) : *gmtime(&now);
+#endif
     char b[64];
     strftime(b, sizeof(b), "%H:%M", &t);
     clock = b;
@@ -466,6 +476,10 @@ void desk() {
         outline(card,0x4b3766);icon(card,11,11,Icon::music,violet);
         label(card,43,13,170,ai.track.empty()?"Now playing":ai.track,14,fg);
         bind(card,[]{go(Music);});
+#ifdef ARDUINO
+    } else if(cfg.character==3&&!Scene::hasSkin()){
+        button(root,572,65,204,43,ai.skinSyncPending?"Syncing skin...":"Sync PC skin",[]{go(SkinEditor);},panel,Icon::spark);
+#endif
     } else if (ai.mood != Mood::Idle && !ai.busy) {
         auto tag = rect(root, 607, 65, 166, 32, 0x241442, 10);
         label(tag, 4, 8, 158, moods[int(ai.mood)], 14, violet, LV_TEXT_ALIGN_CENTER);
@@ -975,6 +989,26 @@ void skinEditor() {
         cfg.skinSlim=draftSlim;cfg.skinName=draftSkinName;cfg.character=3;Scene::setCharacter(3);skinApplied=true;save();go(Appearance);
     },Scene::hasSkin()?accent:soft,Icon::spark);
 }
+#else
+void skinEditor() {
+    title("Custom skin",Appearance,true);
+    auto preview=rect(root,24,124,340,273,0x0d0918,16);outline(preview,stroke);
+    if(Scene::hasSkin()){
+        auto face=lv_image_create(preview);lv_image_set_src(face,Scene::portrait(3));
+        lv_image_set_scale(face,405);lv_obj_set_pos(face,106,44);lv_image_set_antialias(face,false);
+        label(preview,10,232,320,cfg.skinName,16,fg,LV_TEXT_ALIGN_CENTER);
+    }else{
+        label(preview,14,92,312,"Sync your PC skin",24,fg,LV_TEXT_ALIGN_CENTER);
+        label(preview,14,132,312,"Minecraft Drops style",16,dim,LV_TEXT_ALIGN_CENTER);
+    }
+    label(root,388,132,370,"Import and save a skin in the Windows app first.",18,fg,LV_TEXT_ALIGN_LEFT,true);
+    button(root,382,205,394,60,ai.skinSyncPending?"Syncing...":"Sync skin from PC",[]{ai.requestSkin();},soft,Icon::spark);
+    label(root,388,278,370,ai.skinSyncNote.empty()?"USB or paired Wi-Fi required.":ai.skinSyncNote,16,dim,LV_TEXT_ALIGN_LEFT,true);
+    button(root,382,346,394,51,"Use this skin",[]{
+        if(!Scene::hasSkin()){ai.notify("Sync the saved PC skin first");return;}
+        cfg.character=3;Scene::setCharacter(3);save();go(Appearance);
+    },Scene::hasSkin()?accent:panel,Icon::spark,Scene::hasSkin()?fg:dim);
+}
 #endif
 void appearance() {
     title("Characters", SettingsPage, true);
@@ -989,17 +1023,11 @@ void appearance() {
     lv_obj_set_style_width(gallery,4,LV_PART_SCROLLBAR);
     int j=0;
     for (int i=0;i<12;i++){
-#ifdef ARDUINO
-        if(i==3)continue;
-#endif
         const bool selected=cfg.character==i;
         auto card=rect(gallery,(j%4)*190,(j/4)*227,178,216,selected?0x30204b:panel,16);
         outline(card,selected?accents[i]:stroke);
         auto artBox=rect(card,22,14,134,132,0x0d0918,15);
-        bool ready=true;
-#ifndef ARDUINO
-        ready=i!=3||Scene::hasSkin();
-#endif
+        bool ready=i!=3||Scene::hasSkin();
         if(ready){
             auto face=lv_image_create(artBox);
             lv_image_set_src(face,Scene::portrait(i));lv_obj_set_pos(face,3,0);
@@ -1008,11 +1036,19 @@ void appearance() {
         }else label(artBox,0,26,134,"+",48,violet,LV_TEXT_ALIGN_CENTER);
         label(card,4,151,170,avatarName(i),16,fg,LV_TEXT_ALIGN_CENTER);
         auto tag=rect(card,10,177,158,30,selected?0x432961:0x21182f,9);
-        label(tag,4,7,150,selected?"Selected":i==3?(ready?"Edit skin":"Import PNG"):"Tap to select",14,selected?accents[i]:dim,LV_TEXT_ALIGN_CENTER);
+        label(tag,4,7,150,selected?"Selected":i==3?(ready?"Edit skin":
+#ifdef ARDUINO
+        "Sync PC skin"
+#else
+        "Import PNG"
+#endif
+        ):"Tap to select",14,selected?accents[i]:dim,LV_TEXT_ALIGN_CENTER);
         bind(card,[i]{
             avatarScroll=lv_obj_get_scroll_y(gallery);
 #ifndef ARDUINO
             if(i==3){draftSlim=cfg.skinSlim;draftSkinName=cfg.skinName;skinApplied=false;skinDirty=false;Scene::setSlim(draftSlim);go(SkinEditor);return;}
+#else
+            if(i==3){go(SkinEditor);return;}
 #endif
             cfg.character=i;Scene::setCharacter(i);save();refresh();
         });
@@ -1307,6 +1343,12 @@ void wireless() {
     label(root, 29, 335, 740, "2.4 GHz  /  Enter the password again when reconnecting.", 16, dim);
 }
 string offset() {
+#ifdef ARDUINO
+    if(cfg.followPcClock){
+        if(ai.pcClock.known)return "PC timezone (auto)";
+        return "PC timezone (waiting)";
+    }
+#endif
     if (cfg.localTime)
         return "Local time";
     int m = abs(cfg.utcMinutes);
@@ -1335,6 +1377,10 @@ void display() {
                     if (i == 1)
                         cfg.saver = std::clamp(cfg.saver + sign, 0, 60);
                     if (i == 2) {
+#ifdef ARDUINO
+                        cfg.utcMinutes=ai.pcClock.effective(cfg.followPcClock,cfg.utcMinutes);
+                        cfg.followPcClock=false;
+#endif
                         cfg.localTime = false;
                         cfg.utcMinutes = std::clamp(cfg.utcMinutes + sign * 15, -720, 840);
                     }
@@ -1345,10 +1391,15 @@ void display() {
     }
     button(root, 24, 342, 240, 51, "Preview saver", [] { sleep(true); }, soft, Icon::moon);
     button(
-        root, 278, 342, 240, 51, "Reset clock",
+        root, 278, 342, 240, 51,
+#ifdef ARDUINO
+        "Use PC time",
+#else
+        "Reset clock",
+#endif
         [] {
 #ifdef ARDUINO
-            cfg.localTime = false;
+            cfg.localTime = false;cfg.followPcClock=true;
 #else
             cfg.localTime = true;
 #endif
@@ -1620,11 +1671,9 @@ void draw() {
 #if defined(_WIN32)||defined(ARDUINO)
         case ScreenPreview:screenPreview();break;
 #endif
-#ifndef ARDUINO
         case SkinEditor:
             skinEditor();
             break;
-#endif
         default:
             break;
         }
@@ -1710,7 +1759,7 @@ void tick() {
     // artwork or screenshots. Poll slowly when it is the sole consumer.
     bool deskPoll = false;
 #if defined(_WIN32) || defined(ARDUINO)
-    if (current == Desk && (!cfg.demo || ai.hostOnline
+    if ((current == Desk || current == Saver) && (!cfg.demo || ai.hostOnline
 #ifdef ARDUINO
         || UsbLink::connected()
 #endif
@@ -1718,7 +1767,17 @@ void tick() {
         deskPoll = true; lastDeskPoll = now;
     }
 #endif
-    ai.tick(fullStatus || deskPoll, current != Desk && fullStatus);
+    ai.tick(fullStatus || deskPoll, current != Desk && current != Saver && fullStatus);
+#ifdef ARDUINO
+    // A previously selected custom skin is restored from the same paired PC,
+    // not downloaded from a public service. Only retry a few times per link.
+    if(!ai.hostOnline){skinAutoLinked=false;}
+    else if(!skinAutoLinked){skinAutoLinked=true;skinAutoAttempts=0;skinAutoAt=now;}
+    if(cfg.character==3&&!Scene::hasSkin()&&ai.hostOnline&&!ai.skinSyncPending&&!ai.busy&&
+       skinAutoAttempts<3&&int32_t(now-skinAutoAt)>=0){
+        ++skinAutoAttempts;skinAutoAt=now+10000u;ai.requestSkin();
+    }
+#endif
     if(current==VoiceChoices&&!ai.voicePrefsPending&&!ai.voicePrefsReady&&voiceRetries>0&&int32_t(now-voiceRetryAt)>=0){
         --voiceRetries;voiceRetryAt=now+1800u;ai.loadVoicePreferences();
     }

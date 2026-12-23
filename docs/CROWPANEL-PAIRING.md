@@ -1,5 +1,11 @@
 # BOER Buddy: paired CrowPanel PC link
 
+**Custom Minecraft skin:** import and save a skin in the Windows simulator first, then open Characters → Custom skin → Sync skin from PC on the paired panel. Select Use this skin. The existing connection transfers only the validated saved avatar and its name/arm style; no arbitrary file access. The skin is cached in PSRAM, and the panel resyncs the selected custom skin after a reboot once the PC is connected.
+
+
+**Clock over the PC link:** a paired USB or private Wi-Fi connection supplies the current PC time and timezone offset, so the CrowPanel can show the correct clock without internet or NTP. A standalone Wi-Fi panel can still use NTP; choose a manual offset under Display and clock if preferred. The Use PC time button restores automatic timezone following. The timer measures elapsed time independently of clock changes.
+
+
 **Hardware candidate, not a physical-device test.** Read HARDWARE.md before any flashing. Confirm the standard 5-inch DIS07050H N4R8 board and hardware revision. Do not flash a different display.
 
 ## Start the link

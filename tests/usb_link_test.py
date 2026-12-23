@@ -91,6 +91,11 @@ class FakeBridge:
 
 
 class UsbTests(unittest.TestCase):
+    def test_avatar_skin_route_is_read_only(self):
+        self.assertTrue(allowed("GET","/avatar/skin"))
+        self.assertFalse(allowed("POST","/avatar/skin"))
+        self.assertFalse(allowed("GET","/avatar/skin/settings.json"))
+
     def test_voice_preferences_routes_are_exact(self):
         self.assertTrue(allowed("GET","/voice/preferences"))
         self.assertTrue(allowed("POST","/voice/preferences"))

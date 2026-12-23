@@ -1,5 +1,6 @@
 #include "net.hpp"
 #include "widgets.hpp"
+#include "skin_link.hpp"
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <deque>
@@ -28,6 +29,7 @@ string encode(const Settings& s) {
     j["voiceSelectionExplicit"] = s.voiceSelectionExplicit;
     j["wake"] = s.wake;
     j["local"] = s.localTime;
+    j["followPcClock"] = s.followPcClock;
     j["character"] = s.character;
     j["theme"] = s.theme;
     j["weatherCity"]=s.weatherCity;
@@ -63,6 +65,8 @@ bool decode(Settings& s, const string& text) {
     s.brightness = std::clamp(j["brightness"] | 90, 10, 100);
     s.saver = std::clamp(j["saver"] | 5, 0, 60);
     s.utcMinutes = std::clamp(j["offset"] | 0, -720, 840);
+    // Old nonzero manual timezones remain manual; zero was the old default.
+    s.followPcClock = j["followPcClock"] | (s.utcMinutes == 0);
     s.demo = j["demo"] | true;
     s.voice = j["voice"] | false;
     s.wake = j["wake"] | false;
@@ -82,12 +86,7 @@ bool decode(Settings& s, const string& text) {
         s.localVoice = true;
 #endif
     s.localTime = j["local"] | true;
-    #ifdef ARDUINO
     s.character = std::clamp(j["character"] | 0, 0, 11);
-    if(s.character==3)s.character=0;
-#else
-    s.character = std::clamp(j["character"] | 0, 0, 11);
-#endif
     s.theme=std::clamp(j["theme"]|0,0,UI::themeCount-1);
     s.background=std::clamp(j["background"]|0,0,14);
     s.weatherCity=j["weatherCity"]|"";
@@ -308,7 +307,7 @@ void run(const Job& job, const Emit& emit) {
         }
     };
     int code = request(job, [&](const char* p, size_t len) {
-        if (buf.size() + plain.size() + len > (job.kind == Artwork ? artworkBytes : job.kind==ScreenPreviewData ? screenPreviewBytes : 65536u)) {
+        if (buf.size() + plain.size() + len > (job.kind == Artwork ? artworkBytes : job.kind==ScreenPreviewData ? screenPreviewBytes : job.kind==AvatarSkin ? SkinLink::maxBytes : 65536u)) {
             bad = true;
             return false;
         }
@@ -411,7 +410,7 @@ bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
     bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake||j.kind==VoicePrefs||j.kind==VoicePreview;
-    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard)?mediaJobs:jobs;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif

@@ -184,6 +184,12 @@ jobs:
           python tests/local_voice_test.py --install-optional-real
           & (Resolve-Path package/BOER-PC.exe) --voice-self-test
           if ($LASTEXITCODE -ne 0) { throw "Packaged legacy voice self-test failed" }
+      - name: Test actual packaged panel feature routes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tests/windows_panel_features_e2e.py package/BOER-PC.exe
       - name: Test actual Windows media sessions through packaged simulator
         shell: pwsh
         run: |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "net.hpp"
+#include "skin_link.hpp"
 #include <cstdint>
 #include <string>
 
@@ -19,7 +20,7 @@ inline bool lowerHex(const std::string& s, size_t count) {
 }
 inline bool routeAllowed(const std::string& path, bool post) {
     if (!post) {
-        if (path == "/status" || path == "/pc/status" || path == "/media/status" ||
+        if (path == "/status" || path == "/pc/status" || path == "/media/status" || path == "/avatar/skin" ||
             path == "/voice/status" || path == "/voice/preferences" || path == "/voice/wake" || path == "/deck/layout" || path == "/screen/status" ||
             path == "/v1/models" || path == "/gemini/v1/models" || path == "/claude/v1/models")
             return true;
@@ -51,6 +52,7 @@ inline std::string route(const Net::Job& job) {
     return routeAllowed(path, !job.body.empty()) ? path : std::string{};
 }
 inline size_t replyLimit(const std::string& path) {
+    if(path=="/avatar/skin")return SkinLink::maxBytes;
     if (path.rfind("/media/artwork/", 0) == 0) return Net::artworkBytes;
     if (path.rfind("/screen/preview/", 0) == 0) return previewBytes;
     return jsonReplyBytes;

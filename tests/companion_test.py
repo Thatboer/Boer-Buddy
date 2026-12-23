@@ -1,6 +1,7 @@
 """Exercise the real companion routes with memory audio and loopback STT, TTS and VLC."""
 
 import io
+import os
 import json
 import sys
 import threading
@@ -15,7 +16,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "companion"))
-from boer_pc import Media, Service, serve, classify_pc_activity, pc_activity
+from boer_pc import Media, Service, serve, classify_pc_activity, pc_activity, clock_status
 from audio import Audio, SpeechServer, AudioError
 from local_voice import LocalSpeech, POCKET_VOICES
 
@@ -83,6 +84,20 @@ class Sound:
 
 
 class Tests(unittest.TestCase):
+    def test_saved_avatar_route_bounded(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"LOCALAPPDATA":directory}):
+            root=Path(directory)/"BOER-AI";root.mkdir()
+            pixels=bytes([20,50,80,255])*64*64
+            (root/"avatar.skin").write_bytes(b"BSK1"+bytes([64])+pixels)
+            (root/"settings.json").write_text(json.dumps({"skinName":"Jesse Test","skinSlim":True}))
+            with urlopen(self.base+"/avatar/skin",timeout=4) as response:
+                self.assertEqual(response.headers["Content-Type"],"application/octet-stream")
+                self.assertEqual(response.read(),b"BSK2"+bytes([64,1,10])+b"Jesse Test"+pixels)
+            with self.assertRaises(HTTPError):urlopen(self.base+"/avatar/skin?file=settings.json",timeout=4)
+            with self.assertRaises(HTTPError):self.call("/avatar/skin",{"path":"settings.json"})
+            (root/"avatar.skin").write_bytes(b"BSK1"+bytes([64])+pixels+b"too long")
+            with self.assertRaises(HTTPError):urlopen(self.base+"/avatar/skin",timeout=4)
+
     def test_panel_voice_preferences(self):
         # Real HTTP routes, isolated settings and a fake audio sink. No mic or
         # network downloads. External providers do not expose these controls.
@@ -127,6 +142,18 @@ class Tests(unittest.TestCase):
             self.audio.speak("fixed sample", engine=engine,strict=True)
         engine.play_audio.assert_not_called()
         self.assertFalse(self.audio.playing)
+
+    def test_pc_clock_status(self):
+        with patch("boer_pc.time.time",return_value=1798000000):
+            data=clock_status()
+            self.assertEqual(data["clock_epoch"],1798000000)
+            self.assertGreaterEqual(data["clock_offset_minutes"],-720)
+            self.assertLessEqual(data["clock_offset_minutes"],840)
+        with patch("boer_pc.time.time",return_value=0):
+            self.assertEqual(clock_status(),{})
+        status=self.call("/status")
+        self.assertIn("clock_epoch",status)
+        self.assertIn("clock_offset_minutes",status)
 
     def test_pc_activity_classification(self):
         self.assertEqual(classify_pc_activity(60000, 59999), "active")

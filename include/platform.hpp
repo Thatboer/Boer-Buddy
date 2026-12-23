@@ -16,11 +16,14 @@ struct Settings {
     bool localVoice = true, voiceSelectionExplicit = false;
     std::string skinName = "Custom skin";
     int brightness = 90, saver = 5, utcMinutes = 0;
-    bool demo = true, voice = false, wake = false, localTime = true;
+    bool demo = true, voice = false, wake = false, localTime = true, followPcClock = true;
 };
 std::string encode(const Settings&);
 bool decode(Settings&, const std::string&);
 namespace Device {
+#ifdef ARDUINO
+bool syncClock(int64_t epoch);
+#endif
 #ifdef _WIN32
 bool chatgptConnect();
 bool startCompanion();

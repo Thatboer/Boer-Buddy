@@ -76,7 +76,8 @@ Enable **BOER wake events** on the device. The listener runs locally on the PC w
 
 | Method and route | Response or effect |
 | --- | --- |
-| GET /status | CPU, memory, disk, track, artist, playing |
+| GET /status | CPU, memory, disk, track, artist, playing, coarse presence and clock |
+| GET /avatar/skin | Returns only the bounded saved Minecraft avatar atlas and name/arm style |
 | POST /media/{command} | Accepts toggle, previous, next, quieter and louder |
 | POST /voice/start | Opens PC capture if explicitly enabled |
 | POST /voice/stop | Transcribes and returns a text field |

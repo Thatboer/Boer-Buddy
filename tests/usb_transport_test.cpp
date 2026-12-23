@@ -75,6 +75,9 @@ int main() {
     assert(UsbLink::connected());
     assert(Net::request(job,sink)==200 && wifiCalls==2 && requests==4);
     assert(!UsbLink::routeAllowed("/media/shell",true));
+    assert(UsbLink::routeAllowed("/avatar/skin",false));
+    assert(!UsbLink::routeAllowed("/avatar/skin",true));
+    assert(UsbLink::replyLimit("/avatar/skin")==SkinLink::maxBytes);
     assert(UsbLink::routeAllowed("/voice/preferences",true));
     assert(UsbLink::routeAllowed("/voice/preferences",false));
     assert(!UsbLink::routeAllowed("/voice/preferences/anything",true));

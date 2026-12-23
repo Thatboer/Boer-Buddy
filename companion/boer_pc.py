@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import base64
 import ctypes
+from datetime import datetime
 import hashlib
 import hmac
 import re
@@ -29,6 +30,19 @@ from app_volume import executable_for_source
 from spotify_player import SpotifyVolume
 from obs_control import OBSControl, OBSError, COMMANDS as OBS_COMMANDS, open_obs
 from deck_layout import DeckLayout, DeckError
+
+
+def clock_status():
+    # Only current UTC epoch + offset; no timezone/location identifier or history.
+    epoch=int(time.time())
+    try:
+        offset=datetime.fromtimestamp(epoch).astimezone().utcoffset()
+        minutes=int(offset.total_seconds()//60) if offset is not None else 0
+        if not (1600000000<=epoch<=2145916800 and -720<=minutes<=840):
+            return {}
+        return {"clock_epoch":epoch,"clock_offset_minutes":minutes}
+    except (OSError,OverflowError,ValueError):
+        return {}
 
 
 def classify_pc_activity(now_ms, last_ms):
@@ -425,9 +439,13 @@ class Service:
                 screen_awareness=self.screen.status(),
                 **self.voice_status(),
                 **meta,
+                **clock_status(),
             )
 
     def handle(self, method, route, body):
+        if method == "GET" and route == "/avatar/skin":
+            from avatar_skin import saved_skin
+            return saved_skin()
         if method == "GET" and route == "/pc/status":
             return self.pc_status()
         if method == "GET" and route == "/deck/layout":

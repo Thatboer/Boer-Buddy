@@ -163,10 +163,11 @@ void Assistant::resetLink() {
 #endif
     deckManaged=false;deckRevision.clear();screenPending=false;++screenRequestId;screenHandle.clear();screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();
     mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";volumeError.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
+    skinSyncPending=false;skinSyncNote.clear();
     voicePrefsReady=false;voicePrefsPending=false;voiceChoiceMask=0;voiceSelected=-1;voicePrefsNote.clear();
     voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;waitingMic=false;voiceIssue="Checking microphone";sttEngine.clear();ttsEngine.clear();voicePackIssue.clear();
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
-    playing = false;pcActivity={};
+    playing = false;pcActivity={}; // Retain last valid PC timezone across connection-mode changes.
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
     hostAt = wakeAt = voiceAt = now();voiceChecking=false;weatherPending=false;clearWeather();
@@ -395,6 +396,12 @@ void Assistant::screenDiscard(){
     std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();
     screenHandle.clear();screenAnswer.clear();screenIssue.clear();screenPending=false;++screenRequestId;changed=true;
 }
+void Assistant::requestSkin() {
+    if(skinSyncPending||busy)return;
+    skinSyncPending=submit({AvatarSkin,generation,pcBase(cfg)+"/avatar/skin",""});
+    skinSyncNote=skinSyncPending?"Syncing the skin saved on your PC...":"Pair the PC, then sync your saved skin";
+    changed=true;
+}
 void Assistant::loadVoicePreferences() {
     if(voicePrefsPending)return;
 #if !defined(_WIN32)&&!defined(ARDUINO)
@@ -444,6 +451,23 @@ void Assistant::handle(Event e) {
         changed=true;return;
     }
     if(e.kind==ScreenDiscard)return;
+    if(e.kind==AvatarSkin){
+        if(!skinSyncPending)return;
+        skinSyncPending=false;
+        SkinLink::Packet packet;
+        if(ok&&SkinLink::parse(e.data,packet)&&Scene::setSkin(packet.pixels,64,packet.height)){
+            bool saveChanged=cfg.skinName!=packet.name||cfg.skinSlim!=packet.slim;
+            cfg.skinName=packet.name;cfg.skinSlim=packet.slim;Scene::setSlim(packet.slim);
+            if(cfg.character==3){
+                Scene::setCharacter(3);
+#ifdef ARDUINO
+                if(saveChanged)Device::save(cfg);
+#endif
+            }
+            skinSyncNote="Skin ready - use it as your companion";
+        }else skinSyncNote="Import and save a Minecraft skin on the Windows app, then sync";
+        changed=true;return;
+    }
     if (e.kind == Artwork) {
         artworkPending = false;
         if (artworkRequested == artworkId && !artworkId.empty() &&
@@ -603,6 +627,16 @@ void Assistant::handle(Event e) {
         wakeReady=newWake;
         voiceReady=newVoice;voiceIssue=newIssue;
         if (ok) {
+            const int64_t epoch=d["clock_epoch"]|int64_t(0);
+            const int zone=d["clock_offset_minutes"]|10000;
+            if(ClockLink::valid(epoch,zone)){
+                mediaChanged|=pcClock.accept(epoch,zone);
+#ifdef ARDUINO
+                // Status arrived through the existing paired USB/LAN route.
+                // Never change the Windows or browser system clock.
+                mediaChanged|=Device::syncClock(epoch);
+#endif
+            }
             auto layout=d["deck_layout"].as<JsonObject>();
             string revision=layout["revision"]|"";
             auto tiles=layout["tiles"].as<JsonArray>();

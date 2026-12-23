@@ -46,6 +46,10 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **CrowPanel custom Minecraft skin:** sync the skin explicitly saved in the Windows app over the paired connection. The panel runs the identical pixel-art renderer in PSRAM and restores the previously selected avatar when the PC reconnects after boot. No public skin service, account, or separate firmware.
+
+- **USB-only clock:** the paired PC syncs CrowPanel time and timezone without Wi-Fi or internet; manual offsets remain available and focus timing is independent.
+
 - **Panel voice controls:** choose and preview the seven built-in Pocket voices from Buddy itself, without opening PC Manager, while preserving your speech recognizer and existing setup.
 
 - **At-a-glance desk controls:** active/paused/completed focus timer and current music shortcut, only when relevant.
@@ -105,7 +109,7 @@ The test workflow checks firmware, headless LVGL UI, companion/account/voice/int
 
 Demo mode requires no AI account. Voice and screen capture are explicit opt-ins; the screen preview sends a reviewed frame only to the configured local vision backend. Weather lookup sends the chosen city to Open-Meteo. Paired panel traffic is unencrypted on the LAN, so never expose the PC helper to the internet.
 
-Media control depends on what the player exposes, imported skin persistence is Windows-only, and native wake detection requires an external voice service. Full operating details are in the [setup guide](docs/GETTING-STARTED.md).
+Media control depends on what the player exposes, custom skin files are stored on Windows and synchronized to the paired panel on demand, and native wake detection requires an external voice service. Full operating details are in the [setup guide](docs/GETTING-STARTED.md).
 
 ---
 
