@@ -19,6 +19,10 @@ const assert=require('node:assert/strict');
     assert(home.includes('alive.'),'homepage product headline');
     assert.equal(await page.locator('main h1').count(),1);
     assert(await page.locator('#demo .native-demo').isVisible(),'real simulator in hero');
+    await page.evaluate(()=>document.fonts.ready);
+    assert(await page.evaluate(()=>document.fonts.check('700 24px Space Grotesk')),'studio display font loaded');
+    assert.equal(await page.locator('.feature-bento article').count(),6,'six feature stories');
+    assert(await page.locator('.feature-visual img').evaluateAll(images=>images.every(i=>i.complete&&i.naturalWidth>0)),'native feature screenshots loaded');
     assert(await page.locator('#download .trust-note').isVisible(),'signing disclosure');
     assert.equal(await page.locator('.guide-entry').count(),10);
     for(const width of [390,768,1100,1440]) {
@@ -53,6 +57,16 @@ const assert=require('node:assert/strict');
     assert(guideLayout.w<=guideLayout.v,'guide overflows');
     const guideStyle=await page.locator('body').evaluate(e=>getComputedStyle(e).backgroundColor);
     assert.equal(guideStyle,'rgb(16, 16, 22)','shared guide palette');
+    assert.equal(await page.locator('.doc-sidebar nav a[aria-current=page]').count(),1,'current documentation route');
+    assert(await page.locator('.doc-sidebar nav a').count()===10,'all documentation sidebar links');
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('.mobile-docs summary').click();
+    assert(await page.locator('.mobile-docs[open] nav a').first().isVisible(),'touch documentation navigation');
+    await page.locator('.mobile-docs summary').click();
+    const mobileGuide=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:innerWidth}));
+    assert(mobileGuide.w<=mobileGuide.v,'guide mobile overflow');
+    await page.screenshot({path:'web-test-product-guide-mobile.png'});
+    await page.setViewportSize({width:1100,height:850});
 
     for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification","local-voice"]) {
       const g=await page.request.get('http://127.0.0.1:8764/guides/'+slug+'.html');assert(g.ok(),slug);
