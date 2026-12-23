@@ -14,6 +14,8 @@ const assert=require('node:assert/strict');
     await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});
     const canvas=page.locator('#buddy-canvas');
     await page.setViewportSize({width:1440,height:1000});
+    await page.evaluate(async()=>{await document.fonts.ready; await Promise.all([...document.images].map(i=>i.decode()));});
+    assert(await page.locator('main img').evaluateAll(images=>images.every(i=>i.complete&&i.naturalWidth>0)),'all real product and journal pictures loaded');
     await page.screenshot({path:'web-test-product-home-desktop.png',fullPage:true});
     const home=await page.locator('#hero-title').innerText();
     assert(home.includes('alive.'),'homepage product headline');
