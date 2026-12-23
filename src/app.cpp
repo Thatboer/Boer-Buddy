@@ -1570,7 +1570,8 @@ void start() {
     Net::start();
     ai.resetLink();
 #ifdef _WIN32
-    Device::startCompanion();
+    // Render the first frame without waiting on the optional PC manager. Start it on demand.
+    if(cfg.localVoice&&cfg.voice)Device::startCompanion();
 #endif
     lastTouch = lastSec = lv_tick_get();
     draw();

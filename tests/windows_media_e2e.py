@@ -229,8 +229,15 @@ sim = None
 try:
     sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve())])
     panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Simulator window missing")
-    time.sleep(1)
-    capture("Desk")
+    def first_frame():
+        assert sim.poll() is None, "Simulator exited before rendering its first frame"
+        try:
+            return capture("Desk")
+        except AssertionError as exc:
+            if str(exc) not in ("blank or invalid screenshot", "client capture failed"):
+                raise
+            return None
+    wait_for(first_frame, 20, "Simulator did not render a valid first frame")
     click(754, 28)
     settle(.4)
     capture("Settings")
