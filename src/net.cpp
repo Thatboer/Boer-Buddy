@@ -71,7 +71,11 @@ bool decode(Settings& s, const string& text) {
     s.voiceSelectionExplicit = j["voiceSelectionExplicit"] | false;
     bool defaultVoiceHost = host == "http://127.0.0.1:8765" || host == "http://127.0.0.1:8768";
     s.localVoice = j["localVoice"] | (defaultVoiceHost && !s.wake);
-#ifndef ARDUINO
+#ifdef _WIN32
+    // The companion address may have been changed for networking, not voice.
+    // Unselected desktop voice always uses the packaged Windows helper.
+    if(!s.voiceSelectionExplicit&&!s.wake)s.localVoice=true;
+#elif !defined(ARDUINO)
     if (!s.voiceSelectionExplicit && defaultVoiceHost && !s.wake)
         s.localVoice = true;
 #endif
@@ -179,12 +183,13 @@ bool localVisionBase(const string& base){
     if(origin.rfind("http://127.0.0.1:",0)==0||origin.rfind("http://localhost:",0)==0)return true;
     return validPanelBase(origin);
 }
-string prompt(const string& model, const std::vector<Message>& log,const string& image) {
+string prompt(const string& model, const std::vector<Message>& log,const string& image,bool identity) {
     JsonDocument d;
     if (!model.empty())
         d["model"] = model;
     d["stream"] = true;
     auto messages = d["messages"].to<JsonArray>();
+    if(identity){auto system=messages.add<JsonObject>();system["role"]="system";system["content"]="You are BOER Buddy, the customizable desktop companion app created by Jesse Bomer (That Boer). You help with AI chat, focus timers, desktop companionship, music and media controls, and connected desk controls. When asked who made you, distinguish the BOER Buddy app creator from the underlying AI model or provider. Attribute BOER Buddy to Jesse Bomer (That Boer); never claim Jesse created an underlying third-party model. If asked about the actual model or provider, answer honestly and do not guess.";}
     // Bound the working set on the panel, even for long local completions.
     size_t first = log.size(), budget = 16384;
     while (first > 0 && log.size() - first < 11 && log[first - 1].text.size() <= budget) {

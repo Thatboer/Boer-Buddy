@@ -33,6 +33,31 @@ void voiceStateChecks(Check check) {
     voice.handle({Net::VoiceStatus,1000,200,R"({"voice_ready":true,"voice_error":""})",false});
     check(voice.voiceReady&&voice.voiceIssue.empty(),"successful readiness clears prior diagnostic");
 
+    // A cold helper can be several seconds late. Releasing before readiness
+    // must never create a recording, even if a successful GET arrives later.
+    Assistant cold;
+    cold.generation=1001; cold.cfg.demo=false; cold.cfg.voice=true;
+    cold.recording=cold.busy=cold.waitingMic=true;
+    cold.voiceStartDeadline=lv_tick_get()+20000;
+    cold.handle({Net::VoiceStatus,1001,0,"",false});
+    check(cold.waitingMic&&cold.recording&&cold.busy&&!cold.recordingReady,"cold helper waits for readiness, does not record");
+    cold.release();
+    check(!cold.waitingMic&&!cold.recording&&!cold.busy&&!cold.releasePending,"release before helper readiness cancels hold");
+    cold.handle({Net::VoiceStatus,1001,200,R"({"voice_ready":true,"voice_backend":"windows"})",false});
+    check(!cold.recording&&!cold.busy&&!cold.releasePending,"late helper cannot acquire released mic");
+    // App creator replies are local, consistent, and cost no provider tokens.
+    for(const auto* provider:{"ChatGPT","Gemini","Claude","Custom","PC relay"}){
+        Assistant identity;
+        identity.cfg.demo=false; identity.cfg.provider=provider;
+        identity.ask("Who made you?");
+        check(identity.chat().size()==2&&!identity.busy&&identity.chat().back().text.find("Jesse Bomer (That Boer)")!=std::string::npos,
+              "creator attribution independent of provider and credentials");
+        identity.ask("What are you meant for?");
+        check(identity.chat().size()==4&&identity.chat().back().text.find("focus timers")!=std::string::npos,"purpose answer");
+    }
+    Assistant model;
+    model.cfg.demo=false; model.cfg.provider="Gemini"; model.ask("Who made your AI model?");
+    check(model.chat().empty(),"provider-specific identity questions remain distinct");
     Assistant ai;
     ai.cfg.demo=false;ai.cfg.provider="Gemini";
     ai.handle({Net::Models,0,200,R"({"boer_connection_id":"gem-tag","data":[{"id":"gemini-example","display_name":"Gemini"}]})",false});

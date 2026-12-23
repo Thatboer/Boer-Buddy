@@ -1077,7 +1077,7 @@ void modelList() {
 void companion() {
     title("Companion", SettingsPage, true);
 #ifdef _WIN32
-    row(0,"Microphone",cfg.localVoice?"Windows default (automatic)":"External voice service",[]{
+    row(0,"Microphone",cfg.localVoice?"Windows default (automatic)":"External - tap for Windows default",[]{
         if(ai.busy)return;
         cfg.localVoice=true;cfg.voiceSelectionExplicit=true;cfg.voice=true;cfg.wake=false;save();
         ai.resetLink();ai.hostAt=lv_tick_get();Device::startCompanion();refresh();
@@ -1147,11 +1147,11 @@ void companion() {
 #ifndef ARDUINO
     row(4, "PC link", ai.companion
 #ifdef _WIN32
-        + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Mic ready" : " / "+ai.voiceIssue) : "")
+        + (cfg.voice ? (ai.voiceReady ? " / Mic ready" : " / "+ai.voiceIssue) : " / Mic off")
 #endif
         , [] {
 #ifdef _WIN32
-            Device::startCompanion();
+            Device::startCompanion();ai.voiceAt=lv_tick_get();
 #endif
             ai.hostAt = lv_tick_get();
     });

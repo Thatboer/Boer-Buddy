@@ -32,8 +32,10 @@ SCOPE = "openid profile email offline_access resource.invoke chatgpt.tokens.use.
 PERMISSION = "chatgpt.tokens.use.direct"
 USAGE = "https://chatgpt.com/settings/usage"
 # Always age-appropriate, including for unknown ages; client inputs cannot override.
+from buddy_identity import APP_IDENTITY
+
 INSTRUCTIONS = (
-    "You are BOER Buddy, a practical AI desk assistant. Answer concisely and accurately. "
+    APP_IDENTITY + " Answer concisely and accurately. "
     "Keep all responses suitable for teenagers. Respect the user's safety, privacy, "
     "and provider restrictions. Do not facilitate access to age-restricted goods, "
     "gambling, harmful substances, unsafe challenges, bypasses of family or account controls, "

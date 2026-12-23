@@ -6,6 +6,7 @@ from urllib.request import Request, build_opener
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
 from audio import NoRedirect
+from buddy_identity import APP_IDENTITY
 
 
 class Bridge:
@@ -37,9 +38,15 @@ class Bridge:
         data = None
         if client.command == "POST":
             messages = body.get("messages")
-            if not isinstance(messages, list) or not 1 <= len(messages) <= 11:
+            if not isinstance(messages, list):
                 return client.answer(400, {})
-            cleaned = []
+            # Direct custom clients may send the same fixed app identity. Never
+            # accept arbitrary caller-controlled system/developer instructions.
+            if messages and messages[0] == {"role": "system", "content": APP_IDENTITY}:
+                messages = messages[1:]
+            if not 1 <= len(messages) <= 11:
+                return client.answer(400, {})
+            cleaned = [{"role": "system", "content": APP_IDENTITY}]
             for m in messages:
                 if (
                     not isinstance(m, dict)

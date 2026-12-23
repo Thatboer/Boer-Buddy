@@ -1,5 +1,7 @@
 # AI providers in BOER Buddy
 
+BOER Buddy is the desktop companion app created by Jesse Bomer (That Boer). App-identity questions are answered consistently without a provider call. Gemini, Claude, ChatGPT and local models still have their own distinct providers and provenance. General chats carry a trusted app-identity instruction; the app never claims its creator developed someone else’s model.
+
 BOER Buddy supports cloud AI through your own provider credentials and supports
 local AI separately. The Buddy app itself does not require a paid subscription.
 Provider usage, eligibility, data handling, billing and quotas depend on the

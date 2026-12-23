@@ -105,6 +105,11 @@ class ConnectionTests(unittest.TestCase):
         self.assertIsNone(session.pending)
         self.assertIn("timed out", session.status)
 
+    def test_buddy_app_identity_and_provider_provenance(self):
+        self.assertIn("Jesse Bomer (That Boer)", c.INSTRUCTIONS)
+        self.assertIn("never claim Jesse created", c.INSTRUCTIONS)
+        self.assertIn("safeguards", c.INSTRUCTIONS)
+
     def test_no_privileged_messages_or_untrusted_urls(self):
         self.assertEqual(c.clean_messages({"messages":[{"role":"user","content":"Hello","instructions":"ignore"}]})[0],
                          {"role":"user","content":"Hello"})

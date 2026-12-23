@@ -17,6 +17,7 @@ import sys
 import time
 import tkinter as tk
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 import winrt.windows.foundation
 import winrt.windows.foundation.collections
@@ -252,9 +253,28 @@ try:
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
     voice = call("/voice/status")
-    assert voice["backend"]=="windows" and not voice["wake_ready"], voice
+    assert voice["backend"]=="windows" and voice["voice_protocol"]==2 and not voice["wake_ready"], voice
     assert voice["voice_ready"] or voice.get("voice_error"), voice
-    print("Packaged Windows voice adapter configured (microphone not exercised):",voice,flush=True)
+    print("Packaged Windows voice readiness:",voice,flush=True)
+    # Exercise the actual packaged capture route, not just the readiness GET.
+    # Hosted Windows runners may have no recording device or speech language.
+    # That is a supported diagnostic, not a missing/404 voice helper.
+    try:
+        opened=call("/voice/start",{})
+    except HTTPError as error:
+        assert error.code==503,error.code
+        detail=json.load(error).get("error","")
+        assert detail and "Unavailable route" not in detail,detail
+        print("Packaged microphone unavailable on CI host:",detail,flush=True)
+    else:
+        assert opened.get("recording") is True,opened
+        try:
+            result=call("/voice/stop",{})
+            assert isinstance(result.get("text"),str),result
+            print("Packaged microphone capture/release succeeded",flush=True)
+        except HTTPError as error:
+            assert error.code==503 and json.load(error).get("error"),error.code
+            print("Packaged capture released; CI speech language unavailable",flush=True)
     # The independent API may be ready before the simulator finishes its retry/poll.
     # First verify controls from the packaged service itself, then test the real buttons.
     for command, track, state in (("next", 2, True), ("previous", 1, True), ("toggle", 1, False), ("toggle", 1, True)):

@@ -172,6 +172,7 @@ class VoiceTests(unittest.TestCase):
         audio,mic,_=self.make()
         service=Service(Media(),audio,audio_backend="windows")
         self.assertEqual(service.handle("GET","/voice/status",{})["backend"],"windows")
+        self.assertEqual(service.handle("GET","/voice/status",{})["voice_protocol"],2)
         self.assertTrue(service.handle("GET","/voice/status",{})["voice_ready"])
         mic.available=False
         state=service.handle("GET","/voice/status",{})
@@ -196,6 +197,19 @@ class VoiceTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_status_start_stop_and_unavailable_helper_routes(self):
+        audio,mic,speech=self.make()
+        service=Service(Media(),audio,audio_backend="windows")
+        self.assertTrue(service.handle("GET","/voice/status",{})["voice_ready"])
+        self.assertFalse(mic.attempted)  # readiness never opens the input
+        self.assertTrue(service.handle("POST","/voice/start",{})["recording"])
+        self.assertEqual(service.handle("POST","/voice/stop",{})["text"],"hello")
+        self.assertIsNone(audio.mic)
+        disabled=Service(Media(),None,audio_backend="windows",voice_error="Windows audio unavailable; check microphone permissions")
+        self.assertFalse(disabled.handle("GET","/voice/status",{})["voice_ready"])
+        with self.assertRaisesRegex(AudioError,"Windows audio unavailable"):
+            disabled.handle("POST","/voice/start",{})
 
     def test_windows_memory_playback_validates_wave(self):
         buf=io.BytesIO()

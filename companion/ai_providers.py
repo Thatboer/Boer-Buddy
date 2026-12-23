@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from integration_store import ProtectedStore
+from buddy_identity import APP_IDENTITY
 
 NAMES = {"gemini": "Gemini", "claude": "Claude"}
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
@@ -474,11 +475,11 @@ class AIProviderBridge:
             if provider == "gemini":
                 contents = [{"role": "user" if m["role"] == "user" else "model",
                              "parts": [{"text": m["content"]}]} for m in messages]
-                payload = {"contents": contents, "generationConfig": {
+                payload = {"contents": contents, "systemInstruction": {"parts": [{"text": APP_IDENTITY}]}, "generationConfig": {
                     "maxOutputTokens": max_tokens, "candidateCount": 1}}
                 url = GOOGLE + "/models/" + model + ":streamGenerateContent?alt=sse"
             else:
-                payload = {"model": model, "messages": messages,
+                payload = {"model": model, "messages": messages, "system": APP_IDENTITY,
                            "max_tokens": max_tokens, "stream": True}
                 url = ANTHROPIC + "/messages"
             with self._request(provider, key, url, payload) as response:

@@ -371,9 +371,12 @@ class Service:
                 "usb_status": self.usb.status if self.usb else "USB disabled"}
 
     def voice_status(self):
-        details = self.audio.status() if self.audio else {
-            "voice_ready": False, "voice_error": self.voice_error or "Enable PC microphone in companion setup"
-        }
+        try:
+            details = self.audio.status() if self.audio else {
+                "voice_ready": False, "voice_error": self.voice_error or "Enable PC microphone in companion setup"
+            }
+        except Exception:
+            details = {"voice_ready": False, "voice_error": "Audio driver unavailable; check default input and permissions"}
         return dict(details, voice_backend=self.audio_backend if self.audio or self.voice_error else "",
                     wake_ready=bool(self.audio and self.audio.wake_enabled))
 
@@ -442,7 +445,9 @@ class Service:
                 self.chime_lock.release()
         if method == "GET" and route == "/voice/status":
             details = self.voice_status()
-            return dict(details, backend=details["voice_backend"])
+            return dict(details, backend=details["voice_backend"], voice_protocol=2)
+        if not self.audio and method == "POST" and route in ("/voice/start","/voice/stop","/voice/speak"):
+            raise AudioError(self.voice_error or "Enable PC microphone in companion setup")
         if self.audio:
             if method == "GET" and route == "/voice/wake":
                 return {"text": self.audio.wake()}

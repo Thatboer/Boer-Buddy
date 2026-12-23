@@ -35,9 +35,13 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send_json({}, 400)
             return
-        question = data["messages"][-1]["content"]
+        messages = data.get("messages", [])
+        if not messages or messages[0].get("role") != "system" or "Jesse Bomer (That Boer)" not in messages[0].get("content", "") or "never claim Jesse created" not in messages[0].get("content", ""):
+            self.send_json({}, 400)
+            return
+        question = messages[-1]["content"]
         if question == "again":
-            ok = data["messages"][:-1] == [
+            ok = messages[1:-1] == [
                 {"role": "user", "content": "hello"},
                 {"role": "assistant", "content": "Good day"},
             ]
