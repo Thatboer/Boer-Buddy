@@ -172,7 +172,7 @@ class VoiceTests(unittest.TestCase):
         audio,mic,_=self.make()
         service=Service(Media(),audio,audio_backend="windows")
         self.assertEqual(service.handle("GET","/voice/status",{})["backend"],"windows")
-        self.assertEqual(service.handle("GET","/voice/status",{})["voice_protocol"],2)
+        self.assertEqual(service.handle("GET","/voice/status",{})["voice_protocol"],3)
         self.assertTrue(service.handle("GET","/voice/status",{})["voice_ready"])
         mic.available=False
         state=service.handle("GET","/voice/status",{})

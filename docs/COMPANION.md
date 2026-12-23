@@ -84,3 +84,7 @@ Enable **BOER wake events** on the device. The listener runs locally on the PC w
 | POST /v1/chat/completions | Relays a streamed conversation if enabled |
 
 The `Audio` adapter in [audio.py](../companion/audio.py) separates capture, playback and wake detection from the `SpeechServer` HTTP client. The device controller consumes the same events regardless of the audio provider. A future on-board adapter must implement the audio path and validate its own I²S wiring.
+
+## Optional local voice packs
+
+Use the PC Manager Voice tab to install and select Whisper and natural Piper replies without an account. See [Local voice setup](LOCAL-VOICE.md). The helper keeps the chosen microphone source; explicit external voice services can still be configured separately.

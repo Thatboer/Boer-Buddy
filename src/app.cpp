@@ -1079,7 +1079,7 @@ void modelList() {
 void companion() {
     title("Companion", SettingsPage, true);
 #ifdef _WIN32
-    row(0,"Microphone",cfg.localVoice?"Windows default (automatic)":"External - tap for Windows default",[]{
+    row(0,"Microphone",cfg.localVoice?(ai.sttEngine.empty()?"Windows default (automatic)":ai.sttEngine):"External - tap for Windows default",[]{
         if(ai.busy)return;
         cfg.localVoice=true;cfg.voiceSelectionExplicit=true;cfg.voice=true;cfg.wake=false;save();
         ai.resetLink();ai.hostAt=lv_tick_get();Device::startCompanion();refresh();
@@ -1147,13 +1147,15 @@ void companion() {
         });
     });
 #ifndef ARDUINO
-    row(4, "PC link", ai.companion
+    row(4,
 #ifdef _WIN32
-        + (cfg.voice ? (ai.voiceReady ? " / Mic ready" : " / "+ai.voiceIssue) : " / Mic off")
+        "PC Manager / Voice",cfg.voice?(ai.voiceReady?(!ai.voicePackIssue.empty()?ai.voicePackIssue:ai.ttsEngine.empty()?"Mic ready":ai.ttsEngine):ai.voiceIssue):"Voice setup and PC link"
+#else
+        "PC link", ai.companion
 #endif
         , [] {
 #ifdef _WIN32
-            Device::startCompanion();ai.voiceAt=lv_tick_get();
+            Device::startCompanion();ai.voiceAt=lv_tick_get();Device::openIntegrations(true);
 #endif
             ai.hostAt = lv_tick_get();
     });

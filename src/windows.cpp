@@ -245,13 +245,13 @@ bool startCompanion() {
     CloseHandle(pi.hThread);companionProcess=pi.hProcess;
     return true;
 }
-bool openIntegrations() {
+bool openIntegrations(bool voice) {
     wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);
     if(!n||n>=32768)return false;
     std::wstring dir(path,n);auto slash=dir.find_last_of(L"\\/");
     if(slash==std::wstring::npos)return false;dir.resize(slash);
     auto exe=dir+L"\\BOER-Integrations.exe";
-    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",exe.c_str(),nullptr,dir.c_str(),SW_SHOWNORMAL))>32;
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",exe.c_str(),voice?L"--voice":nullptr,dir.c_str(),SW_SHOWNORMAL))>32;
 }
 bool openNetworkSettings() {
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",L"ms-settings:network-status",nullptr,nullptr,SW_SHOWNORMAL))>32;

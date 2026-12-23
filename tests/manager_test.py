@@ -93,7 +93,7 @@ class ManagerTests(unittest.TestCase):
 
     def test_existing_helper_reused_never_launch_duplicate(self):
         helper=HelperManager()
-        with patch("integrations_setup.probe_helper",return_value={"protocol":4,"usb_connected":True,"usb_status":"USB COM4 linked"}),patch("integrations_setup.subprocess.Popen") as launch:
+        with patch("integrations_setup.probe_helper",return_value={"protocol":4,"voice_protocol":3,"usb_connected":True,"usb_status":"USB COM4 linked"}),patch("integrations_setup.subprocess.Popen") as launch:
             self.assertIn("USB COM4 linked",helper.status())
             launch.assert_not_called()
         with patch("integrations_setup.probe_helper",return_value=None),patch("integrations_setup.socket.socket") as sock,patch("integrations_setup.subprocess.Popen") as launch:
@@ -138,7 +138,7 @@ class ManagerTests(unittest.TestCase):
         service=Service(Media())
         service.media.status=Mock()
         result=service.handle("GET","/pc/status",{})
-        self.assertEqual(result,{"protocol":4,"usb_connected":False,"usb_status":"USB disabled"})
+        self.assertEqual(result,{"protocol":4,"voice_protocol":3,"usb_connected":False,"usb_status":"USB disabled"})
         service.media.status.assert_not_called()
         service.usb=Mock(connected=True,status="USB COM4 linked")
         self.assertTrue(service.handle("GET","/pc/status",{})["usb_connected"])

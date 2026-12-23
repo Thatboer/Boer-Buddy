@@ -68,6 +68,8 @@ class HelperManager:
     def status(self):
         state = probe_helper()
         if state is not None:
+            if state.get("voice_protocol")!=3:
+                return "Old PC helper is running. Exit older Buddy and PC Manager, then open this ZIP."
             return "PC link ready • " + str(state.get("usb_status", "USB searching"))[:100]
         if self.process is not None and self.process.poll() is None and time.monotonic() - self.last_start < 25:
             return "Starting PC link…"
@@ -157,7 +159,7 @@ class Manager:
         self.tabs.pack(fill="both", expand=True, padx=10, pady=9)
         self.pages = {}
         for key, title in (("home","Overview"), ("spotify","Spotify"), ("deck","Quick Deck"),
-                           ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen")):
+                           ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen"), ("voice","Voice")):
             f = ttk.Frame(self.tabs, padding=14)
             self.tabs.add(f, text=title)
             self.pages[key] = f
@@ -167,6 +169,7 @@ class Manager:
         self.build_obs()
         self.build_ai()
         self.build_screen()
+        self.build_voice()
         self.tabs.select(self.pages.get(initial, self.pages["home"]))
         if not test:
             root.after(100, self.events_tick)
@@ -321,7 +324,7 @@ class Manager:
         self.text(f, "BOER Buddy is free. The PC link enables Windows media controls and paired CrowPanel features. Spotify native volume, OBS, AI providers and screen awareness are optional.")
         for tab, label in (("spotify","Spotify • connect only for direct volume"), ("deck","Quick Deck • choose tile actions and applications"),
                            ("obs","OBS Studio • configure and test connection"), ("ai","AI providers • choose optional credentials"),
-                           ("screen","Screen awareness • review and approve local captures")):
+                           ("screen","Screen awareness • review and approve local captures"), ("voice","Voice • Whisper and natural offline speech")):
             self.ttk.Button(f, text=label, command=lambda tab=tab: self.tabs.select(self.pages[tab])).pack(fill="x", pady=5)
         self.text(f, "Close this window to keep the manager in your Windows tray. Use the tray menu to reopen or exit.", style="Muted.TLabel")
         r = self.row(f)
@@ -498,6 +501,70 @@ class Manager:
             except Exception: status.set("Could not save screen settings.")
         r=self.row(f);self.btn(r,"Save screen settings",save)
 
+    def build_voice(self):
+        from local_voice import STT, TTS, LocalSpeech, load_selection, save_selection, install, estimated_download, piper_available
+        from audio import AudioError
+        from tkinter import messagebox
+        f=self.pages["voice"]
+        self.title(f,"Natural local voice")
+        self.text(f,"Whisper improves speech recognition, including short requests. Piper offers natural voices. Both run on this PC without a cloud account or GPU. Nothing downloads unless you choose Install & use.")
+        selected=load_selection()
+        stt=self.tk.StringVar(value=STT[selected["stt"]])
+        tts=self.tk.StringVar(value=TTS[selected["tts"]])
+        selectors=[]
+        for label,choice,values in (("Recognition",stt,STT),("Spoken replies",tts,TTS)):
+            row=self.row(f)
+            self.ttk.Label(row,text=label,width=18).pack(side="left")
+            combo=self.ttk.Combobox(row,textvariable=choice,values=list(values.values()),state="readonly",width=41)
+            combo.pack(side="left");selectors.append(combo)
+        status=self.status_line(f,"")
+        def keys():
+            return next(k for k,v in STT.items() if v==stt.get()),next(k for k,v in TTS.items() if v==tts.get())
+        def readiness():
+            current=LocalSpeech().backend_status()
+            recognizer,voice=keys()
+            speech_mb=estimated_download(recognizer,"windows")/1_000_000
+            voice_mb=estimated_download("windows",voice)/1_000_000
+            status.set("Active: "+current["stt_engine"]+" • "+current["tts_engine"]+
+                       (". "+current["voice_pack_error"] if current["voice_pack_error"] else "")+
+                       f"\nRecognition: {speech_mb:.0f} MB · Replies: {voice_mb:.0f} MB pending download. Close this window to leave the PC link running.")
+        def settings_save():
+            if "voice" in self.jobs:return
+            try:
+                save_selection(*keys())
+                readiness()
+            except ValueError as e: status.set(str(e))
+            except Exception: status.set("Could not save local voice settings.")
+        def setup():
+            if "voice" in self.jobs:return
+            recognizer,voice=keys();count=estimated_download(recognizer,voice)
+            if count and not messagebox.askyesno(TITLE,f"Download {count/1_000_000:.0f} MB of verified local voice files? Audio is never uploaded by these engines.",parent=self.root):return
+            def task():
+                try:install(recognizer,voice)
+                except ValueError:raise
+                except Exception:raise ValueError("Voice pack could not download. Check internet and disk space; retry.") from None
+                return "Local voice ready. No model is kept loaded between requests."
+            self.task("voice","Downloading and verifying selected voice packs…",task,status,lambda ok:readiness() if ok else None)
+        def preview():
+            if "voice" in self.jobs:return
+            # Preview an installed selection without altering the active configuration.
+            recognizer,voice=keys()
+            if voice!="windows" and not piper_available(voice):
+                status.set("Install the selected voice first; preview never downloads a model.");return
+            def task():
+                speech=LocalSpeech(selection_override={"stt":recognizer,"tts":voice})
+                try:speech.play_audio(speech.synthesize("Hello! I'm BOER Buddy. Let's make something great."))
+                except Exception:raise ValueError("Could not play voice preview; check Windows sound output.") from None
+                return speech.last_error or "Played the selected voice. Saved voice is unchanged."
+            self.task("voice","Preparing voice preview…",task,status)
+        row=self.row(f)
+        self.btn(row,"Install & use",setup);self.btn(row,"Use selected installed packs",settings_save)
+        row=self.row(f)
+        self.btn(row,"Preview selected voice",preview);self.btn(row,"Check status",readiness)
+        self.text(f,"Windows speech remains available. Local pack files use the current Windows user's AppData. Whisper uses up to four CPU threads during transcription; Piper runs only when talking.",style="Muted.TLabel")
+        for combo in selectors:combo.bind("<<ComboboxSelected>>",lambda *_:readiness())
+        readiness()
+
 
 def single_instance():
     """A second launch signals the existing manager to reveal its window."""
@@ -535,6 +602,7 @@ def main():
     group=parser.add_mutually_exclusive_group()
     group.add_argument("--spotify", action="store_true")
     group.add_argument("--obs", action="store_true")
+    group.add_argument("--voice", action="store_true")
     group.add_argument("--self-test",action="store_true",help="Check packaged UI dependencies without services or accounts")
     args=parser.parse_args()
     if sys.platform!="win32":
@@ -561,7 +629,7 @@ def main():
         return 0
     mutex, wake_event=instance
     root=tk.Tk()
-    Manager(root,initial="spotify" if args.spotify else "obs" if args.obs else "",wake_event=wake_event)
+    Manager(root,initial="spotify" if args.spotify else "obs" if args.obs else "voice" if args.voice else "",wake_event=wake_event)
     root.mainloop()
     import ctypes
     ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(wake_event))

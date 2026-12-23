@@ -20,7 +20,7 @@ struct Assistant {
     bool screenPending=false;unsigned screenExpiry=0,screenRequestId=0x40000000u;
     std::string screenHandle,screenPreviewData,screenAnswer,screenIssue;
     void screenCapture();void screenAsk(const std::string&);void screenDiscard();
-    std::string voiceIssue="Checking microphone";
+    std::string voiceIssue="Checking microphone",sttEngine,ttsEngine,voicePackIssue;
     bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
     bool mediaPending = false, voiceChecking=false, releasePending=false, waitingMic=false;
     unsigned stopAt=0,stopDeadline=0,voiceStartDeadline=0;

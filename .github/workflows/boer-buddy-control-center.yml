@@ -82,6 +82,7 @@ jobs:
           python tests/chatgpt_connection_test.py -v
           python tests/companion_test.py
           python tests/voice_test.py
+          python tests/local_voice_test.py
           python tests/integrations_test.py
           python tests/ai_providers_test.py
           python tests/manager_test.py
@@ -121,6 +122,7 @@ jobs:
           Copy-Item docs/USB-LINK.md package/
           Copy-Item docs/GETTING-STARTED.md package/
           Copy-Item docs/VIDEO-REVIEW.md package/
+          Copy-Item docs/LOCAL-VOICE.md package/
           @'
           BOER Buddy - Voice and Media Windows Preview
           1. Extract everything to one folder.
@@ -136,7 +138,7 @@ jobs:
           Music works independently of the AI demo mode. Keep BOER-PC.exe alongside the simulator. The simulator uses a separate loopback-only port 8768 for music and built-in Windows voice.
           Screen awareness: enable on-demand local-only capture in PC manager, review the frame on Buddy, then send to your chosen loopback vision model. No automatic screenshots. Gemini and Claude need separate API keys configured on PC; their API limits/billing are independent.
           Voice: hold to talk uses the default Windows microphone in Live mode; wait for Listening while the helper starts. Releasing during startup cancels the hold. If a previously configured external helper is unavailable, Settings > Voice & PC link > Microphone restores Windows default. Close old BOER helper/tray processes and extract the entire current ZIP if the helper is not starting. Windows desktop microphone permission and a Windows speech language are required. Settings > Voice & PC link shows diagnostics.
-          Wake detection requires an external speech companion with a wake model. Demo mode never records.
+          For better speech: open BOER-Integrations.exe > Voice. Choose Whisper Base English and John or LJ Speech, then Install & use; the selected model files download once (about 150 MB for Whisper and one voice). They run locally on CPU without an account. Windows speech remains available. Wake detection requires an external speech companion with a wake model. Demo mode never records.
           The simulator-owned helper stops when the simulator exits; a standalone PC manager keeps its own helper until exited. Any old helper on port 8767 can be closed separately.
           The helper uses official authorization, Windows encrypted storage, and local-only relay.
           ChatGPT account eligibility and permission apply; Gemini and Claude keys are separate. Under 18: parent or guardian consent required.
@@ -149,6 +151,17 @@ jobs:
         run: |
           $p = Start-Process -FilePath (Resolve-Path package/BOER-Integrations.exe) -ArgumentList "--self-test" -PassThru -Wait
           if ($p.ExitCode -ne 0) { throw "Packaged PC manager self-test failed" }
+      - name: Verify installed neural voice packs through packaged executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          # Explicit CI-only downloads, isolated from normal app settings and not included in package.
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP "boer-voice-fixture"
+          New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
+          python tests/local_voice_test.py --install-real
+          & (Resolve-Path package/BOER-PC.exe) --voice-self-test
+          if ($LASTEXITCODE -ne 0) { throw "Packaged offline voice self-test failed" }
       - name: Test actual Windows media sessions through packaged simulator
         shell: pwsh
         run: |

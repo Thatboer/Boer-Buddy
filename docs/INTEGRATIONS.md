@@ -41,3 +41,7 @@ The **AI** tab accepts supported provider keys and checks the account with a rea
 Spotify tokens, OBS credentials, provider keys, screen settings and PC-managed deck layouts are protected by Windows user-scoped DPAPI in the current account's local app data. Other Windows user accounts cannot use them. No Spotify secrets or OBS passwords are included in source control. OAuth callback is temporary and loopback-only; Spotify tokens are sent only to fixed HTTPS Spotify endpoints. The paired PC listener must also have the existing pairing key and opt-in to fixed deck actions where applicable.
 
 These integrations are optional. Offline visual features, focus, and Windows media transport remain independent. Automated tests use simulated Spotify responses and an isolated local WebSocket server. Real account and OBS playback/streaming require user-level consent and have not been exercised by the automated build.
+
+## Local voice
+
+Open the Voice tab to choose offline Whisper recognition and a natural Piper voice. Installation is explicit, models are validated and remain on your PC, and the model subprocesses exit after each utterance. [Setup, model sizes, and licenses](LOCAL-VOICE.md).

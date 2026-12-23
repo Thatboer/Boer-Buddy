@@ -1,0 +1,115 @@
+"""Explicit download and offline voice tests. No mic or provider account required."""
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import wave
+import zipfile
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"companion"))
+import local_voice as m
+from audio import AudioError, RATE
+
+class Reply(io.BytesIO):
+    def geturl(self):return "https://test.example/model"
+class LocalVoiceTests(unittest.TestCase):
+    def test_sha_and_length_and_redirect_validation(self):
+        good=b"test model"
+        spec=("model","https://official.example/model",len(good),hashlib.sha256(good).hexdigest())
+        with tempfile.TemporaryDirectory() as tmp:
+            dest=Path(tmp)/"model"
+            m.download_file(spec,dest,lambda *_a,**_k:Reply(good))
+            self.assertEqual(dest.read_bytes(),good);dest.unlink()
+            for bad in (b"not model",good+b"x"):
+                with self.assertRaises(ValueError):
+                    m.download_file(spec,dest,lambda *_a,**_k:Reply(bad))
+                self.assertFalse(dest.exists())
+            class Insecure(Reply):
+                def geturl(self):return "http://test.example/model"
+            with self.assertRaises(ValueError):m.download_file(spec,dest,lambda *_a,**_k:Insecure(good))
+            self.assertFalse(dest.exists())
+
+    def test_archive_rejects_traversal_and_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);archive=root/"bad.zip"
+            for name in ("../unsafe.exe","C:/unsafe.exe","/unsafe.exe"):
+                with zipfile.ZipFile(archive,"w") as z:z.writestr(name,b"malicious")
+                with self.assertRaises(ValueError):m.extract_archive(archive,root/"out")
+            self.assertFalse((root/"unsafe.exe").exists())
+            info=zipfile.ZipInfo("symlink");info.external_attr=(0o120777 << 16)
+            with zipfile.ZipFile(archive,"w") as z:z.writestr(info,b"../target")
+            with self.assertRaises(ValueError):m.extract_archive(archive,root/"out")
+
+    def test_settings_default_no_network_and_missing_pack(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(m,"download_file") as download:
+            root=Path(tmp)
+            self.assertEqual(m.load_selection(root),{"stt":"windows","tts":"windows"})
+            speech=m.LocalSpeech(root,windows=Mock())
+            self.assertEqual(speech.backend_status()["stt_engine"],"Windows speech")
+            self.assertEqual(speech.transcribe(b"\0\0"*RATE),"")
+            self.assertEqual(m.estimated_download("whisper","john",root),m.WHISPER[2]+m.WHISPER_MODEL[2]+m.PIPER[2]+sum(x[2] for x in m.voice_files("john")))
+            with self.assertRaisesRegex(ValueError,"Install Whisper"):m.save_selection("whisper","windows",root)
+            with self.assertRaises(ValueError):m.save_selection("arbitrary","windows",root)
+            self.assertEqual(m.save_selection("windows","windows",root),m.load_selection(root))
+            download.assert_not_called()
+
+    def test_whisper_uses_wav_stdin_cpu_and_no_download(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(m,"download_file") as download:
+            root=Path(tmp);exe=root/"whisper-cli.exe"
+            runner=Mock(return_value=Mock(stdout=b"  Who made you? \n"))
+            speech=m.LocalSpeech(root,windows=Mock(),runner=runner)
+            with patch.object(speech,"selection",return_value={"stt":"whisper","tts":"windows"}),patch.object(m,"whisper_available",return_value=True),patch.object(m,"_engine_ready",return_value=True),patch.object(m,"_exe",return_value=exe),patch.object(m,"_valid_file",return_value=True):
+                samples=(b"\x00\x03\x00\xfd")*(RATE//2)
+                self.assertEqual(speech.transcribe(samples),"Who made you?")
+                args=runner.call_args.args[0];cfg=runner.call_args.kwargs
+                self.assertIn("-ng",args);self.assertEqual(args[args.index("-f")+1],"-")
+                self.assertEqual(args[args.index("-l")+1],"en")
+                self.assertLessEqual(int(args[args.index("-t")+1]),4)
+                with wave.open(io.BytesIO(cfg["input"]),"rb") as w:
+                    self.assertEqual(w.getframerate(),RATE)
+                    self.assertEqual(w.readframes(RATE),samples)
+                self.assertEqual(speech.transcribe(b"\0\0"*RATE),"")
+                self.assertEqual(runner.call_count,1)
+                runner.side_effect=subprocess.TimeoutExpired("whisper",38)
+                with self.assertRaisesRegex(AudioError,"Whisper unavailable"):speech.transcribe(samples)
+            download.assert_not_called()
+
+    def test_missing_neural_voice_falls_back_with_diagnostic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            windows=Mock();windows.synthesize.return_value=b"windows-wav"
+            speech=m.LocalSpeech(Path(tmp),windows=windows)
+            with patch.object(speech,"selection",return_value={"stt":"windows","tts":"john"}):
+                self.assertEqual(speech.synthesize("test"),b"windows-wav")
+                self.assertIn("using Windows voice",speech.last_error)
+            windows.synthesize.assert_called_once_with("test")
+
+    def test_explicit_engine_install_and_verified_marker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            data=io.BytesIO()
+            with zipfile.ZipFile(data,"w") as z:z.writestr("bin/test.exe",b"fake engine")
+            archive=data.getvalue()
+            spec=("fixture","https://test.example/archive",len(archive),hashlib.sha256(archive).hexdigest())
+            with patch.object(m,"download_file",side_effect=lambda s,d: d.write_bytes(archive)):
+                m._install_engine(root,spec,"test.exe")
+                self.assertTrue(m._engine_ready(root,spec,"test.exe",True))
+                (root/"fixture/bin/test.exe").write_bytes(b"changed")
+                self.assertFalse(m._engine_ready(root,spec,"test.exe",True))
+                m._install_engine(root,spec,"test.exe")
+                self.assertTrue(m._engine_ready(root,spec,"test.exe",True))
+
+if __name__=="__main__":
+    if "--install-real" in sys.argv:
+        # Explicit, authorized CI setup; the packaged executable runs separately.
+        for voice in ("john","ljspeech"):m.install("whisper",voice)
+        print("Installed and verified Whisper and two TTS voices.",flush=True)
+    elif "--real" in sys.argv:
+        m.self_test()
+    else:
+        unittest.main()

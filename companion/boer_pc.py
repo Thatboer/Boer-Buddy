@@ -24,6 +24,7 @@ import psutil
 from bridge import Bridge
 from artwork import panel_artwork, MAX_IMAGE_BYTES
 from windows_speech import WindowsSpeech
+from local_voice import LocalSpeech
 from app_volume import executable_for_source
 from spotify_player import SpotifyVolume
 from obs_control import OBSControl, OBSError, COMMANDS as OBS_COMMANDS, open_obs
@@ -366,7 +367,7 @@ class Service:
         psutil.cpu_percent()
 
     def pc_status(self):
-        return {"protocol": 4,
+        return {"protocol": 4, "voice_protocol": 3,
                 "usb_connected": bool(self.usb and self.usb.connected),
                 "usb_status": self.usb.status if self.usb else "USB disabled"}
 
@@ -377,6 +378,8 @@ class Service:
             }
         except Exception:
             details = {"voice_ready": False, "voice_error": "Audio driver unavailable; check default input and permissions"}
+        if self.audio and hasattr(getattr(self.audio,"server",None),"backend_status"):
+            details.update(self.audio.server.backend_status())
         return dict(details, voice_backend=self.audio_backend if self.audio or self.voice_error else "",
                     wake_ready=bool(self.audio and self.audio.wake_enabled))
 
@@ -445,7 +448,7 @@ class Service:
                 self.chime_lock.release()
         if method == "GET" and route == "/voice/status":
             details = self.voice_status()
-            return dict(details, backend=details["voice_backend"], voice_protocol=2)
+            return dict(details, backend=details["voice_backend"], voice_protocol=3)
         if not self.audio and method == "POST" and route in ("/voice/start","/voice/stop","/voice/speak"):
             raise AudioError(self.voice_error or "Enable PC microphone in companion setup")
         if self.audio:
@@ -563,7 +566,8 @@ if __name__ == "__main__":
     p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
     p.add_argument("--deck-apps", action="store_true", help="Allow local enrolled PC shortcuts and fixed OBS actions")
     p.add_argument("--usb-port", default="auto" if sys.platform == "win32" else "off", help="USB CrowPanel port: auto, off, or COMx")
-    p.add_argument("--windows-voice", action="store_true", help="Use installed Windows speech and the default microphone")
+    p.add_argument("--windows-voice", action="store_true", help="Use local selected voice backend and the default microphone")
+    p.add_argument("--voice-self-test", action="store_true", help="Test explicitly preinstalled voice packs without microphone or network")
     p.add_argument("--vlc-port", type=int, default=0)
     p.add_argument(
         "--speech", help="Enable PC audio with this OpenAI-compatible API base"
@@ -578,6 +582,9 @@ if __name__ == "__main__":
         "--wake-model", help="Path to a local Vosk English model. Requires --speech"
     )
     args = p.parse_args()
+    if args.voice_self_test:
+        from local_voice import self_test
+        self_test();sys.exit(0)
     host = ipaddress.IPv4Address(args.bind)
     allowed = {"127.0.0.1"}
     panel_key = ""
@@ -605,7 +612,7 @@ if __name__ == "__main__":
     voice_error = ""
     if args.windows_voice:
         try:
-            audio = Audio(WindowsSpeech())
+            audio = Audio(LocalSpeech())
         except Exception as error:
             voice_error = "Windows audio unavailable; check microphone permissions"
             print("Windows audio initialization unavailable:", type(error).__name__, file=sys.stderr, flush=True)

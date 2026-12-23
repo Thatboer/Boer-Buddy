@@ -24,7 +24,7 @@ namespace Device {
 bool chatgptConnect();
 bool startCompanion();
 bool openNetworkSettings();
-bool openIntegrations();
+bool openIntegrations(bool voice=false);
 std::string chooseApplication();
 // Captures the primary display into an in-memory JPEG and matching RGB565 preview.
 bool captureScreen(std::vector<uint16_t>& preview,std::string& image);

@@ -117,6 +117,7 @@ class Audio:
         self.mic = None
         self.input_error = ""
         self.probe_result = None
+        self.probe_signature = None
         self.probe_at = 0
         self.probing = False
         self.playing = False
@@ -186,17 +187,23 @@ class Audio:
     def _device_args(device_id):
         return {} if device_id is None else {"device": device_id}
 
-    def _probe_speech(self):
+    def _probe_speech(self, signature=None):
         # Installed speech language/voice checks can take seconds. Never block
         # the media polling thread or acquire the physical microphone to check.
         try:
             probe = self.server.probe()
             issue = "" if probe.get("recognizers") else "Install a Windows speech language"
+        except AudioError as error:
+            issue = str(error)
         except Exception:
             issue = "Windows speech unavailable; check speech language"
         with self.status_lock:
-            self.probe_result, self.probing = issue, False
-            self.probe_at = time.monotonic() + 30
+            self.probing=False
+            if signature==self.probe_signature:
+                self.probe_result=issue
+                self.probe_at = time.monotonic() + 30
+            else:
+                self.probe_at=0
 
     def status(self):
         try:
@@ -217,10 +224,13 @@ class Audio:
         # but allow another try without requiring restart.
         error = self.input_error
         if hasattr(self.server, "probe"):
+            signature=tuple(sorted(self.server.selection().items())) if hasattr(self.server,"selection") else None
             with self.status_lock:
+                if signature!=self.probe_signature:
+                    self.probe_signature=signature;self.probe_result=None;self.probe_at=0
                 if not self.probing and time.monotonic() >= self.probe_at:
                     self.probing = True
-                    threading.Thread(target=self._probe_speech, daemon=True).start()
+                    threading.Thread(target=self._probe_speech, args=(signature,), daemon=True).start()
                 if self.probe_result is None:
                     return {"voice_ready": True, "voice_error": error, "voice_checking": True}
                 if self.probe_result:

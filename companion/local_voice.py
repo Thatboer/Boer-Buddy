@@ -1,0 +1,342 @@
+"""Optional local Windows voice packs; pinned downloads, offline inference, no resident model."""
+from __future__ import annotations
+
+from array import array
+import hashlib
+import io
+import json
+import math
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import time
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+import wave
+import zipfile
+
+from audio import AudioError, MAX_SECONDS, RATE
+from windows_speech import WindowsSpeech
+
+WHISPER_RELEASE = "https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.3/whisper-bin-x64.zip"
+PIPER_RELEASE = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip"
+HF_WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en-q5_1.bin"
+HF_VOICES = "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_US/"
+STT = {"windows": "Windows speech (built-in)", "whisper": "Whisper Base English (local)"}
+TTS = {"windows": "Windows voice (built-in)", "john": "John · US male (Piper)", "ljspeech": "LJ Speech · US female (Piper)"}
+# Source releases and model cards are documented in docs/LOCAL-VOICE.md.
+# Sizes and SHA-256 pins protect the complete archives/files, including config and card.
+WHISPER = ("whisper-1.8.3", WHISPER_RELEASE, 3968674, "d824b1e37599f882b396e73f1ee0bfd5d0529f700314c48311dcbd00b803321d")
+PIPER = ("piper-2023.11.14-2", PIPER_RELEASE, 22477236, "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea")
+WHISPER_MODEL = ("ggml-base.en-q5_1.bin", HF_WHISPER, 59721011, "4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f")
+VOICE_PINS = {
+    "john": ((63531379, "789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988"),
+             (4965, "af60f177b6b550f3d7a302720c0fb89e7f94a82b5dca464775ef63b1c69ba09a"),
+             (498, "a056da65cd70dcbda96fc3420fe8d3442dbf3c8b75f49cdf800a715b42e299d1")),
+    "ljspeech": ((63531379, "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22"),
+                 (4972, "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"),
+                 (517, "fbee1529c89d36b3fe76d7e9f3f832dce17f44900a52d76a9bda735654766b4d")),
+}
+
+def voice_root():
+    local = os.environ.get("LOCALAPPDATA")
+    return (Path(local) if local else Path.home() / "AppData/Local") / "BOER-AI" / "voice-packs"
+
+def validate_selection(stt, tts):
+    if stt not in STT or tts not in TTS:
+        raise ValueError("Choose a listed microphone and voice backend")
+    return {"stt": stt, "tts": tts}
+
+def load_selection(root=None):
+    path = Path(root or voice_root()) / "selection.json"
+    try:
+        if path.stat().st_size > 4096:
+            raise ValueError("Invalid voice config")
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return validate_selection(obj["stt"], obj["tts"])
+    except FileNotFoundError:
+        return {"stt": "windows", "tts": "windows"}
+    except Exception:
+        # Broken local settings must never prevent the default microphone.
+        return {"stt": "windows", "tts": "windows"}
+
+def save_selection(stt, tts, root=None):
+    choices = validate_selection(stt, tts)
+    base = Path(root or voice_root()); base.mkdir(parents=True, exist_ok=True)
+    if stt == "whisper" and not whisper_available(base):
+        raise ValueError("Install Whisper first, then save")
+    if tts != "windows" and not piper_available(tts, base):
+        raise ValueError("Install the selected neural voice first, then save")
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=base, delete=False) as f:
+        tmp = Path(f.name)
+        json.dump(choices, f)
+    try:
+        os.replace(tmp, base / "selection.json")
+    finally:
+        tmp.unlink(missing_ok=True)
+    return choices
+
+def voice_files(voice):
+    if voice not in VOICE_PINS:
+        raise ValueError("Unknown neural voice")
+    model = f"en_US-{voice}-medium.onnx"
+    return [(name, HF_VOICES + voice + "/medium/" + name, n, sha)
+            for name,(n,sha) in zip((model, model+".json","MODEL_CARD"), VOICE_PINS[voice])]
+
+def hash_file(path):
+    h = hashlib.sha256()
+    with open(path,"rb") as f:
+        while block := f.read(1 << 20):
+            h.update(block)
+    return h.hexdigest()
+
+def download_file(spec, dest, opener=urlopen):
+    """Only an explicit installer calls this. No model loading ever downloads."""
+    _,url,size,digest=spec
+    if urlsplit(url).scheme != "https":
+        raise ValueError("Voice pack requires HTTPS")
+    dest = Path(dest)
+    h=hashlib.sha256(); total=0; deadline=time.monotonic()+600
+    try:
+        with opener(Request(url, headers={"User-Agent":"BOER-Buddy/Voice-Pack"}),timeout=30) as r, dest.open("xb") as out:
+            if urlsplit(r.geturl()).scheme != "https":
+                raise ValueError("Voice-pack download redirected away from HTTPS")
+            while block:=r.read(1<<16):
+                total += len(block)
+                if total>size or time.monotonic()>deadline:
+                    raise ValueError("Voice-pack download exceeded its limit")
+                h.update(block);out.write(block)
+        if total != size or h.hexdigest()!=digest:
+            raise ValueError("Voice-pack checksum failed; retry later")
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+
+def extract_archive(archive, target):
+    """Reject traversal, links, duplicates and implausibly large extraction."""
+    total=0;seen=set()
+    with zipfile.ZipFile(archive) as z:
+        for info in z.infolist():
+            path=PurePosixPath(info.filename.replace("\\","/"))
+            if (path.is_absolute() or ".." in path.parts or not path.parts or
+                any(":" in p or p.endswith((" ",".")) for p in path.parts) or
+                stat.S_ISLNK(info.external_attr >> 16)):
+                raise ValueError("Unsafe voice-pack archive")
+            key=str(path).lower()
+            if key in seen: raise ValueError("Duplicate voice-pack file")
+            seen.add(key)
+            total+=info.file_size
+            if total>150*1024*1024: raise ValueError("Voice-pack archive too large")
+            dest=target.joinpath(*path.parts)
+            if info.is_dir():
+                dest.mkdir(parents=True,exist_ok=True);continue
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with z.open(info) as src, dest.open("xb") as out: shutil.copyfileobj(src,out,1<<16)
+
+def _exe(dirpath,name):
+    try:
+        paths=list(Path(dirpath).rglob(name))
+        return paths[0] if len(paths)==1 and paths[0].is_file() else None
+    except OSError: return None
+
+def _valid_file(path,spec,verify=False):
+    try:
+        return path.is_file() and path.stat().st_size==spec[2] and (not verify or hash_file(path)==spec[3])
+    except OSError: return False
+
+def _engine_ready(root,spec,exe,verify=False):
+    directory=root/spec[0]
+    try:
+        marker=json.loads((directory/".installed.json").read_text(encoding="utf-8"))
+        relative=marker.get("executable","")
+        path=PurePosixPath(relative)
+        ready=(marker.get("archive_sha256")==spec[3] and relative and not path.is_absolute() and ".." not in path.parts and path.name==exe and directory.joinpath(*path.parts).is_file())
+        if ready and verify:
+            current={p.relative_to(directory).as_posix():hash_file(p) for p in directory.rglob("*") if p.is_file() and p.suffix.lower() in (".exe",".dll")}
+            ready=bool(current) and current==marker.get("binary_hashes")
+        return ready
+    except (OSError,ValueError,TypeError,AttributeError): return False
+
+def whisper_available(root=None):
+    base=Path(root or voice_root())
+    return _engine_ready(base,WHISPER,"whisper-cli.exe") and _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL)
+
+def piper_available(voice,root=None):
+    base=Path(root or voice_root())
+    if voice not in VOICE_PINS:return False
+    return _engine_ready(base,PIPER,"piper.exe") and all(
+        _valid_file(base/"voices"/voice/spec[0],spec) for spec in voice_files(voice))
+
+def _install_engine(root,spec,exe):
+    if _engine_ready(root,spec,exe,True): return
+    with tempfile.TemporaryDirectory(prefix=".install-",dir=root) as work:
+        stage=Path(work); archive=stage/"download.zip"; data=stage/"contents";data.mkdir()
+        download_file(spec,archive);extract_archive(archive,data)
+        executable=_exe(data,exe)
+        if not executable:raise ValueError("Voice-pack executable missing")
+        binary_hashes={p.relative_to(data).as_posix():hash_file(p) for p in data.rglob("*") if p.is_file() and p.suffix.lower() in (".exe",".dll")}
+        (data/".installed.json").write_text(json.dumps({"archive_sha256":spec[3],"executable":executable.relative_to(data).as_posix(),"binary_hashes":binary_hashes}),encoding="utf-8")
+        dest=root/spec[0]
+        if dest.exists():
+            if _engine_ready(root,spec,exe,True):return
+            # Preserve an interrupted/corrupt old install, never overwrite arbitrary files.
+            backup=root/(spec[0]+".old-"+str(time.time_ns()))
+            os.replace(dest,backup)
+        os.replace(data,dest)
+
+def _install_file(folder,spec):
+    folder.mkdir(parents=True,exist_ok=True)
+    dest=folder/spec[0]
+    if _valid_file(dest,spec,True):return
+    with tempfile.TemporaryDirectory(prefix=".install-",dir=folder) as work:
+        source=Path(work)/spec[0];download_file(spec,source)
+        os.replace(source,dest)
+
+def install(stt,tts,root=None):
+    validate_selection(stt,tts)
+    base=Path(root or voice_root());base.mkdir(parents=True,exist_ok=True)
+    if stt=="whisper":
+        _install_engine(base,WHISPER,"whisper-cli.exe");_install_file(base/"models",WHISPER_MODEL)
+    if tts!="windows":
+        _install_engine(base,PIPER,"piper.exe")
+        for spec in voice_files(tts):_install_file(base/"voices"/tts,spec)
+    return save_selection(stt,tts,base)
+
+def estimated_download(stt,tts,root=None):
+    base=Path(root or voice_root());n=0
+    if stt=="whisper":
+        if not _engine_ready(base,WHISPER,"whisper-cli.exe"):n+=WHISPER[2]
+        if not _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL):n+=WHISPER_MODEL[2]
+    if tts!="windows":
+        if not _engine_ready(base,PIPER,"piper.exe"):n+=PIPER[2]
+        for spec in voice_files(tts):
+            if not _valid_file(base/"voices"/tts/spec[0],spec):n+=spec[2]
+    return n
+
+def wave_bytes(samples):
+    out=io.BytesIO()
+    with wave.open(out,"wb") as w:
+        w.setparams((1,2,RATE,0,"NONE",""));w.writeframes(samples)
+    return out.getvalue()
+
+def has_signal(samples):
+    # Refuse sub-quarter-second input and near-silence to reduce hallucinations.
+    if len(samples)<RATE//2 or len(samples)%2:return False
+    values=array("h");values.frombytes(samples)
+    win=RATE//50;voiced=0
+    for i in range(0,len(values),win):
+        chunk=values[i:i+win]
+        if chunk and sum(v*v for v in chunk)/len(chunk)>=60*60 and max(abs(v) for v in chunk)>=180:
+            voiced+=1
+            if voiced>=4:return True
+    return False
+
+def clean_transcript(text):
+    text=" ".join(text.split())
+    # Common non-speech tags are not user commands.
+    if re.fullmatch(r"[\[(].+[\])]",text):return ""
+    return text[:768]
+
+class LocalSpeech:
+    """Same Speech interface as WindowsSpeech; model subprocesses exit after use."""
+    def __init__(self,root=None,windows=None,runner=subprocess.run,selection_override=None):
+        self.root=Path(root or voice_root());self.windows=windows or WindowsSpeech();self.run=runner
+        self.selection_override=validate_selection(**selection_override) if selection_override is not None else None
+        self.last_error=""
+
+    def selection(self): return self.selection_override or load_selection(self.root)
+    def backend_status(self):
+        cfg=self.selection()
+        stt=("Whisper Base English" if whisper_available(self.root) else "Whisper unavailable") if cfg["stt"]=="whisper" else "Windows speech"
+        tts=TTS[cfg["tts"]].replace(" · "," / ") if cfg["tts"]!="windows" and piper_available(cfg["tts"],self.root) else "Windows voice"
+        issue="Local voice pack incomplete; open PC Manager Voice" if ((cfg["stt"]=="whisper" and stt=="Whisper unavailable") or (cfg["tts"]!="windows" and tts=="Windows voice")) else self.last_error
+        return {"stt_engine":stt,"tts_engine":tts,"voice_pack_error":issue}
+
+    def probe(self):
+        cfg=self.selection()
+        if cfg["stt"]=="whisper":
+            if not whisper_available(self.root):raise AudioError("Whisper pack incomplete; reinstall in PC Manager Voice")
+            return {"recognizers":["en-US"],"voices":[]}
+        return self.windows.probe()
+
+    def transcribe(self,samples):
+        if not 0<len(samples)<=RATE*MAX_SECONDS*2 or len(samples)%2:
+            raise AudioError("Invalid recording length")
+        if not has_signal(samples):return ""
+        cfg=self.selection()
+        if cfg["stt"]!="whisper":
+            return self.windows.transcribe(samples)
+        if not whisper_available(self.root) or not _engine_ready(self.root,WHISPER,"whisper-cli.exe",True) or not _valid_file(self.root/"models"/WHISPER_MODEL[0],WHISPER_MODEL,True):
+            raise AudioError("Whisper pack incomplete or corrupt; reinstall in PC Manager Voice or select Windows speech")
+        exe=_exe(self.root/WHISPER[0],"whisper-cli.exe");model=self.root/"models"/WHISPER_MODEL[0]
+        try:
+            result=self.run([str(exe),"-m",str(model),"-f","-","-l","en","-t",str(min(4,os.cpu_count() or 1)),
+                "-ng","-np","-nt","-nf"],input=wave_bytes(samples),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                cwd=exe.parent,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),timeout=38,check=True)
+            self.last_error=""
+            return clean_transcript(result.stdout.decode("utf-8",errors="replace"))
+        except Exception as error:
+            self.last_error="Whisper unavailable; retry or choose Windows speech in PC Manager"
+            raise AudioError(self.last_error) from error
+
+    def synthesize(self,text):
+        cfg=self.selection();chosen=cfg["tts"]
+        if chosen=="windows":return self.windows.synthesize(text)
+        if not piper_available(chosen,self.root) or not _engine_ready(self.root,PIPER,"piper.exe",True) or not all(_valid_file(self.root/"voices"/chosen/spec[0],spec,True) for spec in voice_files(chosen)):
+            self.last_error="Neural voice unavailable; using Windows voice"
+            return self.windows.synthesize(text)
+        exe=_exe(self.root/PIPER[0],"piper.exe")
+        model=self.root/"voices"/chosen/voice_files(chosen)[0][0]
+        try:
+            with tempfile.TemporaryDirectory(prefix="boer-speech-") as folder:
+                output=Path(folder)/"spoken.wav"
+                # TTS output is a short-lived local WAV; microphone input is never written.
+                self.run([str(exe),"--model",str(model),"--config",str(model)+".json","--output_file",str(output)],
+                    input=(" ".join(text[:400].split())+"\n").encode("utf-8"),stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                    cwd=exe.parent,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),timeout=38,check=True)
+                if not 44<=output.stat().st_size<=12*1024*1024:raise ValueError("Invalid speech output")
+                data=output.read_bytes()
+            with wave.open(io.BytesIO(data),"rb") as src:
+                if src.getsampwidth()!=2 or src.getnchannels() not in (1,2) or not src.getnframes():
+                    raise ValueError("Invalid neural WAV")
+            self.last_error=""
+            return data
+        except Exception:
+            self.last_error="Neural voice failed; using Windows voice"
+            return self.windows.synthesize(text)
+
+    def play_audio(self,data):return self.windows.play_audio(data)
+
+
+def self_test(root=None):
+    """Offline after explicit CI install, use synthesized fixture only (no mic)."""
+    import audioop
+    base=Path(root or voice_root())
+    previous=load_selection(base)
+    phrase="Who made you? I am asking about my desktop companion."
+    outputs=[]
+    try:
+        for voice in ("john","ljspeech"):
+            save_selection("whisper",voice,base)
+            engine=LocalSpeech(base)
+            started=time.monotonic()
+            data=engine.synthesize(phrase)
+            assert not engine.last_error,engine.last_error
+            with wave.open(io.BytesIO(data),"rb") as w:
+                count=w.getnframes();rate=w.getframerate();channels=w.getnchannels()
+                assert count>rate and channels==1 and w.getsampwidth()==2
+                samples=w.readframes(count)
+            outputs.append(hashlib.sha256(data).hexdigest())
+            pcm,_=audioop.ratecv(samples,2,1,rate,RATE,None)
+            text=engine.transcribe(pcm)
+            normalized=" ".join(re.findall(r"[a-z]+",text.lower()))
+            assert "who made you" in normalized, f"Unexpected transcript for {voice}: {text!r}"
+            assert engine.transcribe(b"\0\0"*RATE)==""
+            print(f"PASS local {voice} TTS -> Whisper transcript {text!r}; {time.monotonic()-started:.2f}s",flush=True)
+        assert outputs[0]!=outputs[1],"Two selected voices must produce different audio"
+    finally:
+        save_selection(**previous,root=base)

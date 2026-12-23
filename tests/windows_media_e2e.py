@@ -253,7 +253,7 @@ try:
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
     voice = call("/voice/status")
-    assert voice["backend"]=="windows" and voice["voice_protocol"]==2 and not voice["wake_ready"], voice
+    assert voice["backend"]=="windows" and voice["voice_protocol"]==3 and not voice["wake_ready"], voice
     assert voice["voice_ready"] or voice.get("voice_error"), voice
     print("Packaged Windows voice readiness:",voice,flush=True)
     # Exercise the actual packaged capture route, not just the readiness GET.
