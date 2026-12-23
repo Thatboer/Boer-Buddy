@@ -46,9 +46,11 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **Panel voice controls:** seven included voices selectable and previewable directly on Buddy, without changing recognition settings.
+
 - **Everyday experience:** contextual desk shortcuts, independent remembered focus/break lengths, safe switching, and privacy-safe local PC presence.
 
-- **Build #30 living companion:** local natural idle motion, visual reactions to music and focus, return greetings and a completion celebration; active voice and AI expressions take priority.
+- **Build #31 living companion:** local natural idle motion, visual reactions to music and focus, return greetings and a completion celebration; active voice and AI expressions take priority.
 
 - **Included voice:** bundled Whisper recognition and seven conversational Pocket voices (Alba recommended) on Windows, with voice-specific concise replies across providers. Eight Kokoro voices, Piper and Windows voices remain optional. All seven presets (Alba, Anna, Mary, Vera, Charles, Michael and George) and their shared model are already included in the complete Windows ZIP; existing saved voice preferences do not change. Preview each in PC Manager → Voice.
 - **Creator identity:** the desktop companion was created by Jesse Bohmer. Connected third-party model providers remain separate and are identified honestly.

@@ -20,7 +20,7 @@ inline bool lowerHex(const std::string& s, size_t count) {
 inline bool routeAllowed(const std::string& path, bool post) {
     if (!post) {
         if (path == "/status" || path == "/pc/status" || path == "/media/status" ||
-            path == "/voice/status" || path == "/voice/wake" || path == "/deck/layout" || path == "/screen/status" ||
+            path == "/voice/status" || path == "/voice/preferences" || path == "/voice/wake" || path == "/deck/layout" || path == "/screen/status" ||
             path == "/v1/models" || path == "/gemini/v1/models" || path == "/claude/v1/models")
             return true;
         const std::string artwork = "/media/artwork/", preview = "/screen/preview/";
@@ -33,7 +33,7 @@ inline bool routeAllowed(const std::string& path, bool post) {
         "/media/volume", "/media/louder", "/media/quieter", "/media/calculator",
         "/media/notepad", "/media/obs_open", "/media/obs_start_stream", "/media/obs_stop_stream",
         "/media/obs_start_record", "/media/obs_stop_record",
-        "/voice/start", "/voice/stop", "/voice/speak", "/voice/wake",
+        "/voice/start", "/voice/stop", "/voice/speak", "/voice/preferences", "/voice/wake",
         "/weather/current", "/focus/chime", "/deck/launch",
         "/v1/chat/completions", "/gemini/v1/chat/completions", "/claude/v1/chat/completions",
         "/screen/capture", "/screen/ask", "/screen/discard"

@@ -1,6 +1,7 @@
 #pragma once
 #include "net.hpp"
 #include "scene.hpp"
+#include "voice_catalog.hpp"
 #include <string>
 #include <vector>
 
@@ -21,6 +22,12 @@ struct Assistant {
     std::string screenHandle,screenPreviewData,screenAnswer,screenIssue;
     void screenCapture();void screenAsk(const std::string&);void screenDiscard();
     std::string voiceIssue="Checking microphone",sttEngine,ttsEngine,voicePackIssue;
+    bool voicePrefsReady=false,voicePrefsPending=false;
+    uint8_t voiceChoiceMask=0;
+    int voiceSelected=-1,voicePrefAction=0;
+    std::string voicePrefsNote;
+    void loadVoicePreferences();
+    void chooseVoice(int index,bool preview);
     bool mediaReady = false, voiceReady = false, wakeReady = false, recordingReady = false;
     bool mediaPending = false, voiceChecking=false, releasePending=false, waitingMic=false;
     unsigned stopAt=0,stopDeadline=0,voiceStartDeadline=0;

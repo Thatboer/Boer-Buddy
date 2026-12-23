@@ -146,6 +146,12 @@ void navTest() {
     click(682, 92, "Chat", false);
     click(503, 89, "History");
     click(96, 207, "Chat", false);
+    click(754,28,"Settings");click(190,259,"Companion");click(670,90,"Voices");
+    check(hasLabel(lv_screen_active(),"Current voice: Alba"),"fresh simulation voice shown");
+    click(300,180);click(166,369);check(hasLabel(lv_screen_active(),"Voice preview is available in the Windows app"),"demo preview never plays audio");
+    click(520,369);check(hasLabel(lv_screen_active(),"Current voice: Anna"),"voice choice reflected on panel");
+    snap("Voices");
+    click(40,90,"Companion");click(40,90,"Settings");
     click(330,445,"Focus");
     click(690,275); // +5 minutes
     check(hasLabel(lv_screen_active(),"30:00"),"timer +5 minutes exact");

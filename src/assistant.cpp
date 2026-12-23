@@ -163,6 +163,7 @@ void Assistant::resetLink() {
 #endif
     deckManaged=false;deckRevision.clear();screenPending=false;++screenRequestId;screenHandle.clear();screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();
     mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";volumeError.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
+    voicePrefsReady=false;voicePrefsPending=false;voiceChoiceMask=0;voiceSelected=-1;voicePrefsNote.clear();
     voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;waitingMic=false;voiceIssue="Checking microphone";sttEngine.clear();ttsEngine.clear();voicePackIssue.clear();
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
     playing = false;pcActivity={};
@@ -266,6 +267,7 @@ void Assistant::ask(string message, bool spoken,const string& image) {
     streaming = true;
 }
 void Assistant::press() {
+    if(voicePrefsPending&&voicePrefAction==2){notify("Wait for the voice preview");return;}
     if (busy)
         return;
     if (!cfg.demo && managedAuth(cfg.provider) && !connected) {
@@ -393,6 +395,43 @@ void Assistant::screenDiscard(){
     std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();
     screenHandle.clear();screenAnswer.clear();screenIssue.clear();screenPending=false;++screenRequestId;changed=true;
 }
+void Assistant::loadVoicePreferences() {
+    if(voicePrefsPending)return;
+#if !defined(_WIN32)&&!defined(ARDUINO)
+    if(cfg.demo){
+        voicePrefsReady=true;voiceChoiceMask=0x7f;
+        if(voiceSelected<0)voiceSelected=0;
+        voicePrefsNote="Demo only - no audio or PC connection";changed=true;return;
+    }
+#endif
+#ifdef _WIN32
+    if(!cfg.localVoice){
+        voicePrefsReady=false;voiceChoiceMask=0;
+        voicePrefsNote="External voice selected - restore Windows default first";changed=true;return;
+    }
+#endif
+    if(busy){voicePrefsNote="Wait for conversation to finish";changed=true;return;}
+    voicePrefAction=0;
+    voicePrefsPending=submit({VoicePrefs,generation,pcBase(cfg)+"/voice/preferences",""});
+    voicePrefsNote=voicePrefsPending?"Checking included voices...":"Pair your PC first, then refresh";
+    changed=true;
+}
+void Assistant::chooseVoice(int index,bool preview) {
+    if(voicePrefsPending||busy||!voicePrefsReady||index<0||index>=VoiceCatalog::count||
+        !(voiceChoiceMask&(1u<<index)))return;
+#if !defined(_WIN32)&&!defined(ARDUINO)
+    if(cfg.demo){
+        if(!preview)voiceSelected=index;
+        voicePrefsNote=preview?"Voice preview is available in the Windows app":"Demo choice - real speech runs on your PC";
+        changed=true;return;
+    }
+#endif
+    JsonDocument request;request["action"]=preview?"preview":"select";request["voice"]=VoiceCatalog::ids[index];
+    string body;serializeJson(request,body);voicePrefAction=preview?2:1;
+    voicePrefsPending=submit({preview?VoicePreview:VoicePrefs,generation,pcBase(cfg)+"/voice/preferences",body});
+    voicePrefsNote=voicePrefsPending?(preview?"Playing a short sample on your PC...":"Saving voice on your PC..."):"PC request unavailable; refresh link";
+    changed=true;
+}
 void Assistant::handle(Event e) {
     bool screenKind=e.kind==ScreenCapture||e.kind==ScreenPreviewData||e.kind==ScreenAsk||e.kind==ScreenDiscard;
     if(e.id!=(screenKind?screenRequestId:generation))return;
@@ -419,6 +458,26 @@ void Assistant::handle(Event e) {
     if (ok && e.kind != Chat)
         ok = !deserializeJson(d, e.data);
     else if(!e.data.empty()&&e.data.size()<=1024)deserializeJson(d,e.data);
+    if(e.kind==VoicePrefs||e.kind==VoicePreview){
+        if(!voicePrefsPending)return;
+        voicePrefsPending=false;
+        if(ok&&(d["supported"]|false)){
+            voicePrefsReady=true;
+            voiceChoiceMask=0;
+            for(auto item:d["voices"].as<JsonArray>()){
+                int i=VoiceCatalog::index(string(item["id"]|""));
+                if(i>=0&&(item["ready"]|false))voiceChoiceMask|=uint8_t(1u<<i);
+            }
+            voiceSelected=VoiceCatalog::index(string(d["selected"]|""));
+            if(voicePrefAction==1){voicePrefsNote="Voice saved on your PC";voiceAt=now();}
+            else if(voicePrefAction==2)voicePrefsNote="Preview finished - selection unchanged";
+            else voicePrefsNote=voiceChoiceMask?"Choose a voice, then preview or save":"Voice files missing - extract the full current ZIP";
+        }else{
+            if(voicePrefAction==0){voicePrefsReady=false;voiceChoiceMask=0;}
+            voicePrefsNote=voiceDiagnostic(d,"error",ok?"This helper does not support built-in voices":"PC voice helper unavailable - refresh after pairing");
+        }
+        changed=true;return;
+    }
     if(e.kind==ScreenCapture){
         if(!screenPending)return;
         string handle=d["handle"]|"";

@@ -33,6 +33,16 @@ void voiceStateChecks(Check check) {
     voice.handle({Net::VoiceStatus,1000,200,R"({"voice_ready":true,"voice_error":""})",false});
     check(voice.voiceReady&&voice.voiceIssue.empty(),"successful readiness clears prior diagnostic");
 
+    Assistant prefs;
+    prefs.generation=1002;prefs.voicePrefsPending=true;prefs.voicePrefAction=0;
+    prefs.handle({Net::VoicePrefs,1002,200,R"({"supported":true,"selected":"pocket_anna","voices":[{"id":"pocket_alba","ready":true},{"id":"pocket_anna","ready":true},{"id":"unknown_path","ready":true}]})",false});
+    check(prefs.voicePrefsReady&&!prefs.voicePrefsPending&&prefs.voiceChoiceMask==3&&prefs.voiceSelected==1,"voice catalog admits only known supported choices");
+    prefs.voicePrefsPending=true;prefs.voicePrefAction=2;
+    prefs.handle({Net::VoicePreview,1002,200,R"({"supported":true,"selected":"pocket_anna","voices":[{"id":"pocket_anna","ready":true}],"previewed":"pocket_george"})",false});
+    check(prefs.voiceSelected==1&&prefs.voicePrefsNote.find("unchanged")!=std::string::npos,"preview does not change selected voice");
+    prefs.voicePrefsPending=true;prefs.voicePrefAction=1;
+    prefs.handle({Net::VoicePrefs,1002,503,R"({"error":"Audio is busy"})",false});
+    check(prefs.voiceSelected==1&&prefs.voicePrefsNote=="Audio is busy","rejected choice preserves existing voice");
     Assistant ai;
     ai.cfg.demo=false;ai.cfg.provider="Gemini";
     ai.handle({Net::Models,0,200,R"({"boer_connection_id":"gem-tag","data":[{"id":"gemini-example","display_name":"Gemini"}]})",false});
