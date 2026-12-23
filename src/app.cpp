@@ -44,6 +44,8 @@ Assistant ai;
 Settings& cfg = ai.cfg;
 Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
 Mood preview = Mood::Idle;
+Presence::Tracker presence;
+unsigned lastDeskPoll = 0;
 bool dirty = true;
 Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr;
 Obj dialTicks[64]{};bool dialHeld=false;int dialStartX=0,dialSteps=0,dialPhase=0,weatherScroll=0;
@@ -171,6 +173,12 @@ void clockText(string& clock, string& day, int& hour, int& minute) {
     hour = t.tm_hour;
     minute = t.tm_min;
 }
+Mood sceneMood() {
+    if(current==States)return preview;
+    // Connectivity still appears honestly in the header; a local companion
+    // need not look powered off just because the language backend is offline.
+    return ai.mood==Mood::Disconnected ? Mood::Idle : ai.mood;
+}
 void updateClock(bool paint) {
     static string last;
     string clock, date;
@@ -181,7 +189,7 @@ void updateClock(bool paint) {
     last = clock;
     if (art) {
         auto img =
-            Scene::render(lv_tick_get(), current == States ? preview : ai.mood, h, m, clock != "--:--" && cfg.deskClockStyle==0);
+            Scene::render(lv_tick_get(), sceneMood(), h, m, clock != "--:--" && cfg.deskClockStyle==0);
         if (img)
             lv_image_set_src(art, img);
         lv_obj_invalidate(art);
@@ -424,7 +432,7 @@ void desk() {
 }
 void chat() {
     auto avatar = lv_image_create(root);
-    lv_image_set_src(avatar, Scene::avatar(lv_tick_get(), ai.mood));
+    lv_image_set_src(avatar, Scene::avatar(lv_tick_get(), sceneMood()));
     lv_obj_set_pos(avatar, 23, 62);
     mini = avatar;
     label(root, 98, 76, 208, "Conversation", 24);
@@ -1616,13 +1624,26 @@ void key(uint32_t code) {
 }
 void tick() {
     auto now = lv_tick_get();
-    ai.tick(current == System || current == Music || current == Companion || current == DeckPage || current==ScreenPreview
+    const bool fullStatus = current == System || current == Music || current == Companion || current == DeckPage || current==ScreenPreview
 #ifdef _WIN32
         || (!cfg.demo && cfg.voice)
 #elif defined(ARDUINO)
         || (!cfg.demo && cfg.voice)
 #endif
-    );
+    ;
+    // The desk only needs the already-authorized status summary, never
+    // artwork or screenshots. Poll slowly when it is the sole consumer.
+    bool deskPoll = false;
+#if defined(_WIN32) || defined(ARDUINO)
+    if (current == Desk && (!cfg.demo || ai.hostOnline
+#ifdef ARDUINO
+        || UsbLink::connected()
+#endif
+        ) && !fullStatus && now - lastDeskPoll >= 5000u) {
+        deskPoll = true; lastDeskPoll = now;
+    }
+#endif
+    ai.tick(fullStatus || deskPoll, current != Desk && fullStatus);
     if(ai.recording&&stateLabel){
         const char* state=ai.recordingReady?"Listening":"Starting microphone...";
         if(string(lv_label_get_text(stateLabel))!=state)lv_label_set_text(stateLabel,state);
@@ -1649,6 +1670,7 @@ void tick() {
     if (timer.running && !timer.left()) {
         timer.running = false;
         timer.remaining = 0;
+        presence.celebrate(now);
         wake();
         ai.notify(timer.mode ? "Break finished" : "Focus session complete");
         playFocusChime();
@@ -1658,6 +1680,16 @@ void tick() {
     if (current != Asleep && current != Saver && current != Editor && cfg.saver && !ai.busy &&
         now - lastTouch >= unsigned(cfg.saver) * 60000)
         sleep(true);
+    const bool active = ai.busy || ai.recording ||
+        (ai.mood != Mood::Idle && ai.mood != Mood::Disconnected);
+    auto presenceFrame = presence.update(now, {
+        timer.running,
+        ai.playing && (cfg.demo || ai.hostOnline),
+        !cfg.demo && ai.hostOnline,
+        now - lastTouch >= 60000u,
+        active
+    });
+    Scene::setPresence(current == States ? Presence::Frame{} : presenceFrame);
     if (dirty)
         draw();
     if (ai.textChanged && current == Chat && reply && chatList && !ai.chat().empty()) {
@@ -1678,12 +1710,12 @@ void tick() {
         }
     }
     if (mini && now - lastFrame >= 65) {
-        Scene::avatar(now, ai.mood);
+        Scene::avatar(now, sceneMood());
         lv_obj_invalidate(mini);
         lastFrame = now;
     }
     if (art && now - lastFrame >= 50) {
-        Scene::animate(art, now, current == States ? preview : ai.mood);
+        Scene::animate(art, now, sceneMood());
         lastFrame = now;
         frames++;
     }

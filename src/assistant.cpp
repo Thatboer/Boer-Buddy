@@ -665,7 +665,7 @@ void Assistant::handle(Event e) {
             fail(voiceDiagnostic(d,"error","Speech playback unavailable"));
     }
 }
-void Assistant::tick(bool wantHost) {
+void Assistant::tick(bool wantHost, bool wantArtwork) {
     Event event{};
     while (poll(event))
         handle(std::move(event));
@@ -676,7 +676,7 @@ void Assistant::tick(bool wantHost) {
     if(releasePending&&recordingReady&&due(stopAt))stopVoice();
     if (!notice.empty() && due(noticeEnd))
         notice.clear();
-    if (wantHost && hostOnline && !artworkId.empty() && artwork.empty() &&
+    if (wantHost && wantArtwork && hostOnline && !artworkId.empty() && artwork.empty() &&
         !artworkPending && !mediaPending && due(artworkAt)
 #ifdef ARDUINO
         && !busy

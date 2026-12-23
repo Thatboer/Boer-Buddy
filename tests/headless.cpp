@@ -486,6 +486,29 @@ int main(int argc, char** argv) {
     auto silent=Chime::wave(0),quiet=Chime::wave(28);
     check(silent.size()==quiet.size()&&silent[0]=='R'&&silent[8]=='W',"valid PCM WAV header");
     check(std::all_of(silent.begin()+44,silent.end(),[](uint8_t x){return x==0;})&&quiet!=silent,"volume scales generated chime");
+    // Presentation is local, deterministic, and subordinate to real AI work.
+    {
+        using namespace Presence;
+        Tracker buddy;
+        check(buddy.update(0,{}).pose==Pose::Rest,"presence starts quietly");
+        check(buddy.update(13050,{}).pose==Pose::Curious,"occasional idle curiosity");
+        check(buddy.update(14000,{false,true,false,false,false}).pose==Pose::Music,"music reaction");
+        check(buddy.update(15000,{true,true,false,false,false}).pose==Pose::Focus,"focus takes priority over music");
+        check(buddy.update(15100,{true,true,false,false,true}).pose==Pose::Rest,"active conversation wins");
+        buddy.celebrate(16000);
+        check(buddy.update(16000,{}).pose==Pose::Celebrate,"focus finish celebrates");
+        check(buddy.update(19300,{}).pose==Pose::Rest,"celebration expires");
+        check(buddy.update(60000,{false,false,false,true,false}).pose==Pose::Drowsy,"quiet idle after inactivity");
+        check(buddy.update(60100,{}).pose==Pose::Welcome,"welcome on return");
+        check(buddy.update(62300,{}).pose==Pose::Rest,"welcome expires");
+        check(buddy.update(63000,{false,false,true,false,false}).pose==Pose::Welcome,"PC connected reaction");
+        buddy.celebrate(0xfffffff0u);
+        check(buddy.update(10,{false,false,true,false,false}).pose==Pose::Celebrate,"timer wrap safe");
+        check(buddy.update(3300,{false,false,true,false,false}).pose!=Pose::Celebrate,"wrapped timer expires");
+        int blinks=0;
+        for(unsigned t=0;t<42000;t+=10)blinks+=blinking(t,0);
+        check(blinks>80&&blinks<350,"short natural blinks with eyes mostly open");
+    }
     init();
     voiceStateChecks(check);
     typographyTest();
@@ -561,6 +584,26 @@ int main(int argc, char** argv) {
         skins.insert(hash);
     }
     check(skins.size()>=5,"distinct animated custom states");
+    // The same native renderer powers the simulator, web demo and firmware.
+    // Pixel comparison verifies expressions without adding a new framebuffer.
+    {
+        using namespace Presence;
+        Scene::setCharacter(0);
+        auto frame=[&](Pose p,Mood mood){
+            Scene::setPresence({p,600});
+            auto* d=Scene::render(2700,mood,12,34,false);
+            auto* px=reinterpret_cast<const uint16_t*>(d->data);
+            std::vector<uint16_t> area;
+            for(int y=0;y<264;y++)area.insert(area.end(),px+y*800+210,px+y*800+540);
+            return area;
+        };
+        auto still=frame(Pose::Rest,Mood::Idle);
+        for(auto pose:{Pose::Curious,Pose::Drowsy,Pose::Focus,Pose::Music,Pose::Welcome,Pose::Celebrate})
+            check(frame(pose,Mood::Idle)!=still,"each presence produces a visible distinction");
+        for(auto mood:{Mood::Listening,Mood::Processing,Mood::Speaking,Mood::Error,Mood::Disconnected})
+            check(frame(Pose::Celebrate,mood)==frame(Pose::Rest,mood),"AI mood overrides idle presence");
+        Scene::setPresence({});
+    }
     Scene::clearSkin();Scene::setCharacter(0);
     // Portrait buffers must remain unique and stable when all cards are visible.
     std::set<const uint8_t*> portraits;

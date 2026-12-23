@@ -1,9 +1,11 @@
 #pragma once
 #include <lvgl.h>
 #include <cstdint>
+#include "presence.hpp"
 enum class Mood { Idle, Listening, Processing, Speaking, Disconnected, Error };
 namespace Scene {
 void setCharacter(int character);
+void setPresence(Presence::Frame frame);
 void setTheme(int theme);
 void setBackground(int mode);
 void setRoomStyle(int style);

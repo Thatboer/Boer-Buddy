@@ -49,7 +49,7 @@ struct Assistant {
     void release();
     void stopVoice();
     void media(const std::string& command, int level=-1);
-    void tick(bool wantHost);
+    void tick(bool wantHost, bool wantArtwork = true);
     void handle(Net::Event e);
     bool submit(Net::Job job);
     void newChat();

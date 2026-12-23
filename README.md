@@ -46,6 +46,8 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **Living companion:** varied blinks, gentle glances and motion, quiet focus posture, music reactions, welcome and completion celebrations, and resting after inactivity. Works locally using the existing scene renderer and status summary; no extra AI, always-on microphone or screen monitoring.
+
 - **Touch-first focus:** drag anywhere across the moving tick dial, without hunting for a tiny handle.
 - **Desk scenes:** full illuminated windows; rain and snow day/night variants, animated fog and clouds, thunderstorms and sunrise; coastal study and space observatory join three existing rooms.
 - **Companions:** 11 built-in robots with expressive species details, plus a UV-accurate 3D Minecraft skin renderer on Windows with stable proportions and animated poses.
