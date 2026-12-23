@@ -20,7 +20,17 @@ const assert=require('node:assert/strict');
     assert.equal(await page.locator('a[href*="github.com"]').count(),0,'no repo links');
     for(const id of ['windows-setup','flash-guide','usb-guide','integrations-guide','ai-guide','verification']) assert(await page.locator('#'+id).count(),'guide '+id+' exists');
     for(const file of ['BOER-Buddy-Windows-12.zip','BOER-Buddy-CrowPanel-12.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
-    await page.locator('a[href="#windows-setup"]').first().click(); await page.waitForFunction(()=>document.getElementById('windows-setup').open);await page.locator('.hero-actions a[href="#demo"]').click();await canvas.scrollIntoViewIfNeeded();await page.waitForTimeout(700);
+    await page.locator('a[href="guides/getting-started.html"]').first().click();
+    await page.waitForURL('**/guides/getting-started.html');
+    assert(await page.locator('h1').innerText()==='Windows installation and controls');
+    assert.equal(await page.locator('a[href*="github.com"]').count(),0);
+    for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification"]) {
+      const g=await page.request.get('http://127.0.0.1:8764/guides/'+slug+'.html');assert(g.ok(),slug);
+      const html=await g.text();assert(!/href="[^"]*github\.com/i.test(html),slug+' repo link');
+    }
+    await page.goto('http://127.0.0.1:8764/');
+    await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});
+    await page.locator('.hero-actions a[href="#demo"]').click();await canvas.scrollIntoViewIfNeeded();await page.waitForTimeout(700);
     const point=async(x,y)=>{const b=await canvas.boundingBox();return {x:b.x+x*b.width/800,y:b.y+y*b.height/480};};
     const click=async(x,y)=>{const p=await point(x,y);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.waitForTimeout(95);await page.mouse.up();await page.waitForTimeout(150);};
     const checkPage=async(name)=>{await page.waitForFunction(n=>document.getElementById('buddy-canvas').dataset.page===n,name,{timeout:5000});};
