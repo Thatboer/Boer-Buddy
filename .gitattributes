@@ -1,7 +1,0 @@
-* text=auto
-*.bin binary
-*.exe binary
-*.png binary
-*.mp4 binary
-vendor/** linguist-vendored
-include/icons.hpp linguist-generated
