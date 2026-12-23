@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d0918">
+<meta name="description" content="BOER Buddy's actual 800×480 LVGL simulator running directly in your browser.">
+<title>BOER Buddy • Web Simulator</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;color:#f9f6ff;background:#08060e;--purple:#8f00ff;--line:#342447}
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;gap:14px;background:radial-gradient(ellipse at top,#201238,#08060e 65%)}
+main{width:min(100%,1000px);display:grid;gap:11px}
+header{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}h1{font-size:1.12rem;font-weight:650;margin:0;letter-spacing:.04em}header span{font-size:.82rem;color:#bf8aff}
+nav{display:flex;gap:8px;flex-wrap:wrap}button,a{font:inherit;color:#f9f6ff;text-decoration:none;border:1px solid var(--line);background:#211633;border-radius:9px;padding:7px 12px;font-size:.8rem;cursor:pointer}a:hover,button:hover{border-color:#bf8aff}button:focus-visible,a:focus-visible,canvas:focus-visible{outline:2px solid #bc8cff;outline-offset:3px}
+#screen{width:100%;position:relative;aspect-ratio:5/3;background:#0d0918;border:1px solid #594276;border-radius:14px;overflow:hidden;box-shadow:0 14px 60px #0009}
+canvas{display:block;width:100%;height:100%;image-rendering:auto;touch-action:none;outline:0;background:#0d0918;cursor:default}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:#d2adff;background:#110c20;font-weight:600;text-align:center;padding:20px}#loading[hidden]{display:none}
+footer{display:flex;justify-content:space-between;gap:15px;align-items:center;color:#aaa0c4;font-size:.8rem;flex-wrap:wrap}footer p{margin:0;max-width:780px}footer a{white-space:nowrap}
+:fullscreen{background:#08060e;border:0;border-radius:0;display:grid;place-items:center}#screen:fullscreen canvas{width:min(100vw,166.666vh);height:auto;aspect-ratio:5/3}
+@media(max-width:600px){body{padding:9px;justify-content:start}main{gap:8px}nav a,nav button{padding:6px 9px;font-size:.73rem}header span{display:none}#screen{border-radius:9px}footer{font-size:.73rem}}
+@media(orientation:landscape) and (max-height:600px){body{padding:4px;justify-content:start}header,footer{max-width:min(100%,150dvh);margin:auto}main{width:min(100%,150dvh)}header nav{gap:4px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>BOER Buddy <span> / WEB SIMULATOR</span></h1><nav><button id="fullscreen" type="button">Full screen</button><a href="showcase.html">About & downloads</a><a href="https://github.com/Thatboer/Boer-Buddy">GitHub ↗</a></nav></header>
+<div id="screen"><canvas id="buddy-canvas" width="800" height="480" tabindex="0" aria-label="BOER Buddy interactive 800 by 480 desk simulator"></canvas><div id="loading" role="status" aria-live="polite">Starting BOER Buddy…</div></div>
+<footer><p>Actual native LVGL interface compiled to WebAssembly, with the same visuals and controls. This is offline simulation; real AI, Spotify, USB, microphone, screen capture and OBS require the Windows app.</p><a href="https://github.com/Thatboer/Boer-Buddy/actions/runs/51213923997/artifacts/17611604250">Windows ZIP ↓</a></footer>
+<input type="file" id="skin-picker" accept="image/png" hidden>
+</main>
+<noscript>Enable JavaScript to use the web simulator.</noscript>
+<script>
+var Module = {
+    onAbort:()=>{document.getElementById('loading').hidden=false;document.getElementById('loading').textContent='Simulator could not start. Refresh the page to try again.';},
+    printErr:msg=>console.warn(msg)
+};
+const canvas=document.getElementById('buddy-canvas');
+function ready(){return canvas.dataset.ready==='true' && typeof Module._boer_pointer==='function';}
+function point(e,down){
+  if(!ready())return;const r=canvas.getBoundingClientRect();
+  Module._boer_pointer(Math.round((e.clientX-r.left)*800/r.width),Math.round((e.clientY-r.top)*480/r.height),down?1:0);
+}
+let pointer=null;
+canvas.addEventListener('pointerdown',e=>{
+  if(!ready()||pointer!==null)return;e.preventDefault();pointer=e.pointerId;canvas.focus();canvas.setPointerCapture(e.pointerId);
+  try{if(!Module.boerAudio)Module.boerAudio=new (window.AudioContext||window.webkitAudioContext)();Module.boerAudio.resume();}catch{}
+  point(e,true);
+});
+canvas.addEventListener('pointermove',e=>{if(pointer===e.pointerId){e.preventDefault();point(e,true);}});
+function up(e){if(e.pointerId!==pointer)return;e.preventDefault();point(e,false);pointer=null;}
+canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);
+canvas.addEventListener('lostpointercapture',e=>{if(pointer===e.pointerId){point(e,false);pointer=null;}});
+canvas.addEventListener('keydown',e=>{
+  if(!ready()||e.ctrlKey||e.metaKey||e.altKey)return;let k=e.key;
+  const code=k==='Backspace'?8:k==='Enter'?13:k==='Escape'?27:k.length===1?k.charCodeAt(0):0;
+  if(code){e.preventDefault();Module._boer_key(code);}
+});
+canvas.addEventListener('wheel',e=>{if(ready()&&canvas.dataset.page==='Focus'){e.preventDefault();Module._boer_wheel(e.deltaY<0?1:-1);}},{passive:false});
+document.getElementById('fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.getElementById('screen').requestFullscreen();}catch{}});
+</script>
+<script src="buddy.js" defer onerror="document.getElementById('loading').textContent='Simulator could not load. Try refreshing.'"></script>
+</body>
+</html>

@@ -7,7 +7,7 @@
 #include <atomic>
 #ifdef ARDUINO
 #include <Arduino.h>
-#else
+#elif !defined(__EMSCRIPTEN__)
 #include <thread>
 #include <chrono>
 #endif
@@ -293,6 +293,13 @@ void run(const Job& job, const Emit& emit) {
         publish(bad ? 413 : code, !bad && (code == 200 || voiceError || providerError) ? std::move(buf) : "");
     }
 }
+#ifdef __EMSCRIPTEN__
+// Offline browser sandbox: never dispatch network jobs, credentials or PC commands.
+void start() {}
+bool enqueue(Job) {return false;}
+bool poll(Event&) {return false;}
+void shutdown() {}
+#else
 namespace {
 std::mutex lock;
 std::deque<Job> jobs;
@@ -389,6 +396,7 @@ void shutdown() {
     if(voiceWorker.joinable())voiceWorker.join();
 #endif
 }
+#endif
 } // namespace Net
 
 

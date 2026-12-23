@@ -1,0 +1,78 @@
+name: BOER Buddy Web Simulator
+on:
+  push:
+    branches: [web-simulator]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: boer-buddy-web
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Emscripten SDK
+        shell: bash
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          cd "$RUNNER_TEMP/emsdk"
+          ./emsdk install 4.0.20
+          ./emsdk activate 4.0.20
+      - name: Compile actual native LVGL app to WebAssembly
+        shell: bash
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web --parallel 4
+          mkdir -p site-dist
+          cp build-web/buddy.js build-web/buddy.wasm web/index.html site-dist/
+          touch site-dist/.nojekyll
+          test -s site-dist/buddy.wasm
+      - name: Test native browser interface
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/boer-web-test" --no-save playwright@1.52.0
+          "$RUNNER_TEMP/boer-web-test/node_modules/.bin/playwright" install --with-deps chromium
+          python3 -m http.server 8764 --bind 127.0.0.1 --directory site-dist > "$RUNNER_TEMP/boer-web-http.log" 2>&1 &
+          export NODE_PATH="$RUNNER_TEMP/boer-web-test/node_modules"
+          node web/browser_test.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-Web-Simulator
+          path: site-dist/
+          include-hidden-files: true
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: BOER-Buddy-Web-Visuals
+          path: web-test-*.png
+          if-no-files-found: warn
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOER-Buddy-Web-Simulator
+          path: web-stage
+      - name: Publish native simulator in existing Pages branch
+        run: |
+          if [ ! -e showcase.html ]; then cp index.html showcase.html; fi
+          cp web-stage/index.html web-stage/buddy.js web-stage/buddy.wasm .
+          touch .nojekyll
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html showcase.html buddy.js buddy.wasm .nojekyll
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish verified native BOER Buddy web simulator"
+          git push origin HEAD:gh-pages

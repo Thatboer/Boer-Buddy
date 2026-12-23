@@ -20,7 +20,7 @@ struct Settings {
 std::string encode(const Settings&);
 bool decode(Settings&, const std::string&);
 namespace Device {
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
 bool chatgptConnect();
 bool startCompanion();
 bool openNetworkSettings();
@@ -52,6 +52,9 @@ void key(uint32_t code);
 void activity();
 // Call from a debounced encoder on the UI thread; no board pin is assumed.
 void rotateFocus(int steps);
+#ifdef BOER_WEB
+void importWebSkin(const uint8_t* rgba,int w,int h);
+#endif
 const char* page();
 } // namespace App
 

@@ -1,0 +1,31 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+(async()=>{
+  const browser=await chromium.launch({headless:true});
+  const page=await browser.newPage({viewport:{width:1100,height:850}});
+  const errors=[];const external=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8764/')&&!r.url().startsWith('data:'))external.push(r.url());});
+  try{
+    await page.goto('http://127.0.0.1:8764/');
+    await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:60000});
+    const canvas=page.locator('#buddy-canvas');
+    const point=async(x,y)=>{const b=await canvas.boundingBox();return {x:b.x+x*b.width/800,y:b.y+y*b.height/480};};
+    const click=async(x,y)=>{const p=await point(x,y);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.waitForTimeout(95);await page.mouse.up();await page.waitForTimeout(150);};
+    const checkPage=async(name)=>{await page.waitForFunction(n=>document.getElementById('buddy-canvas').dataset.page===n,name,{timeout:5000});};
+    const hash=()=>canvas.evaluate(c=>{const a=c.getContext('2d').getImageData(0,0,800,480).data;let h=0;const colors=new Set();for(let i=0;i<a.length;i+=64){h=(h*31+a[i]+a[i+1]*256+a[i+2]*65536)|0;colors.add(a[i]+a[i+1]*256+a[i+2]*65536);}return {h,n:colors.size};});
+    await checkPage('Desk');const initial=await hash();assert(initial.n>20,'canvas first frame must not be blank');await page.screenshot({path:'web-test-desk.png'});
+    await click(754,28);await checkPage('Settings');await click(600,166);await checkPage('Characters');
+    await click(300,207);await click(590,375);await checkPage('Desk');assert.notEqual((await hash()).h,initial.h,'Duck changes renderer output');
+    await click(330,447);await checkPage('Focus');const first=await hash();
+    await click(685,275);const second=await hash();assert.notEqual(second.h,first.h,'focus duration changes actual view');
+    let from=await point(190,359),to=await point(244,359);await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:12});await page.waitForTimeout(80);await page.mouse.up();await page.waitForTimeout(150);
+    assert.notEqual((await hash()).h,second.h,'whole dial drag changes actual view');await page.screenshot({path:'web-test-focus.png'});
+    await click(682,30);await checkPage('Saver');await click(402,240);await checkPage('Focus');
+    await click(466,447);await checkPage('Music');await click(730,447);await checkPage('Deck');await click(196,447);await checkPage('Chat');
+    await page.reload();await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:60000});await checkPage('Desk');
+    assert.equal(errors.length,0,errors.join('\n'));assert.equal(external.length,0,'simulation must not contact remote services');
+    await page.setViewportSize({width:390,height:844});const mobile=await canvas.boundingBox();assert(mobile.width<=390&&mobile.height>0);await page.screenshot({path:'web-test-mobile.png'});
+    console.log('PASS: real native LVGL canvas, navigation, character, focus drag, saver, reload, mobile, offline network boundary');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

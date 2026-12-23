@@ -52,7 +52,7 @@ Obj focusProgress=nullptr,focusDial=nullptr,focusMinutes=nullptr,focusStatus=nul
 bool draftSlim = false, skinApplied = false, skinDirty = false;
 string draftSkinName;
 #endif
-#if defined(_WIN32)||defined(ARDUINO)
+#if defined(_WIN32)||defined(ARDUINO)||defined(BOER_WEB)
 std::string screenQuestion="What is on my screen? Help me understand it.";
 lv_image_dsc_t screenDesc{};
 #endif
@@ -116,7 +116,7 @@ void playFocusChime(){
 #endif
 }
 void go(Page p) {
-#if defined(_WIN32)||defined(ARDUINO)
+#if defined(_WIN32)||defined(ARDUINO)||defined(BOER_WEB)
     if((current==ScreenPreview&&p!=ScreenPreview&&p!=Editor)||(current==Editor&&back==ScreenPreview&&p!=ScreenPreview))ai.screenDiscard();
 #endif
 #ifndef ARDUINO
@@ -135,10 +135,10 @@ void go(Page p) {
 #ifndef ARDUINO
     if(discardedSkin)ai.notify("Unsaved avatar edits discarded");
 #endif
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     if((p==Music||p==System||p==Companion||p==DeckPage||p==ScreenPreview)&&!ai.hostOnline){
         if(Device::startCompanion()){ai.hostAt=lv_tick_get();}
-        else ai.notify("PC link missing: extract the full ZIP");
+        else ai.notify("PC link requires the Windows app");
     }
 #endif
     dirty = true;
@@ -428,7 +428,7 @@ void chat() {
     lv_obj_set_pos(avatar, 23, 62);
     mini = avatar;
     label(root, 98, 76, 208, "Conversation", 24);
-#if defined(_WIN32)||defined(ARDUINO)
+#if defined(_WIN32)||defined(ARDUINO)||defined(BOER_WEB)
     button(root,310,68,118,46,"Screen",[]{go(ScreenPreview);},soft,Icon::monitor,fg,14);
 #endif
     button(root, 438, 68, 159, 46, "History", [] { go(History); }, panel, Icon::history);
@@ -473,7 +473,7 @@ void chat() {
     }
     command();
 }
-#if defined(_WIN32)||defined(ARDUINO)
+#if defined(_WIN32)||defined(ARDUINO)||defined(BOER_WEB)
 void screenPreview(){
     title("Ask about my screen",Chat,true);
     auto canvas=rect(root,24,126,430,270,panel,14);outline(canvas,stroke);
@@ -492,8 +492,8 @@ void screenPreview(){
         label(canvas,12,68,406,ai.screenPending?"Working on your PC...":"Primary display",24,fg,LV_TEXT_ALIGN_CENTER);
         label(canvas,36,114,358,ai.screenIssue.empty()?"Review one frame before sending. Local vision only; never continuous recording.":ai.screenIssue,16,dim,LV_TEXT_ALIGN_CENTER,true);
     }
-#ifdef _WIN32
-    button(root,470,125,306,46,"PC manager / vision setup",[]{if(!Device::openIntegrations())ai.notify("PC manager missing");},panel,Icon::settings,fg,14);
+#if defined(_WIN32)||defined(BOER_WEB)
+    button(root,470,125,306,46,"PC manager / vision setup",[]{if(!Device::openIntegrations())ai.notify("PC manager requires Windows");},panel,Icon::settings,fg,14);
 #else
     label(root,470,131,306,"Enable in PC manager",20,violet);
     label(root,470,164,306,"USB or paired Wi-Fi",14,dim);
@@ -601,7 +601,7 @@ string playerName(string source) {
 }
 void music() {
     title("Music");
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     if(!ai.hostOnline) {
         button(root,516,66,260,48,"Reconnect PC link",[]{
             if(Device::startCompanion()){ai.hostAt=lv_tick_get();ai.notify("Starting PC music link");}
@@ -681,7 +681,7 @@ void music() {
     }else{
         label(volumeCard,12,9,435,"Spotify volume",16,fg,LV_TEXT_ALIGN_CENTER);
         label(volumeCard,12,35,435,ai.volumeError.empty()?"Connect Spotify in Integrations (Premium)":ai.volumeError,14,dim,LV_TEXT_ALIGN_CENTER);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
         bind(volumeCard,[]{Device::openIntegrations();});
 #endif
     }
@@ -760,7 +760,7 @@ void deckAction(int action,int slot){
     case 13:ai.media("obs_open");break;case 14:ai.media("obs_start_stream");break;
     case 15:ai.media("obs_stop_stream");break;case 16:ai.media("obs_start_record");break;
     case 17:ai.media("obs_stop_record");break;
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     case 12:
         if(slot<0||slot>=8||!Device::launchApplication(cfg.deckApps[slot]))ai.notify("App unavailable - edit tile");
         else ai.notify("Opened selected app");
@@ -770,13 +770,13 @@ void deckAction(int action,int slot){
 }
 void deckPage(){
     title("Quick deck");
-#ifdef _WIN32
-    button(root,280,68,224,46,"PC manager",[]{if(!Device::openIntegrations())ai.notify("Integration helper missing");},panel,Icon::settings);
+#if defined(_WIN32)||defined(BOER_WEB)
+    button(root,280,68,224,46,"PC manager",[]{if(!Device::openIntegrations())ai.notify("Integration helper requires Windows");},panel,Icon::settings);
 #endif
     if(ai.deckManaged){
         deckSlot=-1;
         button(root,516,68,260,46,"PC-managed tiles",[]{
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
             Device::openIntegrations();
 #else
             ai.notify("Edit these tiles in the BOER PC manager");
@@ -810,7 +810,7 @@ void deckEdit(){
         std::swap(cfg.deckLabels[selected],cfg.deckLabels[next]);std::swap(cfg.deckApps[selected],cfg.deckApps[next]);std::swap(cfg.deckColors[selected],cfg.deckColors[next]);
         deckSlot=next;save();refresh();
     },soft,nullptr,fg,14);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     button(root,648,68,128,46,"Choose app",[selected]{
         auto path=Device::chooseApplication();if(path.empty())return;
         cfg.deckApps[selected]=path;cfg.deck[selected]=12;
@@ -832,13 +832,16 @@ void deckEdit(){
     }
     if(deckActionPage){
         label(root,26,294,746,"OBS: enable WebSocket in OBS and configure the local integration.",14,dim,LV_TEXT_ALIGN_CENTER,true);
-#ifdef _WIN32
-        button(root,259,332,282,49,"Configure integrations",[]{if(!Device::openIntegrations())ai.notify("Integration helper missing");},soft,Icon::settings);
+#if defined(_WIN32)||defined(BOER_WEB)
+        button(root,259,332,282,49,"Configure integrations",[]{if(!Device::openIntegrations())ai.notify("Integration helper requires Windows");},soft,Icon::settings);
 #endif
     }
 
 }
 void setEndpoint(bool host, string initialValue = "", string provider = "Custom") {
+#ifdef BOER_WEB
+    ai.notify("PC connections require the Windows app");return;
+#endif
     edit(host ? "Companion address" : "AI API base", initialValue.empty() ? (host ? cfg.host : cfg.server) : initialValue,
          [host, provider](string value) {
              while (!value.empty() && value.back() == '/')
@@ -892,7 +895,7 @@ void skinEditor() {
         lv_image_set_scale(face,405);
         lv_obj_set_pos(face,106,44);
         lv_image_set_antialias(face,false);
-        label(stage,10,232,320,skinDirty?"Unsaved: tap Save & use":"Skin stored on this PC",16,skinDirty?violet:dim,LV_TEXT_ALIGN_CENTER);
+        label(stage,10,232,320,skinDirty?"Unsaved: tap Save & use":"Skin stored locally",16,skinDirty?violet:dim,LV_TEXT_ALIGN_CENTER);
     } else {
         label(stage,14,92,312,"Import a skin PNG",24,fg,LV_TEXT_ALIGN_CENTER);
         label(stage,14,131,312,"64 x 64 or legacy 64 x 32",16,dim,LV_TEXT_ALIGN_CENTER);
@@ -967,9 +970,12 @@ void appearance() {
     button(root,404,352,372,48,"Back to desk",[]{avatarScroll=0;go(Desk);},accent,Icon::desk);
 }
 void selectCloud(string provider){
+#ifdef BOER_WEB
+    ai.notify(provider+" requires the desktop PC manager");return;
+#endif
     if(ai.busy){ai.notify("Wait for the current reply");return;}
     string route=provider=="Gemini"?"/gemini/v1":"/claude/v1";
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     string base="http://127.0.0.1:8768"+route;
     Device::startCompanion();Device::openIntegrations();
 #else
@@ -981,10 +987,10 @@ void selectCloud(string provider){
 }
 void backends() {
     title("AI backends",Server,true);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     button(root,480,68,296,46,"Continue with ChatGPT",[]{
         if(ai.busy){ai.notify("Wait for the current reply");return;}
-        if(!Device::chatgptConnect()){ai.notify("Keep BOER-ChatGPT.exe beside BOER-AI.exe");return;}
+        if(!Device::chatgptConnect()){ai.notify("ChatGPT sign-in requires the Windows app");return;}
         if(cfg.provider!="ChatGPT"||cfg.server!="http://127.0.0.1:8766/v1"){
             cfg.server="http://127.0.0.1:8766/v1";cfg.provider="ChatGPT";cfg.model.clear();ai.chats={{}};draft.clear();
         }
@@ -1013,6 +1019,9 @@ void backends() {
 void server() {
     title("AI connections", SettingsPage, true);
     row(0, "Connection mode", cfg.demo ? "Simulation" : "Live", [] {
+#ifdef BOER_WEB
+        ai.notify("Browser simulation - live AI requires Windows");return;
+#endif
         if (ai.busy) {
             ai.notify("Wait for the current reply");
             return;
@@ -1025,10 +1034,10 @@ void server() {
         refresh();
     });
     row(1, "Backend", cfg.provider, [] { go(Backends); });
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     if (cfg.provider == "ChatGPT")
         row(2, "ChatGPT account", "Connect / Manage usage", [] {
-            if (!Device::chatgptConnect()) ai.notify("Connection helper not found");
+            if (!Device::chatgptConnect()) ai.notify("Connection helper requires Windows");
         });
     else if(cfg.provider=="Gemini"||cfg.provider=="Claude")
         row(2,"PC manager","Configure provider key",[]{Device::openIntegrations();});
@@ -1037,6 +1046,9 @@ void server() {
         row(2, "API base", cfg.server, [] { setEndpoint(false, cfg.server, cfg.provider); });
     row(3, "Model", cfg.model.empty() ? "Automatic" : ai.modelLabel(cfg.model), [] { go(Models); });
     row(4, "Connection", ai.status, [] {
+#ifdef BOER_WEB
+        ai.notify("Offline web demo - no live PC connection");return;
+#endif
         if (cfg.demo)
             ai.notify("Choose Live to check the server");
         else {
@@ -1076,7 +1088,7 @@ void modelList() {
 }
 void companion() {
     title("Companion", SettingsPage, true);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     row(0,"Microphone",cfg.localVoice?"Windows default (automatic)":"External voice service",[]{
         if(ai.busy)return;
         cfg.localVoice=true;cfg.voiceSelectionExplicit=true;cfg.voice=true;cfg.wake=false;save();
@@ -1103,7 +1115,7 @@ void companion() {
             return;
         cfg.voice = !cfg.voice;
         ai.resetLink();
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
         if(cfg.voice&&cfg.localVoice){Device::startCompanion();ai.hostAt=lv_tick_get();}
 #endif
         if (!cfg.voice)
@@ -1112,11 +1124,11 @@ void companion() {
         refresh();
     });
     row(2+offset, "Wake detection",
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
         cfg.localVoice ? "Optional external service" :
 #endif
         cfg.wake ? "On" : "Off", [] {
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
         if(cfg.localVoice){setEndpoint(true);return;}
 #endif
 #ifdef ARDUINO
@@ -1146,11 +1158,11 @@ void companion() {
     });
 #ifndef ARDUINO
     row(4, "PC link", ai.companion
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
         + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Mic ready" : " / "+ai.voiceIssue) : "")
 #endif
         , [] {
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
             Device::startCompanion();
 #endif
             ai.hostAt = lv_tick_get();
@@ -1159,7 +1171,7 @@ void companion() {
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     auto card=rect(root,24,126,752,178,panel,16);
     icon(card,22,20,Icon::wifi,violet);
     label(card,64,19,660,"Windows network",24,fg);
@@ -1530,7 +1542,7 @@ void draw() {
         case RoomStyle:roomStyle();break;
         case SaverStyle:saverStyle();break;
         case ChimeSettings:chimeSettings();break;
-#if defined(_WIN32)||defined(ARDUINO)
+#if defined(_WIN32)||defined(ARDUINO)||defined(BOER_WEB)
         case ScreenPreview:screenPreview();break;
 #endif
 #ifndef ARDUINO
@@ -1555,6 +1567,9 @@ void draw() {
 } // namespace
 void start() {
     Device::load(cfg);
+#ifdef BOER_WEB
+    cfg.demo=true;cfg.voice=false;cfg.wake=false;cfg.localTime=true;
+#endif
     UI::setTheme(cfg.theme);Scene::setTheme(cfg.theme);Scene::setBackground(cfg.background==5?4:cfg.background);
 #ifndef ARDUINO
     Device::loadSkin();
@@ -1563,19 +1578,25 @@ void start() {
 #endif
     Scene::setCharacter(cfg.character);
     Device::light(cfg.brightness);
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
     if (!cfg.demo && cfg.provider == "ChatGPT") Device::chatgptConnect();
 #endif
     ssid = cfg.ssid;
     Net::start();
     ai.resetLink();
 #ifdef _WIN32
-    // Render the first frame without waiting on the optional PC manager. Start it on demand.
     if(cfg.localVoice&&cfg.voice)Device::startCompanion();
 #endif
     lastTouch = lastSec = lv_tick_get();
     draw();
 }
+#ifdef BOER_WEB
+void importWebSkin(const uint8_t* rgba,int w,int h){
+    if(current!=SkinEditor)return;
+    if(!rgba||!Scene::setSkin(rgba,w,h)){ai.notify("Choose a valid Minecraft PNG skin");refresh();return;}
+    skinDirty=true;Scene::setSlim(draftSlim);refresh();
+}
+#endif
 const char* page() {
     return names[current];
 }
@@ -1613,7 +1634,7 @@ void key(uint32_t code) {
 void tick() {
     auto now = lv_tick_get();
     ai.tick(current == System || current == Music || current == Companion || current == DeckPage || current==ScreenPreview
-#ifdef _WIN32
+#if defined(_WIN32)||defined(BOER_WEB)
         || (!cfg.demo && cfg.voice)
 #elif defined(ARDUINO)
         || (!cfg.demo && cfg.voice)
