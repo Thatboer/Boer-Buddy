@@ -16,25 +16,26 @@
 ## Download
 
 > [!NOTE]
-> **Development preview · Build #33** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
+> **Development preview · Build #35** — the newest tested version is on the [next-test branch](https://github.com/Thatboer/Boer-Buddy/tree/feature/boer-next-test-release). The default branch still contains earlier application code. This is not a stable release.
 
 | Platform | Package |
 | :--- | :--- |
-| Windows desktop | **[Download Windows ZIP](https://thatboer.github.io/Boer-Buddy/downloads/windows.html?download=1)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51333526953/artifacts/17664285526) |
-| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-33.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51333526953/artifacts/17662097822) |
-| Build status and all artifacts | [Build #33 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51333526953) |
+| Windows desktop | **[Download Windows installer](https://thatboer.github.io/Boer-Buddy/downloads/windows.html?download=1)** · [Installer test run](https://github.com/Thatboer/Boer-Buddy/actions/runs/51451456602) · [GitHub provenance](https://github.com/Thatboer/Boer-Buddy/attestations/86064215) |
+| CrowPanel ESP32-S3 | **[Download firmware ZIP](https://thatboer.github.io/Boer-Buddy/downloads/BOER-Buddy-CrowPanel-35.zip)** · [CI archive](https://github.com/Thatboer/Boer-Buddy/actions/runs/51433388467/artifacts/17703853501) |
+| Build status and all artifacts | [Build #35 — all three jobs passed](https://github.com/Thatboer/Boer-Buddy/actions/runs/51433388467) |
 | Newer builds | [Browse test-branch builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) |
 
-The project website starts direct verified ZIP downloads, without a repository page, with [SHA256 checksums](https://thatboer.github.io/Boer-Buddy/downloads/SHA256SUMS.txt); no login required. GitHub CI archives may require sign-in and expire. The older binaries in `release/` are not the current build.
+The project website starts direct verified installer and firmware downloads, without a repository page, with [SHA256 checksums](https://thatboer.github.io/Boer-Buddy/downloads/SHA256SUMS.txt); no login required. GitHub CI archives may require sign-in and expire. The older binaries in `release/` are not the current build.
 
 ### Get started on Windows
 
-1. Download and extract the **entire** Windows ZIP.
-2. Open **`BOER-AI.exe`**; keep the included helper executables alongside it.
-3. Explore in demo mode. Open **BOER-Integrations.exe** (PC Manager) to connect the CrowPanel, configure AI, Spotify, the Deck and optional screen awareness.
-4. Whisper recognition and all seven conversational Pocket voices are already included in the full ZIP (330 MB). Alba and Whisper are selected automatically on a fresh profile; keep the `voice-packs` folder with the executables. Choose or preview any of the seven included voices directly in Buddy at **Settings → Voice & PC link → Voices**; PC Manager → **Voice** remains available for advanced/optional engines. Existing voice preferences are preserved. No separate voice download or paid voice subscription is needed. [Voice setup](https://thatboer.github.io/Boer-Buddy/guides/local-voice.html).
+1. Download and run the **BOER Buddy Windows installer**. No extracting is needed.
+2. Open **BOER Buddy** from Start. It is a fixed 800 × 480 frameless window; drag the header to move it and use the in-app close button.
+3. Explore in demo mode. Open PC Manager in Buddy's settings to connect the CrowPanel, configure AI, Spotify, the Deck and optional screen awareness.
+4. Whisper and all seven Pocket conversational voices are already included. Alba and Whisper are selected on a fresh profile; previous preferences remain. Choose or preview voices in **Settings → Voice & PC link → Voices**. No separate voice pack or subscription required. [Voice setup](https://thatboer.github.io/Boer-Buddy/guides/local-voice.html).
+5. To update, close Buddy and run the new installer. The existing installation and user settings are retained.
 
-Unsigned development software: review the source and SHA256 manifest. Keep Windows security enabled.
+**Unsigned development preview:** Windows may warn or block the installer. Keep security enabled. The GitHub build provenance attestation verifies the installer came from our CI, not that Windows has trusted the publisher or that there are no vulnerabilities. Check [build verification](https://thatboer.github.io/Boer-Buddy/guides/verification.html) and run `gh attestation verify BOER-Buddy-Setup-35.exe --repo Thatboer/Boer-Buddy` to independently verify provenance.
 
 ## Features
 
@@ -118,7 +119,7 @@ cd Boer-Buddy
 git switch --track origin/feature/boer-next-test-release
 ```
 
-**Verified for Build #33:** 12 repeated full native UI runs; 111 local Python tests; AddressSanitizer and UndefinedBehaviorSanitizer checks (leak detection disabled); actual frozen Windows helper avatar/clock/presence/voice-choice routes; firmware compilation and image checks, headless LVGL UI, network and bridge tests, Python voice, provider and manager regression tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests, packaged voice endpoint check (runner has no microphone), expanded skin and all twelve theme-selection regressions, verified bundled voice-model integrity and offline availability in a fresh Windows profile, actual packaged synthesis-to-Whisper transcription for all approved Pocket voices plus separate optional voice regression. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
+**Verification:** Build 35 passed native firmware, simulator, packaged Windows and installer upgrade tests. The prior Build 33 also passed 12 repeated full native UI runs; 111 local Python tests; AddressSanitizer and UndefinedBehaviorSanitizer checks (leak detection disabled); actual frozen Windows helper avatar/clock/presence/voice-choice routes; firmware compilation and image checks, headless LVGL UI, network and bridge tests, Python voice, provider and manager regression tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests, packaged voice endpoint check (runner has no microphone), expanded skin and all twelve theme-selection regressions, verified bundled voice-model integrity and offline availability in a fresh Windows profile, actual packaged synthesis-to-Whisper transcription for all approved Pocket voices plus separate optional voice regression. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
 
 ### Privacy and limitations
 
