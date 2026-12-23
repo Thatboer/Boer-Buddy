@@ -179,13 +179,16 @@ bool localVisionBase(const string& base){
     if(origin.rfind("http://127.0.0.1:",0)==0||origin.rfind("http://localhost:",0)==0)return true;
     return validPanelBase(origin);
 }
-string prompt(const string& model, const std::vector<Message>& log,const string& image,bool identity) {
+string prompt(const string& model, const std::vector<Message>& log,const string& image,bool identity,bool spoken) {
     JsonDocument d;
     if (!model.empty())
         d["model"] = model;
     d["stream"] = true;
     auto messages = d["messages"].to<JsonArray>();
-    if(identity){auto system=messages.add<JsonObject>();system["role"]="system";system["content"]="You are BOER Buddy, the customizable desktop companion app created by Jesse Bomer (That Boer). You help with AI chat, focus timers, desktop companionship, music and media controls, and connected desk controls. When asked who made you, distinguish the BOER Buddy app creator from the underlying AI model or provider. Attribute BOER Buddy to Jesse Bomer (That Boer); never claim Jesse created an underlying third-party model. If asked about the actual model or provider, answer honestly and do not guess.";}
+    if(identity){auto system=messages.add<JsonObject>();system["role"]="system";string instructions="You are BOER Buddy, the customizable desktop companion app created by Jesse Bohmer. You help with AI chat, focus timers, desktop companionship, music and media controls, and connected desk controls. When asked who made you, distinguish the BOER Buddy app creator from the underlying AI model or provider. Attribute BOER Buddy to Jesse Bohmer; never claim Jesse created an underlying third-party model. If asked about the actual model or provider, answer honestly and do not guess.";
+        if(spoken)instructions+=" This reply will be spoken out loud. Talk naturally to the user in a warm, calm, conversational way, like a helpful person speaking directly to them. Give the useful answer first, in one to three short sentences, usually under 45 words. Use normal contractions and simple punctuation for phrasing. Avoid headings, bullet lists, markdown, code, raw URLs, narrating the task, or canned enthusiasm. Do not artificially add laughter or fillers. For detailed instructions, give the key point and say more can be shown in chat. Remain accurate, honest, and keep all safety and identity instructions.";
+        system["content"]=instructions;}
+    else if(spoken)d["boer_voice_mode"]=true;
     // Bound the working set on the panel, even for long local completions.
     size_t first = log.size(), budget = 16384;
     while (first > 0 && log.size() - first < 11 && log[first - 1].text.size() <= budget) {
@@ -207,12 +210,44 @@ string prompt(const string& model, const std::vector<Message>& log,const string&
     serializeJson(d, out);
     return out;
 }
+// Speech is a separate rendering of chat. Suppress common markdown and raw
+// URLs, never recite fenced code, and leave the complete written answer intact.
 string speech(const string& text) {
-    JsonDocument d;
-    d["text"] = text.substr(0, 1200);
-    string out;
-    serializeJson(d, out);
-    return out;
+    string plain;bool fenced=false, skipped=false;size_t pos=0;
+    auto append=[&](char c){if(c==' '||c=='\t'||c=='\r'||c=='\n'){if(!plain.empty()&&plain.back()!=' ')plain+=' ';}else plain+=c;};
+    while(pos<text.size()){
+        size_t end=text.find('\n',pos);if(end==string::npos)end=text.size();
+        string line=text.substr(pos,end-pos);pos=end<text.size()?end+1:end;
+        size_t start=line.find_first_not_of(" \t");if(start==string::npos)continue;
+        line.erase(0,start);
+        if(line.rfind("\x60\x60\x60",0)==0||line.rfind("~~~",0)==0){fenced=!fenced;skipped=true;continue;}
+        if(fenced)continue;
+        if(line[0]=='#'){
+            size_t n=line.find_first_not_of('#');if(n!=string::npos&&line[n]==' '){line.erase(0,n+1);}
+        }
+        if(line.rfind("- ",0)==0||line.rfind("* ",0)==0||line.rfind("+ ",0)==0)line.erase(0,2);
+        else {size_t n=0;while(n<line.size()&&line[n]>='0'&&line[n]<='9')n++;if(n&&n+1<line.size()&&(line[n]=='.'||line[n]==')')&&line[n+1]==' ')line.erase(0,n+2);}
+        if(!plain.empty()&&plain.back()!=' ')plain+=' ';
+        for(size_t i=0;i<line.size();){
+            if(line.compare(i,8,"https://")==0||line.compare(i,7,"http://")==0){while(i<line.size()&&line[i]!=' '&&line[i]!='\t')i++;skipped=true;continue;}
+            if(line[i]=='['){auto close=line.find(']',i+1);if(close!=string::npos&&close+1<line.size()&&line[close+1]=='('){auto linkEnd=line.find(')',close+2);if(linkEnd!=string::npos){for(size_t k=i+1;k<close;k++)append(line[k]);i=linkEnd+1;skipped=true;continue;}}}
+            if(line.compare(i,2,"**")==0||line.compare(i,2,"__")==0||line.compare(i,2,"~~")==0){i+=2;continue;}
+            if(line[i]=='`'){i++;continue;}
+            append(line[i++]);
+        }
+    }
+    while(!plain.empty()&&plain.back()==' ')plain.pop_back();
+    // Bound spoken replies before the engine's independent text limit. End at
+    // sentence punctuation where available rather than cutting mid-word.
+    if(plain.size()>380){
+        size_t stop=plain.find_last_of(".!?",350);
+        if(stop!=string::npos&&stop>=120)plain.resize(stop+1);
+        else {stop=plain.rfind(' ',350);plain.resize(stop==string::npos?0:stop);}
+        skipped=true;
+    }
+    if(plain.empty())plain="I put the details in the chat.";
+    else if(skipped&&plain.size()<360)plain+=" More details are in the chat.";
+    JsonDocument d;d["text"]=plain;string out;serializeJson(d,out);return out;
 }
 // Decode SSE independently of TCP/chunk boundaries. A JSON-only backend may ignore stream.
 void run(const Job& job, const Emit& emit) {

@@ -59,7 +59,7 @@ string reason(int code, const string& provider="") {
 bool managedAuth(const string& provider){return provider=="ChatGPT"||provider=="Gemini"||provider=="Claude";}
 // Exact, natural variations of simple app identity questions. Questions about
 // a model, provider, or other product must still reach the selected backend.
-string buddyIdentityReply(const string& message){
+string buddyIdentityReply(const string& message,bool spoken){
     string q;
     for(unsigned char c:message){
         if(c=='\'')continue;
@@ -76,7 +76,8 @@ string buddyIdentityReply(const string& message){
         "who created boer buddy","who built boer buddy","who developed boer buddy"
     };
     if(std::none_of(std::begin(queries),std::end(queries),[&](const char* item){return q==item;}))return {};
-    return "I'm BOER Buddy, a customizable desktop companion created by Jesse Bomer (That Boer). "
+    if(spoken)return "Jesse Bohmer built me. I'm BOER Buddy, your desk companion. I can help you chat, focus, and control your music and PC." ;
+    return "I'm BOER Buddy, a customizable desktop companion created by Jesse Bohmer. "
            "I help with AI chat, focus timers, music and media, a personal desk companion and PC controls. "
            "The connected AI model supplies language capabilities; my app was created by Jesse.";
 }
@@ -207,7 +208,7 @@ void Assistant::ask(string message, bool spoken,const string& image) {
     if(!image.empty()&&(cfg.demo||cfg.provider=="ChatGPT"||cfg.provider=="Gemini"||cfg.provider=="Claude"||!Net::localVisionBase(cfg.server)||image.size()>900000)){
         notify("Screen analysis requires a local vision model");return;
     }
-    auto identity=image.empty()?buddyIdentityReply(message):string{};
+    auto identity=image.empty()?buddyIdentityReply(message,spoken):string{};
     if(!identity.empty()){
         auto& log=chat();
         if(log.size()>=12)log.erase(log.begin(),log.begin()+2);
@@ -244,7 +245,7 @@ void Assistant::ask(string message, bool spoken,const string& image) {
                         "the timer in Focus.";
         stepAt = now() + 650;
     } else {
-        string body = prompt(cfg.model, log,image,!managedAuth(cfg.provider)&&cfg.provider!="PC relay");
+        string body = prompt(cfg.model, log,image,!managedAuth(cfg.provider)&&cfg.provider!="PC relay",spoken);
         if (managedAuth(cfg.provider)) {
             JsonDocument payload;
             if (deserializeJson(payload, body)) {

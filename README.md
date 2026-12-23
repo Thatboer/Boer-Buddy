@@ -46,6 +46,9 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **Build #25 voice:** bundled Whisper recognition and seven conversational Pocket voices (Alba recommended) on Windows, with voice-specific concise replies across providers. Eight Kokoro voices, Piper and Windows voices remain optional. All seven presets (Alba, Anna, Mary, Vera, Charles, Michael and George) and their shared model are already included in the complete Windows ZIP; existing saved voice preferences do not change. Preview each in PC Manager → Voice.
+- **Creator identity:** the desktop companion was created by Jesse Bohmer. Connected third-party model providers remain separate and are identified honestly.
+
 - **Touch-first focus:** drag anywhere across the moving tick dial, without hunting for a tiny handle.
 - **Desk scenes:** full illuminated windows; rain and snow day/night variants, animated fog and clouds, thunderstorms and sunrise; coastal study and space observatory join three existing rooms.
 - **Companions:** 11 built-in robots with expressive species details, plus a UV-accurate 3D Minecraft skin renderer on Windows with stable proportions and animated poses.

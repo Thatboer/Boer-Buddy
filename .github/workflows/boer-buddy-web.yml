@@ -46,31 +46,40 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p site-dist/downloads
-          windows=site-dist/downloads/BOER-Buddy-Windows-20.zip
-          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-20.zip
-          for spec in "17624159993:$windows" "17624109590:$firmware"; do
+          mkdir -p site-dist/downloads release-files
+          cp web/downloads/windows.html site-dist/downloads/
+          windows=release-files/BOER-Buddy-Windows-25.zip
+          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-25.zip
+          for spec in "17628279168:$windows" "17627138268:$firmware"; do
             id="${spec%%:*}"
             dest="${spec#*:}"
-            if [ -s "previous-site/downloads/$(basename "$dest")" ]; then
+            if [ "$dest" = "$firmware" ] && [ -s "previous-site/downloads/$(basename "$dest")" ]; then
               cp "previous-site/downloads/$(basename "$dest")" "$dest"
             else
-              curl --fail --location --retry 3 --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$dest"
+              if ! curl --fail --location --retry 3 --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${{ github.repository }}/actions/artifacts/$id/zip" -o "$dest"; then
+                [ "$dest" = "$windows" ] && curl --fail --location --retry 3 --silent --show-error "https://github.com/${{ github.repository }}/releases/download/buddy-build-25/$(basename "$windows")" -o "$dest"
+              fi
             fi
           done
-          (cd site-dist/downloads; printf '%s\n' 'e277f110679f53190aafa78f9dc06ee2a50ad987329307ad7f1381754d99f8aa  BOER-Buddy-Windows-20.zip' 'c5f344dcfeed6db2b7b952574afe8bc49aeea04907ca266ea0bae176575a5935  BOER-Buddy-CrowPanel-20.zip' > SHA256SUMS.txt; sha256sum --check SHA256SUMS.txt)
+          printf '%s\n' 'f0d3da6fe229cb69564fd2def799ab9aff2ce9614e6c36d439142e5d0ecf316d  BOER-Buddy-Windows-25.zip' '004cf9bace0130b1c3f2309714f55a921b018b599471e75229115e28b47bcb32  BOER-Buddy-CrowPanel-25.zip' > site-dist/downloads/SHA256SUMS.txt
+          cp site-dist/downloads/SHA256SUMS.txt release-files/
+          cp "$firmware" release-files/
+          (cd release-files; sha256sum --check SHA256SUMS.txt)
+          rm "release-files/BOER-Buddy-CrowPanel-25.zip"
           python - <<'PY'
           import zipfile
           from pathlib import Path
           for name,required in [
-              ("BOER-Buddy-Windows-20.zip", {"BOER-AI.exe","BOER-Integrations.exe","SHA256SUMS.txt"}),
-              ("BOER-Buddy-CrowPanel-20.zip", {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}),
+              ("BOER-Buddy-Windows-25.zip", {"BOER-AI.exe","BOER-Integrations.exe","SHA256SUMS.txt"}),
+              ("BOER-Buddy-CrowPanel-25.zip", {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}),
           ]:
-              path=Path("site-dist/downloads")/name
-              assert 0 < path.stat().st_size < 100_000_000, path
+              path=Path("release-files" if "Windows" in name else "site-dist/downloads")/name
+              assert 0 < path.stat().st_size < (800_000_000 if "Windows" in name else 100_000_000), path
               with zipfile.ZipFile(path) as z:
                   assert z.testzip() is None, name
                   assert required.issubset({Path(n).name for n in z.namelist()}), name
+                  if "Windows" in name:
+                      assert any("voice-packs/" in n.replace("\\","/") for n in z.namelist()), "bundled speech assets missing"
           PY
       - name: Test native browser interface
         shell: bash
@@ -87,6 +96,12 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-Verified-Release
+          path: release-files/
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: BOER-Buddy-Web-Visuals
@@ -95,7 +110,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -106,6 +121,37 @@ jobs:
         with:
           name: BOER-Buddy-Web-Simulator
           path: web-stage
+      - uses: actions/download-artifact@v4
+        with:
+          name: BOER-Buddy-Verified-Release
+          path: release-stage
+      - name: Publish verified full Windows ZIP as a direct release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=buddy-build-25
+          windows=BOER-Buddy-Windows-25.zip
+          native=82a60995dffe2f3bc33b6ff6ac9df518321a72d7
+          expected="$(awk -v name="$windows" '$2==name {print $1}' release-stage/SHA256SUMS.txt)"
+          test "${#expected}" = 64
+          printf '%s  %s\n' "$expected" "release-stage/$windows" | sha256sum --check
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1; then
+            actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')"
+            test "$actual" = "$native"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fx "$windows"; then
+              mkdir -p existing-release
+              gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$windows" --dir existing-release
+              printf '%s  %s\n' "$expected" "existing-release/$windows" | sha256sum --check
+            else
+              gh release upload "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY"
+            fi
+          else
+            gh release create "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY" --target "$native" --prerelease --title "BOER Buddy Build 25 (development preview)" --notes "Verified complete Windows ZIP, including Whisper and seven Pocket voice presets. No extra voice pack download. Unsigned development software; see the BOER Buddy project website for checksums and setup."
+          fi
+          curl --fail --location --retry 5 --retry-all-errors --silent --show-error "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$windows" -o public-windows.zip
+          printf '%s  %s\n' "$expected" public-windows.zip | sha256sum --check
       - name: Publish native simulator in existing Pages branch
         run: |
           if [ ! -e showcase.html ]; then cp index.html showcase.html; fi
