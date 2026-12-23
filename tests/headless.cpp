@@ -465,9 +465,54 @@ int main(int argc, char** argv) {
     auto* full=Scene::render(900,Mood::Idle,12,34,true);
     auto to565=[](unsigned c){return uint16_t(((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31));};
     auto* image=reinterpret_cast<const uint16_t*>(full->data);
-    check(image[56*800+371]==to565(0xcba172),"face texels preserve imported color");
-    check(image[40*800+361]==to565(0x885bd5),"hat overlay rendered");
-    check(image[56*800+425]!=image[56*800+371],"side face shading");
+    // Drops-style pixel plates: front x306..429, side x430..493, head y50..189.
+    check(image[135*800+370]==to565(0xcba172),"upright face texels preserve imported color");
+    check(image[52*800+313]==to565(0x885bd5),"hat overlay rendered");
+    auto shade565=[&](unsigned a,unsigned b,int amount){
+        unsigned c=0;for(int bit:{0,8,16})c|=((((a>>bit)&255)*(256-amount)+((b>>bit)&255)*amount)>>8)<<bit;
+        return to565(c);
+    };
+    check(image[135*800+451]==shade565(0xcba172,0x1b1629,54),"side face retains UV color with shade");
+    vector<uint16_t> classicSkin(image,image+800*280);
+    auto renderSkin=[&](unsigned at,Mood mood){
+        auto* f=Scene::render(at,mood,12,34,true);
+        auto* p=reinterpret_cast<const uint16_t*>(f->data);
+        return vector<uint16_t>(p,p+800*280);
+    };
+    auto sameHead=[](const vector<uint16_t>& a,const vector<uint16_t>& b){
+        for(int y=50;y<190;y++)if(!equal(a.begin()+y*800+306,a.begin()+y*800+494,b.begin()+y*800+306))return false;
+        return true;
+    };
+    auto sameBody=[](const vector<uint16_t>& a,const vector<uint16_t>& b){
+        for(int y=190;y<244;y++)if(!equal(a.begin()+y*800+314,a.begin()+y*800+486,b.begin()+y*800+314))return false;
+        return true;
+    };
+    Scene::setSlim(true);
+    auto slimSkin=renderSkin(900,Mood::Idle);
+    check(sameHead(classicSkin,slimSkin)&&!sameBody(classicSkin,slimSkin),"slim sleeves preserve the same upright head");
+    Scene::setSlim(false);
+    for(int m=0;m<6;m++)check(sameHead(classicSkin,renderSkin(900,Mood(m))),"head remains registered across moods");
+    auto talkA=renderSkin(900,Mood::Speaking),talkB=renderSkin(1100,Mood::Speaking);
+    check(sameHead(talkA,talkB)&&!sameBody(talkA,talkB),"animated sleeves keep the face static");
+    auto paintSkinRect=[](vector<uint8_t>& p,int x,int y,int w,int h,unsigned color,uint8_t alpha=255){
+        for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++){
+            auto* q=&p[4*(j*64+i)];q[0]=color>>16;q[1]=color>>8;q[2]=color;q[3]=alpha;
+        }
+    };
+    auto layeredSkin=artSkin;
+    paintSkinRect(layeredSkin,36,52,4,12,0x50e098);
+    paintSkinRect(layeredSkin,44,12,1,1,0xff0000,128);
+    check(Scene::setSkin(layeredSkin.data(),64,64),"modern skin with independent sleeve and semitransparent overlay");
+    auto renderedLayer=renderSkin(900,Mood::Idle);
+    check(renderedLayer[135*800+370]==shade565(0xcba172,0xff0000,129),"semi-alpha face overlay composites over base");
+    check(renderedLayer[200*800+414]==to565(0x50e098),"modern left sleeve uses its own UV face");
+    auto legacySkin=artSkin;
+    paintSkinRect(legacySkin,44,20,1,12,0x990000);paintSkinRect(legacySkin,45,20,1,12,0x009900);
+    paintSkinRect(legacySkin,46,20,1,12,0x000099);paintSkinRect(legacySkin,47,20,1,12,0xffffff);
+    check(Scene::setSkin(legacySkin.data(),64,32),"legacy mirrored limbs supported");
+    auto renderedLegacy=renderSkin(900,Mood::Idle);
+    check(renderedLegacy[200*800+316]==to565(0x990000)&&renderedLegacy[200*800+409]==to565(0xffffff),"legacy sleeve texels mirror in place");
+    check(Scene::setSkin(artSkin.data(),64,64),"restore original test skin");
     const auto* custom=Scene::portrait(3);
     check(custom&&custom->header.w==128&&custom->header.h==112,"native resolution skin preview");
     check(custom->data_size==128*112*2,"preview buffer size");
