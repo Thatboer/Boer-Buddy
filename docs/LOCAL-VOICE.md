@@ -1,5 +1,10 @@
 # Better speech and natural voices (Windows)
 
+## Choose your voice right on Buddy
+
+Open **Settings → Voice & PC link → Voices** on the Windows simulator or a paired CrowPanel. All seven included voices are shown; select one and tap **Preview** to play a short sample through your PC, or **Use selected voice** to save it. Preview does not change your current voice, and changing the voice preserves your selected speech recognizer. If the PC helper is starting, the page checks again; refresh if needed. A full current Windows ZIP with the included models must be extracted, and the PC helper must be connected by USB or paired private Wi-Fi. External speech services and optional legacy voice packs are still managed in PC Manager. No extra voice download, microphone use, or account is required to preview an included voice.
+
+
 BOER Buddy includes Whisper recognition and all seven Pocket reply voices in the complete Windows ZIP. No separate model setup or download is required for these voices. They run only when processing speech, with no permanent heavy AI process, account, GPU requirement or cloud audio upload. The Windows speech adapter remains available as a fallback. Demo mode never captures. Physical CrowPanel uses the paired Windows PC for speech.
 
 ## Use the included voices

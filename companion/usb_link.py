@@ -18,7 +18,7 @@ MAX_ERROR = 4096
 HELLO = re.compile(rb"BUSB1 HELLO CROW5 ([0-9a-f]{16})")
 REQUEST = re.compile(rb"BUSB1 REQ ([0-9a-f]{16}) ([0-9]{1,10}) ([GP]) ([a-z0-9_/-]{1,110}) ([0-9]{1,5})")
 GET_ROUTES = frozenset((
-    "/status", "/pc/status", "/media/status", "/voice/status", "/voice/wake", "/deck/layout", "/screen/status",
+    "/status", "/pc/status", "/media/status", "/voice/status", "/voice/preferences", "/voice/wake", "/deck/layout", "/screen/status",
     "/v1/models", "/gemini/v1/models", "/claude/v1/models",
 ))
 POST_ROUTES = frozenset((
@@ -26,7 +26,7 @@ POST_ROUTES = frozenset((
     "/media/volume", "/media/louder", "/media/quieter", "/media/calculator", "/media/notepad",
     "/media/obs_open", "/media/obs_start_stream", "/media/obs_stop_stream",
     "/media/obs_start_record", "/media/obs_stop_record",
-    "/voice/start", "/voice/stop", "/voice/speak", "/voice/wake", "/weather/current",
+    "/voice/start", "/voice/stop", "/voice/speak", "/voice/preferences", "/voice/wake", "/weather/current",
     "/focus/chime", "/deck/launch",
     "/v1/chat/completions", "/gemini/v1/chat/completions", "/claude/v1/chat/completions",
     "/screen/capture", "/screen/ask", "/screen/discard",

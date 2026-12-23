@@ -487,6 +487,27 @@ class LocalSpeech:
         self.synthetic_diagnostics=synthetic_diagnostics
 
     def selection(self): return self.selection_override or load_selection(self.root)
+    def voice_preferences(self):
+        cfg=self.selection()
+        return {"supported": True, "selected": cfg["tts"],
+                "voices": [{"id": voice, "ready": tts_available(voice, self.root)}
+                           for voice in POCKET_VOICES]}
+
+    def pocket_choice(self, voice, preview=False):
+        if voice not in POCKET_VOICES:
+            raise AudioError("Choose one of the seven included voices")
+        if not tts_available(voice, self.root):
+            raise AudioError("Voice files unavailable; extract the full current ZIP")
+        current=self.selection()
+        if preview:
+            return LocalSpeech(self.root, self.windows, self.run,
+                               selection_override={"stt":current["stt"],"tts":voice})
+        try:
+            save_selection(current["stt"],voice,self.root)
+        except (ValueError,OSError) as error:
+            raise AudioError("Could not save voice; check installed packs in PC Manager") from error
+        return self.voice_preferences()
+
     def backend_status(self):
         cfg=self.selection()
         stt=("Whisper Base English" if whisper_available(self.root) else "Whisper unavailable") if cfg["stt"]=="whisper" else "Windows speech"
@@ -690,4 +711,17 @@ def self_test(root=None,bundle_only=False):
         if bundle_only:
             assert not base.exists(),"Bundled voice use must not create settings or duplicate models in AppData"
         else:save_selection(**previous,root=base)
+    if bundle_only:
+        # A separate temporary preferences profile exercises actual packaged
+        # model discovery and selection without altering the fresh-profile test.
+        with tempfile.TemporaryDirectory(prefix="boer-voice-preferences-") as folder:
+            engine=LocalSpeech(Path(folder))
+            prefs=engine.voice_preferences()
+            assert prefs["selected"]=="pocket_alba" and all(v["ready"] for v in prefs["voices"])
+            for voice in POCKET_VOICES:
+                result=engine.pocket_choice(voice)
+                assert result["selected"]==voice and engine.selection()["stt"]=="whisper"
+            preview=engine.pocket_choice("pocket_alba",preview=True)
+            assert preview.selection()["tts"]=="pocket_alba" and engine.selection()["tts"]=="pocket_george"
+            print("PASS packaged panel voice choices: seven ready, STT preserved, preview does not save",flush=True)
 

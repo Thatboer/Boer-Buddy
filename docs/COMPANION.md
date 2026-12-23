@@ -81,6 +81,8 @@ Enable **BOER wake events** on the device. The listener runs locally on the PC w
 | POST /voice/start | Opens PC capture if explicitly enabled |
 | POST /voice/stop | Transcribes and returns a text field |
 | POST /voice/speak | Accepts a text field and waits for playback |
+| GET /voice/preferences | Returns readiness and current selection for seven bundled voices, only with the local helper |
+| POST /voice/preferences | Selects a ready bundled voice or plays one fixed explicitly requested sample; preserves recognizer |
 | GET /voice/wake | Renews the listening lease and consumes a pending transcript |
 | GET /v1/models | Relays model discovery if enabled |
 | POST /v1/chat/completions | Relays a streamed conversation if enabled |

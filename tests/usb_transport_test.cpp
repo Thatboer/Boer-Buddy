@@ -75,6 +75,9 @@ int main() {
     assert(UsbLink::connected());
     assert(Net::request(job,sink)==200 && wifiCalls==2 && requests==4);
     assert(!UsbLink::routeAllowed("/media/shell",true));
+    assert(UsbLink::routeAllowed("/voice/preferences",true));
+    assert(UsbLink::routeAllowed("/voice/preferences",false));
+    assert(!UsbLink::routeAllowed("/voice/preferences/anything",true));
     assert(UsbLink::routeAllowed("/gemini/v1/chat/completions",true));
     assert(UsbLink::routeAllowed("/screen/preview/"+std::string(32,'f'),false));
     assert(!UsbLink::routeAllowed("/screen/preview/../secrets",false));

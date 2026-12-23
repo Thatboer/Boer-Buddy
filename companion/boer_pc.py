@@ -471,6 +471,28 @@ class Service:
                 return {"played": True}
             finally:
                 self.chime_lock.release()
+        if route == "/voice/preferences":
+            local = self.audio and isinstance(self.audio.server, LocalSpeech)
+            if not local:
+                if method == "GET":
+                    return {"supported": False}
+                raise AudioError("Built-in voices require the local BOER PC helper")
+            if method == "GET":
+                return self.audio.server.voice_preferences()
+            if method == "POST":
+                if set(body)!={"action","voice"} or not isinstance(body["voice"],str) or body["action"] not in ("select","preview"):
+                    raise KeyError("Invalid voice preference")
+                voice=body["voice"]
+                if body["action"] == "preview":
+                    engine=self.audio.server.pocket_choice(voice,preview=True)
+                    # Explicit, fixed sample. Never accepts arbitrary text or
+                    # starts the microphone; preview does not save a selection.
+                    self.audio.speak("Hey! I'm BOER Buddy. How's your day going?",engine=engine,strict=True)
+                    return dict(self.audio.server.voice_preferences(),previewed=voice)
+                with self.audio.lock:
+                    if self.audio.playing or self.audio.record is not None:
+                        raise AudioError("Audio is busy; wait before changing voices")
+                    return self.audio.server.pocket_choice(voice)
         if method == "GET" and route == "/voice/status":
             details = self.voice_status()
             return dict(details, backend=details["voice_backend"], voice_protocol=3)

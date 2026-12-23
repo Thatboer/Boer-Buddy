@@ -342,17 +342,20 @@ class Audio:
                 raise AudioError("Windows speech recognition failed; check installed speech language") from error
             raise AudioError("Speech recognition failed; check selected speech service") from error
 
-    def speak(self, text):
+    def speak(self, text, engine=None, strict=False):
         with self.lock:
             if self.playing or self.record is not None:
                 raise AudioError("Audio is busy; try again shortly")
             self.playing = True
         try:
-            data = self.server.synthesize(text)
+            speaker=engine or self.server
+            data = speaker.synthesize(text)
+            if strict and getattr(speaker,"last_error",""):
+                raise AudioError("Preview failed; check the selected voice files")
             # Native Windows playback avoids PortAudio sample-rate restrictions
             # and follows the actual default Windows playback endpoint.
-            if hasattr(self.server, "play_audio"):
-                self.server.play_audio(data)
+            if hasattr(speaker, "play_audio"):
+                speaker.play_audio(data)
             else:
                 with wave.open(io.BytesIO(data), "rb") as src:
                     if src.getsampwidth() != 2 or src.getnchannels() not in (1, 2):

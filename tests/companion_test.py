@@ -6,6 +6,8 @@ import sys
 import threading
 import unittest
 import wave
+import tempfile
+from unittest.mock import Mock
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from unittest.mock import patch
@@ -14,7 +16,8 @@ from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "companion"))
 from boer_pc import Media, Service, serve, classify_pc_activity, pc_activity
-from audio import Audio, SpeechServer
+from audio import Audio, SpeechServer, AudioError
+from local_voice import LocalSpeech, POCKET_VOICES
 
 
 class Backend(BaseHTTPRequestHandler):
@@ -80,6 +83,51 @@ class Sound:
 
 
 class Tests(unittest.TestCase):
+    def test_panel_voice_preferences(self):
+        # Real HTTP routes, isolated settings and a fake audio sink. No mic or
+        # network downloads. External providers do not expose these controls.
+        self.assertEqual(self.call("/voice/preferences"),{"supported":False})
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            local=LocalSpeech(root=root)
+            old=self.host.service.audio.server
+            self.host.service.audio.server=local
+            try:
+                with patch("local_voice.tts_available",return_value=True), patch("local_voice.whisper_available",return_value=True), patch("local_voice.download_file",side_effect=AssertionError("Unexpected voice download")):
+                    from local_voice import save_selection,load_selection
+                    save_selection("whisper","pocket_alba",root)
+                    data=self.call("/voice/preferences")
+                    self.assertTrue(data["supported"])
+                    self.assertEqual(data["selected"],"pocket_alba")
+                    self.assertEqual([v["id"] for v in data["voices"]],list(POCKET_VOICES))
+                    with self.assertRaises(HTTPError):
+                        self.call("/voice/preferences",{"action":"select","voice":"../../custom"})
+                    with self.assertRaises(HTTPError):
+                        self.call("/voice/preferences",{"action":"preview","voice":"pocket_alba","text":"arbitrary"})
+                    self.assertEqual(self.call("/voice/preferences",{"action":"select","voice":"pocket_anna"})["selected"],"pocket_anna")
+                    self.assertEqual(load_selection(root),{"stt":"whisper","tts":"pocket_anna"})
+                    with patch.object(self.host.service.audio,"speak") as speak:
+                        result=self.call("/voice/preferences",{"action":"preview","voice":"pocket_george"})
+                        self.assertEqual(result["previewed"],"pocket_george")
+                        self.assertEqual(result["selected"],"pocket_anna")
+                        self.assertEqual(speak.call_args.kwargs["engine"].selection()["tts"],"pocket_george")
+                        self.assertTrue(speak.call_args.kwargs["strict"])
+                    self.assertEqual(load_selection(root)["tts"],"pocket_anna")
+                    with patch("local_voice.tts_available",return_value=False):
+                        with self.assertRaises(HTTPError):
+                            self.call("/voice/preferences",{"action":"select","voice":"pocket_mary"})
+            finally:
+                self.host.service.audio.server=old
+
+    def test_strict_preview_never_plays_fallback(self):
+        engine=Mock()
+        engine.last_error="Pocket voice failed"
+        engine.synthesize.return_value=b"not real audio"
+        with self.assertRaises(AudioError):
+            self.audio.speak("fixed sample", engine=engine,strict=True)
+        engine.play_audio.assert_not_called()
+        self.assertFalse(self.audio.playing)
+
     def test_pc_activity_classification(self):
         self.assertEqual(classify_pc_activity(60000, 59999), "active")
         self.assertEqual(classify_pc_activity(60001, 1), "idle")

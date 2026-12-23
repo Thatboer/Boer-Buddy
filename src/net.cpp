@@ -334,7 +334,7 @@ void run(const Job& job, const Emit& emit) {
         if(code!=200&&errorData.empty()&&plain.size()+buf.size()<=1024)errorData=plain+buf;
         publish(code,code==200?"":std::move(errorData));
     } else {
-        bool voiceError = (job.kind == Record || job.kind == Transcribe || job.kind == Speak) && code == 503 && buf.size() <= 1024;
+        bool voiceError = (job.kind == Record || job.kind == Transcribe || job.kind == Speak || job.kind == VoicePrefs || job.kind == VoicePreview) && code == 503 && buf.size() <= 1024;
         bool providerError=(job.kind==Models||job.kind==Media||job.kind==ScreenCapture||job.kind==ScreenAsk)&&code>=400&&buf.size()<=1024;
         publish(bad ? 413 : code, !bad && (code == 200 || voiceError || providerError) ? std::move(buf) : "");
     }
@@ -410,7 +410,7 @@ void start() {
 bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
-    bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake;
+    bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake||j.kind==VoicePrefs||j.kind==VoicePreview;
     auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard)?mediaJobs:jobs;
 #else
     auto& queue=jobs;

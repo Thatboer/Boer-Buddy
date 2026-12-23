@@ -91,6 +91,12 @@ class FakeBridge:
 
 
 class UsbTests(unittest.TestCase):
+    def test_voice_preferences_routes_are_exact(self):
+        self.assertTrue(allowed("GET","/voice/preferences"))
+        self.assertTrue(allowed("POST","/voice/preferences"))
+        self.assertFalse(allowed("POST","/voice/preferences/custom"))
+        self.assertFalse(allowed("DELETE","/voice/preferences"))
+
     def setUp(self):
         self.pc = FakePort()
         self.stop = threading.Event()

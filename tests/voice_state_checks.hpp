@@ -45,6 +45,16 @@ void voiceStateChecks(Check check) {
     check(!cold.waitingMic&&!cold.recording&&!cold.busy&&!cold.releasePending,"release before helper readiness cancels hold");
     cold.handle({Net::VoiceStatus,1001,200,R"({"voice_ready":true,"voice_backend":"windows"})",false});
     check(!cold.recording&&!cold.busy&&!cold.releasePending,"late helper cannot acquire released mic");
+    Assistant prefs;
+    prefs.generation=1002;prefs.voicePrefsPending=true;prefs.voicePrefAction=0;
+    prefs.handle({Net::VoicePrefs,1002,200,R"({"supported":true,"selected":"pocket_anna","voices":[{"id":"pocket_alba","ready":true},{"id":"pocket_anna","ready":true},{"id":"unknown_path","ready":true}]})",false});
+    check(prefs.voicePrefsReady&&!prefs.voicePrefsPending&&prefs.voiceChoiceMask==3&&prefs.voiceSelected==1,"voice catalog admits only known supported choices");
+    prefs.voicePrefsPending=true;prefs.voicePrefAction=2;
+    prefs.handle({Net::VoicePreview,1002,200,R"({"supported":true,"selected":"pocket_anna","voices":[{"id":"pocket_anna","ready":true}],"previewed":"pocket_george"})",false});
+    check(prefs.voiceSelected==1&&prefs.voicePrefsNote.find("unchanged")!=std::string::npos,"preview does not change selected voice");
+    prefs.voicePrefsPending=true;prefs.voicePrefAction=1;
+    prefs.handle({Net::VoicePrefs,1002,503,R"({"error":"Audio is busy"})",false});
+    check(prefs.voiceSelected==1&&prefs.voicePrefsNote=="Audio is busy","rejected choice preserves existing voice");
     // App creator replies are local, consistent, and cost no provider tokens.
     for(const auto* provider:{"ChatGPT","Gemini","Claude","Custom","PC relay"}){
         Assistant identity;

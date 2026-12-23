@@ -32,11 +32,11 @@ enum Page {
     Saver,
     Appearance,
     Backends,
-    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings
+    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices"};
 const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog", "Honey Bear", "Night Owl", "Pearl Bunny", "Indigo Penguin", "Ember Red Panda", "Ocean Turtle"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
@@ -59,7 +59,8 @@ std::string screenQuestion="What is on my screen? Help me understand it.";
 lv_image_dsc_t screenDesc{};
 #endif
 int previousTab = -1;
-int deckSlot=-1,deckActionPage=0,avatarScroll=0;
+int deckSlot=-1,deckActionPage=0,avatarScroll=0,voiceCandidate=-1,voiceRetries=0;
+unsigned voiceRetryAt=0;
 int scrubStart=0;
 Obj deskClockHour=nullptr,deskClockMinute=nullptr,deskClockShadow=nullptr,deskDateShadow=nullptr,deskContextLabel=nullptr;
 Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
@@ -149,11 +150,12 @@ void go(Page p) {
     if(discardedSkin)ai.notify("Unsaved avatar edits discarded");
 #endif
 #ifdef _WIN32
-    if((p==Music||p==System||p==Companion||p==DeckPage||p==ScreenPreview)&&!ai.hostOnline){
+    if((p==Music||p==System||p==Companion||p==DeckPage||p==ScreenPreview||p==VoiceChoices)&&!ai.hostOnline){
         if(Device::startCompanion()){ai.hostAt=lv_tick_get();}
         else ai.notify("PC link missing: extract the full ZIP");
     }
 #endif
+    if(p==VoiceChoices){voiceCandidate=-1;voiceRetries=3;voiceRetryAt=lv_tick_get()+1500u;ai.loadVoicePreferences();}
     dirty = true;
     lastTouch = lv_tick_get();
 }
@@ -1130,6 +1132,7 @@ void modelList() {
 }
 void companion() {
     title("Companion", SettingsPage, true);
+    button(root,568,68,208,46,"Voices",[]{go(VoiceChoices);},soft,Icon::music);
 #ifdef _WIN32
     row(0,"Microphone",cfg.localVoice?(ai.sttEngine.empty()?"Windows default (automatic)":ai.sttEngine):"External - tap for Windows default",[]{
         if(ai.busy)return;
@@ -1140,7 +1143,7 @@ void companion() {
     row(0, "Address", cfg.host, [] { setEndpoint(true); });
 #endif
 #ifdef ARDUINO
-    label(root,460,80,310,ai.hostOnline ? "PC connected" : "PC not connected",16,ai.hostOnline ? violet : dim,LV_TEXT_ALIGN_RIGHT);
+    label(root,355,80,194,ai.hostOnline ? "PC connected" : "PC not connected",14,ai.hostOnline ? violet : dim,LV_TEXT_ALIGN_RIGHT);
     row(1, "Pairing key", cfg.panelKey.empty() ? "Enter PC pairing key" : "Configured (tap to change)", [] {
         edit("Pairing key", "", [](string key) {
             if (!Net::validPanelKey(key)) {ai.notify("Enter 32 lowercase hex characters"); return false;}
@@ -1212,6 +1215,28 @@ void companion() {
             ai.hostAt = lv_tick_get();
     });
 #endif
+}
+void voiceChoices() {
+    title("Voices",Companion,true);
+    button(root,590,68,186,46,"Refresh",[]{ai.loadVoicePreferences();},panel,Icon::right);
+    const int chosen=voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected);
+    string currentVoice=ai.voicePrefsReady?(ai.voiceSelected>=0?VoiceCatalog::names[ai.voiceSelected]:"Other PC voice"):"Not connected";
+    label(root,24,119,752,"Current voice: "+currentVoice,16,dim);
+    for(int i=0;i<VoiceCatalog::count;i++){
+        int x=24+(i%4)*190,y=150+(i/4)*68;
+        bool available=ai.voicePrefsReady&&(ai.voiceChoiceMask&(1u<<i));
+        bool on=i==chosen;
+        auto card=rect(root,x,y,180,60,on&&available?accent:panel,12);
+        outline(card,on&&available?violet:stroke);
+        label(card,11,7,158,VoiceCatalog::names[i],20,available?fg:dim);
+        string subtitle=!available?"Unavailable":i==ai.voiceSelected?"In use":i==0?"Recommended":"Conversational";
+        label(card,11,36,158,subtitle,14,available?(on?fg:dim):dim);
+        bind(card,[i]{if(!ai.voicePrefsPending&&(ai.voiceChoiceMask&(1u<<i))){voiceCandidate=i;refresh();}});
+    }
+    label(root,24,292,752,ai.voicePrefsNote.empty()?"Connect the PC to check the included voices":ai.voicePrefsNote,16,dim,LV_TEXT_ALIGN_LEFT,true);
+    bool ready=ai.voicePrefsReady&&!ai.voicePrefsPending&&(ai.voiceChoiceMask&(1u<<chosen));
+    button(root,24,343,292,53,"Preview",[]{ai.chooseVoice(voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected),true);},ready?soft:panel,Icon::play,ready?fg:dim);
+    button(root,330,343,446,53,"Use selected voice",[]{ai.chooseVoice(voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected),false);},ready?accent:panel,Icon::right,ready?fg:dim);
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
@@ -1591,6 +1616,7 @@ void draw() {
         case RoomStyle:roomStyle();break;
         case SaverStyle:saverStyle();break;
         case ChimeSettings:chimeSettings();break;
+        case VoiceChoices:voiceChoices();break;
 #if defined(_WIN32)||defined(ARDUINO)
         case ScreenPreview:screenPreview();break;
 #endif
@@ -1673,7 +1699,7 @@ void key(uint32_t code) {
 }
 void tick() {
     auto now = lv_tick_get();
-    const bool fullStatus = current == System || current == Music || current == Companion || current == DeckPage || current==ScreenPreview
+    const bool fullStatus = current == System || current == Music || current == Companion || current == DeckPage || current==ScreenPreview || (current==VoiceChoices&&!ai.voicePrefsPending)
 #ifdef _WIN32
         || (!cfg.demo && cfg.voice)
 #elif defined(ARDUINO)
@@ -1693,6 +1719,9 @@ void tick() {
     }
 #endif
     ai.tick(fullStatus || deskPoll, current != Desk && fullStatus);
+    if(current==VoiceChoices&&!ai.voicePrefsPending&&!ai.voicePrefsReady&&voiceRetries>0&&int32_t(now-voiceRetryAt)>=0){
+        --voiceRetries;voiceRetryAt=now+1800u;ai.loadVoicePreferences();
+    }
     if(ai.recording&&stateLabel){
         const char* state=ai.recordingReady?"Listening":"Starting microphone...";
         if(string(lv_label_get_text(stateLabel))!=state)lv_label_set_text(stateLabel,state);

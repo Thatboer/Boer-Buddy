@@ -46,6 +46,8 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 
 ### Latest revision
 
+- **Panel voice controls:** choose and preview the seven built-in Pocket voices from Buddy itself, without opening PC Manager, while preserving your speech recognizer and existing setup.
+
 - **At-a-glance desk controls:** active/paused/completed focus timer and current music shortcut, only when relevant.
 - **Focus presets:** independent remembered work/break lengths, coalesced settings writes and protection against accidentally switching an active session.
 - **PC presence:** local coarse active/idle signal from the paired Windows session, with expiry when the connection is stale; no keystroke, title or screenshot collection.
