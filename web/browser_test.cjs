@@ -10,7 +10,7 @@ const assert=require('node:assert/strict');
   page.on('response',r=>{if(r.status()>=400)console.error('HTTP',r.status(),r.url());});
   page.on('request',r=>{if(!r.url().startsWith('http://127.0.0.1:8764/')&&!r.url().startsWith('data:'))external.push(r.url());});
   try{
-    await page.goto('http://127.0.0.1:8764/');
+    await page.goto('http://127.0.0.1:8764/',{waitUntil:'domcontentloaded'});console.log('NAVIGATED',page.url());
     await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});
     const canvas=page.locator('#buddy-canvas');
     const point=async(x,y)=>{const b=await canvas.boundingBox();return {x:b.x+x*b.width/800,y:b.y+y*b.height/480};};
@@ -30,5 +30,5 @@ const assert=require('node:assert/strict');
     assert.equal(errors.length,0,errors.join('\n'));assert.equal(external.length,0,'simulation must not contact remote services');
     await page.setViewportSize({width:390,height:844});const mobile=await canvas.boundingBox();assert(mobile.width<=390&&mobile.height>0);await page.screenshot({path:'web-test-mobile.png'});
     console.log('PASS: real native LVGL canvas, navigation, character, focus drag, saver, reload, mobile, offline network boundary');
-  }catch(e){console.error('Body:',(await page.locator('body').innerText()).slice(0,500));console.error('Page errors:',errors);await page.screenshot({path:'web-test-failure.png'}).catch(()=>{});throw e;}finally{await browser.close();}
+  }catch(e){console.error('Page errors:',errors);console.error('URL:',page.url());await page.screenshot({path:'web-test-failure.png',timeout:3000}).catch(e=>console.error('Screenshot unavailable:',String(e)));throw e;}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

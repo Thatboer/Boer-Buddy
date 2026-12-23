@@ -30,7 +30,9 @@ footer{display:flex;justify-content:space-between;gap:15px;align-items:center;co
 </main>
 <noscript>Enable JavaScript to use the web simulator.</noscript>
 <script>
+console.log('BOER page script loaded');
 var Module = {
+    onRuntimeInitialized:()=>console.log('BOER wasm runtime initialized'),
     onAbort:()=>{document.getElementById('loading').hidden=false;document.getElementById('loading').textContent='Simulator could not start. Refresh the page to try again.';},
     printErr:msg=>console.warn(msg)
 };

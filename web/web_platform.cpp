@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstring>
 namespace {
+EM_JS(void, web_stage, (int stage), { console.log('BOER startup stage',stage); });
 std::array<uint16_t,800*480> frame{};
 std::array<uint16_t,800*32> strip{};
 int x=0,y=0;bool held=false,pending=false;
@@ -93,7 +94,8 @@ void flush(lv_display_t* disp,const lv_area_t* a,uint8_t* bytes) {
     lv_display_flush_ready(disp);
 }
 void loop(){
-    App::tick();lv_timer_handler();report_page(App::page());
+    static bool first=true;if(first)web_stage(6);
+    App::tick();if(first)web_stage(7);lv_timer_handler();if(first)web_stage(8);report_page(App::page());first=false;
 }
 }
 namespace Device {
@@ -127,15 +129,15 @@ EMSCRIPTEN_KEEPALIVE void boer_wheel(int dir){App::rotateFocus(std::clamp(dir,-1
 EMSCRIPTEN_KEEPALIVE void boer_import_skin(const uint8_t* bytes,int w,int h){App::importWebSkin(bytes,w,h);}
 }
 int main(){
-    lv_init();lv_tick_set_cb([]()->uint32_t{return uint32_t(emscripten_get_now());});
+    web_stage(1);lv_init();web_stage(2);lv_tick_set_cb([]()->uint32_t{return uint32_t(emscripten_get_now());});
     auto display=lv_display_create(800,480);
     lv_display_set_color_format(display,LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(display,strip.data(),nullptr,strip.size()*sizeof(uint16_t),LV_DISPLAY_RENDER_MODE_PARTIAL);
-    lv_display_set_flush_cb(display,flush);
+    lv_display_set_flush_cb(display,flush);web_stage(3);
     auto input=lv_indev_create();lv_indev_set_type(input,LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(input,[](lv_indev_t*,lv_indev_data_t* data){
         data->point={x,y};data->state=(pending||held)?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
         data->continue_reading=pending&&!held;pending=false;
     });
-    App::start();loop();emscripten_set_main_loop(loop,0,1);return 0;
+    web_stage(4);App::start();web_stage(5);emscripten_set_main_loop(loop,0,0);return 0;
 }
