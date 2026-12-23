@@ -1,6 +1,8 @@
 // Test-only launcher: run diagnostics from the installed app's package context.
 #define WIN32_LEAN_AND_MEAN
+#define _WIN32_WINNT 0x0A00
 #include <windows.h>
+#include <appmodel.h>
 #include <shellapi.h>
 #include <string>
 #include <cstring>
