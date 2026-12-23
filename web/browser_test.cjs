@@ -19,12 +19,12 @@ const assert=require('node:assert/strict');
     assert(await page.locator('#devlog').count(),'development journal exists');
     assert.equal(await page.locator('a[href*="github.com"]').count(),0,'no repo links');
     for(const id of ['windows-setup','flash-guide','usb-guide','integrations-guide','ai-guide','verification']) assert(await page.locator('#'+id).count(),'guide '+id+' exists');
-    for(const file of ['BOER-Buddy-Windows-17.zip','BOER-Buddy-CrowPanel-17.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
+    for(const file of ['BOER-Buddy-Windows-20.zip','BOER-Buddy-CrowPanel-20.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
     await page.locator('a[href="guides/getting-started.html"]').first().click();
     await page.waitForURL('**/guides/getting-started.html');
     assert(await page.locator('h1').innerText()==='Windows installation and controls');
     assert.equal(await page.locator('a[href*="github.com"]').count(),0);
-    for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification"]) {
+    for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification","local-voice"]) {
       const g=await page.request.get('http://127.0.0.1:8764/guides/'+slug+'.html');assert(g.ok(),slug);
       const html=await g.text();assert(!/href="[^"]*github\.com/i.test(html),slug+' repo link');
     }
@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
     const checkPage=async(name)=>{try{await page.waitForFunction(n=>document.getElementById('buddy-canvas').dataset.page===n,name,{timeout:5000});}catch(e){console.error('Expected page',name,'actual',await canvas.getAttribute('data-page'));throw e;}};
     const hash=()=>canvas.evaluate(c=>{const a=c.getContext('2d').getImageData(0,0,800,480).data;let h=0;const colors=new Set();for(let i=0;i<a.length;i+=64){h=(h*31+a[i]+a[i+1]*256+a[i+2]*65536)|0;colors.add(a[i]+a[i+1]*256+a[i+2]*65536);}return {h,n:colors.size};});
     await checkPage('Desk');const initial=await hash();assert(initial.n>20,'canvas first frame must not be blank');await page.screenshot({path:'web-test-desk.png'});
-    await click(754,28);await checkPage('Settings');await click(600,166);await checkPage('Characters');
+    await click(754,28);await checkPage('Settings');await click(190,259);await checkPage('Companion');await click(400,375);await page.waitForTimeout(300);await page.screenshot({path:'web-test-voice-settings.png'});await click(40,90);await checkPage('Settings');await click(600,166);await checkPage('Characters');
     await click(300,207);await click(590,375);await checkPage('Desk');assert.notEqual((await hash()).h,initial.h,'Duck changes renderer output');
     await click(754,28);await checkPage('Settings');await click(635,92);await checkPage('Theme');
     await click(495,255);await page.waitForFunction(()=>JSON.parse(localStorage.getItem('boer-native-web-settings-v1')).theme===6);

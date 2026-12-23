@@ -162,7 +162,7 @@ void Assistant::resetLink() {
 #endif
     deckManaged=false;deckRevision.clear();screenPending=false;++screenRequestId;screenHandle.clear();screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();
     mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";volumeError.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
-    voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;waitingMic=false;voiceIssue="Checking microphone";
+    voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;waitingMic=false;voiceIssue="Checking microphone";sttEngine.clear();ttsEngine.clear();voicePackIssue.clear();
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
     playing = false;
     cpu = ram = disk = 0;
@@ -606,12 +606,14 @@ void Assistant::handle(Event e) {
 #ifdef _WIN32
         if(cfg.localVoice){
             if(!ok)issue="Starting BOER-PC microphone helper";
-            else if((d["voice_protocol"]|0)!=2||string(d["voice_backend"]|(d["backend"]|""))!="windows"){
+            else if((d["voice_protocol"]|0)!=3||string(d["voice_backend"]|(d["backend"]|""))!="windows"){
                 ready=wake=false;issue="Old BOER helper; close it and reopen current ZIP";
             }
         }
 #endif
-        changed|=ready!=voiceReady||wake!=wakeReady||issue!=voiceIssue;
+        string stt=voiceDiagnostic(d,"stt_engine",""),tts=voiceDiagnostic(d,"tts_engine",""),pack=voiceDiagnostic(d,"voice_pack_error","");
+        changed|=ready!=voiceReady||wake!=wakeReady||issue!=voiceIssue||stt!=sttEngine||tts!=ttsEngine||pack!=voicePackIssue;
+        sttEngine=stt;ttsEngine=tts;voicePackIssue=pack;
         voiceReady=ready;wakeReady=wake;voiceIssue=issue;voiceAt=now()+(ok?4000:2500);
         if(waitingMic&&recording){
             if(ready){

@@ -1159,13 +1159,19 @@ void companion() {
         });
     });
 #ifndef ARDUINO
-    row(4, "PC link", ai.companion
-#if defined(_WIN32)||defined(BOER_WEB)
-        + (ai.hostOnline && cfg.localVoice ? (ai.voiceReady ? " / Mic ready" : " / "+ai.voiceIssue) : "")
+    row(4,
+#if defined(BOER_WEB)
+        "PC Manager / Voice","Natural voices are available on Windows",
+#elif defined(_WIN32)
+        "PC Manager / Voice",cfg.voice?(ai.voiceReady?(!ai.voicePackIssue.empty()?ai.voicePackIssue:ai.ttsEngine.empty()?"Mic ready":ai.ttsEngine):ai.voiceIssue):"Voice setup and PC link",
+#else
+        "PC link", ai.companion,
 #endif
-        , [] {
-#if defined(_WIN32)||defined(BOER_WEB)
-            Device::startCompanion();
+        [] {
+#if defined(BOER_WEB)
+            ai.notify("Use the Windows PC Manager / Voice to install and preview voice packs");
+#elif defined(_WIN32)
+            Device::startCompanion();ai.voiceAt=lv_tick_get();Device::openIntegrations();
 #endif
             ai.hostAt = lv_tick_get();
     });
