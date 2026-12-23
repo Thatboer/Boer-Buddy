@@ -10,8 +10,8 @@
 #include <cstring>
 namespace {
 EM_JS(void, web_stage, (int stage), { console.log('BOER startup stage',stage); });
-std::array<uint16_t,800*480> frame{};
-std::array<uint16_t,800*32> strip{};
+alignas(64) std::array<uint16_t,800*480> frame{};
+alignas(64) std::array<uint16_t,800*32> strip{};
 int x=0,y=0;bool held=false,pending=false;
 EM_JS(int, read_saved, (char* out,int cap), {
     try{
@@ -90,8 +90,9 @@ void flush(lv_display_t* disp,const lv_area_t* a,uint8_t* bytes) {
     for(int row=a->y1;row<=a->y2;row++){
         std::memcpy(frame.data()+row*800+a->x1,bytes,w*2);bytes+=w*2;
     }
-    if(lv_display_flush_is_last(disp))display_frame(frame.data());
+    const bool last=lv_display_flush_is_last(disp);
     lv_display_flush_ready(disp);
+    if(last)display_frame(frame.data());
 }
 void loop(){
     static bool first=true;if(first)web_stage(6);
