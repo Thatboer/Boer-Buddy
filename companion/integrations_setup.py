@@ -502,12 +502,12 @@ class Manager:
         r=self.row(f);self.btn(r,"Save screen settings",save)
 
     def build_voice(self):
-        from local_voice import STT, TTS, LocalSpeech, load_selection, save_selection, install, estimated_download, piper_available
+        from local_voice import STT, TTS, LocalSpeech, load_selection, save_selection, install, estimated_download, tts_available
         from audio import AudioError
         from tkinter import messagebox
         f=self.pages["voice"]
         self.title(f,"Natural local voice")
-        self.text(f,"Whisper improves speech recognition, including short requests. Piper offers natural voices. Both run on this PC without a cloud account or GPU. Nothing downloads unless you choose Install & use.")
+        self.text(f,"Whisper improves speech recognition, including short requests. Kokoro offers expressive neural voices; Piper remains available. They run on this PC without a cloud account or GPU. Nothing downloads unless you choose Install & use.")
         selected=load_selection()
         stt=self.tk.StringVar(value=STT[selected["stt"]])
         tts=self.tk.StringVar(value=TTS[selected["tts"]])
@@ -549,7 +549,7 @@ class Manager:
             if "voice" in self.jobs:return
             # Preview an installed selection without altering the active configuration.
             recognizer,voice=keys()
-            if voice!="windows" and not piper_available(voice):
+            if voice!="windows" and not tts_available(voice):
                 status.set("Install the selected voice first; preview never downloads a model.");return
             def task():
                 speech=LocalSpeech(selection_override={"stt":recognizer,"tts":voice})
@@ -561,7 +561,7 @@ class Manager:
         self.btn(row,"Install & use",setup);self.btn(row,"Use selected installed packs",settings_save)
         row=self.row(f)
         self.btn(row,"Preview selected voice",preview);self.btn(row,"Check status",readiness)
-        self.text(f,"Windows speech remains available. Local pack files use the current Windows user's AppData. Whisper uses up to four CPU threads during transcription; Piper runs only when talking.",style="Muted.TLabel")
+        self.text(f,"Windows speech remains available. Local pack files use the current Windows user's AppData. Whisper and Kokoro use up to four CPU threads. Kokoro voices share one pack; switching installed voices is instant. Models run only when needed.",style="Muted.TLabel")
         for combo in selectors:combo.bind("<<ComboboxSelected>>",lambda *_:readiness())
         readiness()
 

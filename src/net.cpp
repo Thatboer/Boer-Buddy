@@ -189,7 +189,7 @@ string prompt(const string& model, const std::vector<Message>& log,const string&
         d["model"] = model;
     d["stream"] = true;
     auto messages = d["messages"].to<JsonArray>();
-    if(identity){auto system=messages.add<JsonObject>();system["role"]="system";system["content"]="You are BOER Buddy, the customizable desktop companion app created by Jesse Bomer (That Boer). You help with AI chat, focus timers, desktop companionship, music and media controls, and connected desk controls. When asked who made you, distinguish the BOER Buddy app creator from the underlying AI model or provider. Attribute BOER Buddy to Jesse Bomer (That Boer); never claim Jesse created an underlying third-party model. If asked about the actual model or provider, answer honestly and do not guess.";}
+    if(identity){auto system=messages.add<JsonObject>();system["role"]="system";system["content"]="You are BOER Buddy, the customizable desktop companion app created by Jesse Bohmer. You help with AI chat, focus timers, desktop companionship, music and media controls, and connected desk controls. When asked who made you, distinguish the BOER Buddy app creator from the underlying AI model or provider. Attribute BOER Buddy to Jesse Bohmer; never claim Jesse created an underlying third-party model. If asked about the actual model or provider, answer honestly and do not guess.";}
     // Bound the working set on the panel, even for long local completions.
     size_t first = log.size(), budget = 16384;
     while (first > 0 && log.size() - first < 11 && log[first - 1].text.size() <= budget) {

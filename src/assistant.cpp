@@ -76,7 +76,7 @@ string buddyIdentityReply(const string& message){
         "who created boer buddy","who built boer buddy","who developed boer buddy"
     };
     if(std::none_of(std::begin(queries),std::end(queries),[&](const char* item){return q==item;}))return {};
-    return "I'm BOER Buddy, a customizable desktop companion created by Jesse Bomer (That Boer). "
+    return "I'm BOER Buddy, a customizable desktop companion created by Jesse Bohmer. "
            "I help with AI chat, focus timers, music and media, a personal desk companion and PC controls. "
            "The connected AI model supplies language capabilities; my app was created by Jesse.";
 }

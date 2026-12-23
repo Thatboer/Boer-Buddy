@@ -87,4 +87,4 @@ The `Audio` adapter in [audio.py](../companion/audio.py) separates capture, play
 
 ## Optional local voice packs
 
-Use the PC Manager Voice tab to install and select Whisper and natural Piper replies without an account. See [Local voice setup](LOCAL-VOICE.md). The helper keeps the chosen microphone source; explicit external voice services can still be configured separately.
+Use the PC Manager Voice tab to install and select Whisper and natural Kokoro or Piper replies without an account. See [Local voice setup](LOCAL-VOICE.md). The helper keeps the chosen microphone source; explicit external voice services can still be configured separately.

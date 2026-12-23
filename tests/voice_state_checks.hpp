@@ -50,7 +50,7 @@ void voiceStateChecks(Check check) {
         Assistant identity;
         identity.cfg.demo=false; identity.cfg.provider=provider;
         identity.ask("Who made you?");
-        check(identity.chat().size()==2&&!identity.busy&&identity.chat().back().text.find("Jesse Bomer (That Boer)")!=std::string::npos,
+        check(identity.chat().size()==2&&!identity.busy&&identity.chat().back().text.find("Jesse Bohmer")!=std::string::npos,
               "creator attribution independent of provider and credentials");
         identity.ask("What are you meant for?");
         check(identity.chat().size()==4&&identity.chat().back().text.find("focus timers")!=std::string::npos,"purpose answer");

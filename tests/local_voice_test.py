@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tarfile
 import sys
 import tempfile
 import unittest
@@ -87,6 +88,63 @@ class LocalVoiceTests(unittest.TestCase):
                 with self.assertRaisesRegex(AudioError,"Whisper unavailable"):speech.transcribe(samples)
             download.assert_not_called()
 
+    def test_kokoro_tar_valid_and_rejects_unsafe_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            archive=root/"fixture.tar.bz2"
+            for path,kind in (("../traversal",tarfile.REGTYPE),("C:/unsafe",tarfile.REGTYPE),("link",tarfile.SYMTYPE),("hard",tarfile.LNKTYPE)):
+                with tarfile.open(archive,"w:bz2") as tar:
+                    entry=tarfile.TarInfo(path);entry.type=kind
+                    if kind!=tarfile.REGTYPE:entry.linkname="../outside"
+                    tar.addfile(entry)
+                with self.assertRaises(ValueError):m.extract_tar_archive(archive,root/"out")
+            with tarfile.open(archive,"w:bz2") as tar:
+                entry=tarfile.TarInfo("model/tokens.txt");entry.size=3;tar.addfile(entry,io.BytesIO(b"abc"))
+            m.extract_tar_archive(archive,root/"safe")
+            self.assertEqual((root/"safe/model/tokens.txt").read_bytes(),b"abc")
+
+    def test_kokoro_shared_pack_selection_and_integrity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.assertEqual(m.estimated_download("windows","kokoro_heart",root),m.KOKORO_RUNTIME[2]+m.KOKORO_MODEL[2])
+            self.assertEqual(m.estimated_download("windows","kokoro_onyx",root),m.estimated_download("windows","kokoro_heart",root))
+            with self.assertRaisesRegex(ValueError,"Install the selected"):m.save_selection("windows","kokoro_heart",root)
+            model=root/m.KOKORO_MODEL[0]/m.KOKORO_DIR
+            for name in m.KOKORO_REQUIRED:
+                f=model/name;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(b"fixture")
+            (model/"dict").mkdir()
+            directory=root/m.KOKORO_MODEL[0]
+            hashes={f.relative_to(directory).as_posix():m.hash_file(f) for f in model.rglob("*") if f.is_file()}
+            (directory/".installed.json").write_text(json.dumps({"archive_sha256":m.KOKORO_MODEL[3],"file_hashes":hashes}))
+            with patch.object(m,"_engine_ready",return_value=True),patch.object(m,"download_file") as download:
+                for voice in m.KOKORO_VOICES:
+                    self.assertTrue(m.tts_available(voice,root))
+                    self.assertEqual(m.estimated_download("windows",voice,root),0)
+                    self.assertEqual(m.save_selection("windows",voice,root)["tts"],voice)
+                self.assertTrue(m.kokoro_available(root,True))
+                (model/"voices.bin").write_bytes(b"corrupt")
+                self.assertFalse(m.kokoro_available(root,True));download.assert_not_called()
+
+    def test_kokoro_voice_id_no_switch_injection_and_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);exe=root/"sherpa-onnx-offline-tts.exe";windows=Mock()
+            captured=[]
+            def runner(args,**kwargs):
+                captured.append(args)
+                output=Path(next(v.split("=",1)[1] for v in args if v.startswith("--output-filename=")))
+                self.assertTrue(output.parent.is_dir())
+                output.write_bytes(m.wave_bytes(b"\x01\x00"*RATE))
+            speech=m.LocalSpeech(root,windows=windows,runner=runner,selection_override={"stt":"windows","tts":"kokoro_george"})
+            with patch.object(m,"kokoro_available",return_value=True),patch.object(m,"_exe",return_value=exe),patch.object(m,"download_file") as download:
+                data=speech.synthesize("--help")
+                self.assertTrue(data.startswith(b"RIFF"))
+                args=captured[0]
+                self.assertIn("--sid=26",args);self.assertTrue(any("lexicon-gb-en.txt" in arg for arg in args))
+                self.assertEqual(args[-2:],["--","--help"])
+                out=Path(next(v.split("=",1)[1] for v in args if v.startswith("--output-filename=")))
+                self.assertFalse(out.exists())
+                windows.synthesize.assert_not_called();download.assert_not_called()
+
     def test_missing_neural_voice_falls_back_with_diagnostic(self):
         with tempfile.TemporaryDirectory() as tmp:
             windows=Mock();windows.synthesize.return_value=b"windows-wav"
@@ -114,8 +172,8 @@ class LocalVoiceTests(unittest.TestCase):
 if __name__=="__main__":
     if "--install-real" in sys.argv:
         # Explicit, authorized CI setup; the packaged executable runs separately.
-        for voice in ("john","ljspeech"):m.install("whisper",voice)
-        print("Installed and verified Whisper and two TTS voices.",flush=True)
+        for voice in ("john","ljspeech",*m.KOKORO_VOICES):m.install("whisper",voice)
+        print("Installed and verified Whisper, Piper, and Kokoro voice packs.",flush=True)
     elif "--real" in sys.argv:
         m.self_test()
     else:

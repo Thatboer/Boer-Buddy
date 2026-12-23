@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 import time
 from urllib.parse import urlsplit
@@ -27,7 +28,24 @@ PIPER_RELEASE = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2
 HF_WHISPER = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.en-q5_1.bin"
 HF_VOICES = "https://huggingface.co/rhasspy/piper-voices/resolve/97f2183611472245675bc257b5849a85ad0e853e/en/en_US/"
 STT = {"windows": "Windows speech (built-in)", "whisper": "Whisper Base English (local)"}
-TTS = {"windows": "Windows voice (built-in)", "john": "John · US male (Piper)", "ljspeech": "LJ Speech · US female (Piper)"}
+# Official v1.0 speaker IDs, documented in sherpa-onnx Kokoro model guide.
+KOKORO_VOICES = {
+    "kokoro_heart": (3, "Heart · US female (Kokoro)"),
+    "kokoro_bella": (2, "Bella · US female (Kokoro)"),
+    "kokoro_nova": (7, "Nova · US female (Kokoro)"),
+    "kokoro_echo": (12, "Echo · US male (Kokoro)"),
+    "kokoro_michael": (16, "Michael · US male (Kokoro)"),
+    "kokoro_onyx": (17, "Onyx · US male (Kokoro)"),
+    "kokoro_emma": (21, "Emma · UK female (Kokoro)"),
+    "kokoro_george": (26, "George · UK male (Kokoro)"),
+}
+TTS = {"windows": "Windows voice (built-in)", **{k: v[1] for k,v in KOKORO_VOICES.items()},
+       "john": "John · US male (Piper)", "ljspeech": "LJ Speech · US female (Piper)"}
+KOKORO_RUNTIME = ("sherpa-onnx-1.12.39", "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.39/sherpa-onnx-v1.12.39-win-x64-shared-MT-Release.tar.bz2", 23270427, "faf9ede03fa62dd3252bd06d890e7c0d348cdf198beb682c03b36a9165013343")
+KOKORO_MODEL = ("kokoro-int8-v1.0", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", 132353410, "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653")
+KOKORO_EXE = "sherpa-onnx-offline-tts.exe"
+KOKORO_DIR = "kokoro-int8-multi-lang-v1_0"
+KOKORO_REQUIRED = ("model.int8.onnx","voices.bin","tokens.txt","lexicon-us-en.txt","lexicon-gb-en.txt","lexicon-zh.txt","espeak-ng-data/phontab","LICENSE","README.md")
 # Source releases and model cards are documented in docs/LOCAL-VOICE.md.
 # Sizes and SHA-256 pins protect the complete archives/files, including config and card.
 WHISPER = ("whisper-1.8.3", WHISPER_RELEASE, 3968674, "d824b1e37599f882b396e73f1ee0bfd5d0529f700314c48311dcbd00b803321d")
@@ -69,7 +87,7 @@ def save_selection(stt, tts, root=None):
     base = Path(root or voice_root()); base.mkdir(parents=True, exist_ok=True)
     if stt == "whisper" and not whisper_available(base):
         raise ValueError("Install Whisper first, then save")
-    if tts != "windows" and not piper_available(tts, base):
+    if tts != "windows" and not tts_available(tts, base):
         raise ValueError("Install the selected neural voice first, then save")
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=base, delete=False) as f:
         tmp = Path(f.name)
@@ -137,6 +155,29 @@ def extract_archive(archive, target):
             dest.parent.mkdir(parents=True,exist_ok=True)
             with z.open(info) as src, dest.open("xb") as out: shutil.copyfileobj(src,out,1<<16)
 
+def extract_tar_archive(archive,target):
+    """Only regular files/directories, bounded sizes and unique safe paths."""
+    total=0;seen=set()
+    with tarfile.open(archive,"r:bz2") as tar:
+        for info in tar:
+            path=PurePosixPath(info.name.replace("\\","/"))
+            if (path.is_absolute() or ".." in path.parts or not path.parts or
+                any(":" in p or p.endswith((" ",".")) for p in path.parts) or
+                not (info.isfile() or info.isdir())):
+                raise ValueError("Unsafe voice-pack archive")
+            key=str(path).lower()
+            if key in seen:raise ValueError("Duplicate voice-pack file")
+            seen.add(key);total+=info.size
+            if len(seen)>5000 or total>250*1024*1024:raise ValueError("Voice-pack archive too large")
+            dest=target.joinpath(*path.parts)
+            if info.isdir():dest.mkdir(parents=True,exist_ok=True);continue
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            with tar.extractfile(info) as src, dest.open("xb") as out:shutil.copyfileobj(src,out,1<<16)
+
+def _extract_pack(archive,target,spec):
+    if spec[1].endswith(".tar.bz2"):extract_tar_archive(archive,target)
+    else:extract_archive(archive,target)
+
 def _exe(dirpath,name):
     try:
         paths=list(Path(dirpath).rglob(name))
@@ -171,11 +212,47 @@ def piper_available(voice,root=None):
     return _engine_ready(base,PIPER,"piper.exe") and all(
         _valid_file(base/"voices"/voice/spec[0],spec) for spec in voice_files(voice))
 
+def _kokoro_model_ready(root,verify=False):
+    directory=root/KOKORO_MODEL[0];model=directory/KOKORO_DIR
+    try:
+        marker=json.loads((directory/".installed.json").read_text(encoding="utf-8"))
+        if marker.get("archive_sha256")!=KOKORO_MODEL[3] or not all((model/name).is_file() for name in KOKORO_REQUIRED):return False
+        if not (model/"dict").is_dir():return False
+        if verify:
+            hashes={p.relative_to(directory).as_posix():hash_file(p) for p in model.rglob("*") if p.is_file()}
+            return bool(hashes) and hashes==marker.get("file_hashes")
+        return True
+    except (OSError,ValueError,TypeError,AttributeError):return False
+
+def kokoro_available(root=None,verify=False):
+    base=Path(root or voice_root())
+    return _engine_ready(base,KOKORO_RUNTIME,KOKORO_EXE,verify) and _kokoro_model_ready(base,verify)
+
+def tts_available(voice,root=None):
+    if voice=="windows":return True
+    return kokoro_available(root) if voice in KOKORO_VOICES else piper_available(voice,root)
+
+def _install_kokoro_model(root):
+    if _kokoro_model_ready(root,True):return
+    with tempfile.TemporaryDirectory(prefix=".install-",dir=root) as work:
+        stage=Path(work);archive=stage/"download.tar.bz2";data=stage/"contents";data.mkdir()
+        download_file(KOKORO_MODEL,archive);extract_tar_archive(archive,data)
+        model=data/KOKORO_DIR
+        if not all((model/name).is_file() for name in KOKORO_REQUIRED) or not (model/"dict").is_dir():
+            raise ValueError("Kokoro model files missing")
+        hashes={p.relative_to(data).as_posix():hash_file(p) for p in model.rglob("*") if p.is_file()}
+        (data/".installed.json").write_text(json.dumps({"archive_sha256":KOKORO_MODEL[3],"file_hashes":hashes}),encoding="utf-8")
+        dest=root/KOKORO_MODEL[0]
+        if dest.exists():
+            if _kokoro_model_ready(root,True):return
+            os.replace(dest,root/(KOKORO_MODEL[0]+".old-"+str(time.time_ns())))
+        os.replace(data,dest)
+
 def _install_engine(root,spec,exe):
     if _engine_ready(root,spec,exe,True): return
     with tempfile.TemporaryDirectory(prefix=".install-",dir=root) as work:
         stage=Path(work); archive=stage/"download.zip"; data=stage/"contents";data.mkdir()
-        download_file(spec,archive);extract_archive(archive,data)
+        download_file(spec,archive);_extract_pack(archive,data,spec)
         executable=_exe(data,exe)
         if not executable:raise ValueError("Voice-pack executable missing")
         binary_hashes={p.relative_to(data).as_posix():hash_file(p) for p in data.rglob("*") if p.is_file() and p.suffix.lower() in (".exe",".dll")}
@@ -201,7 +278,9 @@ def install(stt,tts,root=None):
     base=Path(root or voice_root());base.mkdir(parents=True,exist_ok=True)
     if stt=="whisper":
         _install_engine(base,WHISPER,"whisper-cli.exe");_install_file(base/"models",WHISPER_MODEL)
-    if tts!="windows":
+    if tts in KOKORO_VOICES:
+        _install_engine(base,KOKORO_RUNTIME,KOKORO_EXE);_install_kokoro_model(base)
+    elif tts!="windows":
         _install_engine(base,PIPER,"piper.exe")
         for spec in voice_files(tts):_install_file(base/"voices"/tts,spec)
     return save_selection(stt,tts,base)
@@ -211,7 +290,10 @@ def estimated_download(stt,tts,root=None):
     if stt=="whisper":
         if not _engine_ready(base,WHISPER,"whisper-cli.exe"):n+=WHISPER[2]
         if not _valid_file(base/"models"/WHISPER_MODEL[0],WHISPER_MODEL):n+=WHISPER_MODEL[2]
-    if tts!="windows":
+    if tts in KOKORO_VOICES:
+        if not _engine_ready(base,KOKORO_RUNTIME,KOKORO_EXE):n+=KOKORO_RUNTIME[2]
+        if not _kokoro_model_ready(base):n+=KOKORO_MODEL[2]
+    elif tts!="windows":
         if not _engine_ready(base,PIPER,"piper.exe"):n+=PIPER[2]
         for spec in voice_files(tts):
             if not _valid_file(base/"voices"/tts/spec[0],spec):n+=spec[2]
@@ -253,7 +335,7 @@ class LocalSpeech:
     def backend_status(self):
         cfg=self.selection()
         stt=("Whisper Base English" if whisper_available(self.root) else "Whisper unavailable") if cfg["stt"]=="whisper" else "Windows speech"
-        tts=TTS[cfg["tts"]].replace(" · "," / ") if cfg["tts"]!="windows" and piper_available(cfg["tts"],self.root) else "Windows voice"
+        tts=TTS[cfg["tts"]].replace(" · "," / ") if cfg["tts"]!="windows" and tts_available(cfg["tts"],self.root) else "Windows voice"
         issue="Local voice pack incomplete; open PC Manager Voice" if ((cfg["stt"]=="whisper" and stt=="Whisper unavailable") or (cfg["tts"]!="windows" and tts=="Windows voice")) else self.last_error
         return {"stt_engine":stt,"tts_engine":tts,"voice_pack_error":issue}
 
@@ -297,6 +379,7 @@ class LocalSpeech:
     def synthesize(self,text):
         cfg=self.selection();chosen=cfg["tts"]
         if chosen=="windows":return self.windows.synthesize(text)
+        if chosen in KOKORO_VOICES:return self.synthesize_kokoro(chosen,text)
         if not piper_available(chosen,self.root) or not _engine_ready(self.root,PIPER,"piper.exe",True) or not all(_valid_file(self.root/"voices"/chosen/spec[0],spec,True) for spec in voice_files(chosen)):
             self.last_error="Neural voice unavailable; using Windows voice"
             return self.windows.synthesize(text)
@@ -320,6 +403,36 @@ class LocalSpeech:
             self.last_error="Neural voice failed; using Windows voice"
             return self.windows.synthesize(text)
 
+    def synthesize_kokoro(self,chosen,text):
+        if not kokoro_available(self.root,True):
+            self.last_error="Kokoro voice pack incomplete; using Windows voice"
+            return self.windows.synthesize(text)
+        exe=_exe(self.root/KOKORO_RUNTIME[0],KOKORO_EXE)
+        model=self.root/KOKORO_MODEL[0]/KOKORO_DIR
+        sid=KOKORO_VOICES[chosen][0]
+        lexicon="lexicon-gb-en.txt" if sid>=20 else "lexicon-us-en.txt"
+        try:
+            with tempfile.TemporaryDirectory(prefix="boer-speech-") as folder:
+                output=Path(folder)/"spoken.wav"
+                args=[str(exe),"--debug=0",f"--kokoro-model={model/'model.int8.onnx'}",
+                      f"--kokoro-voices={model/'voices.bin'}",f"--kokoro-tokens={model/'tokens.txt'}",
+                      f"--kokoro-data-dir={model/'espeak-ng-data'}",
+                      f"--kokoro-lexicon={model/lexicon},{model/'lexicon-zh.txt'}",f"--kokoro-dict-dir={model/'dict'}",
+                      f"--num-threads={min(4,os.cpu_count() or 1)}",f"--sid={sid}",f"--output-filename={output}",
+                      "--"," ".join(text[:400].split())]
+                # Argument list (not shell); -- prevents response text being treated as switches.
+                self.run(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE,cwd=exe.parent,
+                         creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0),timeout=60,check=True)
+                if not 44<=output.stat().st_size<=12*1024*1024:raise ValueError("Invalid speech output")
+                data=output.read_bytes()
+            with wave.open(io.BytesIO(data),"rb") as src:
+                if src.getsampwidth()!=2 or src.getnchannels()!=1 or not src.getnframes():raise ValueError("Invalid Kokoro WAV")
+            self.last_error=""
+            return data
+        except Exception:
+            self.last_error="Kokoro voice failed; using Windows voice"
+            return self.windows.synthesize(text)
+
     def play_audio(self,data):return self.windows.play_audio(data)
 
 
@@ -331,7 +444,7 @@ def self_test(root=None):
     phrase="Who made you? I am asking about my desktop companion."
     outputs=[]
     try:
-        for voice in ("john","ljspeech"):
+        for voice in ("john","ljspeech",*KOKORO_VOICES):
             save_selection("whisper",voice,base)
             engine=LocalSpeech(base,synthetic_diagnostics=True)
             started=time.monotonic()
@@ -349,7 +462,7 @@ def self_test(root=None):
             assert "who made you" in normalized, f"Unexpected transcript for {voice}: {text!r}"
             assert engine.transcribe(b"\0\0"*RATE)==""
             print(f"PASS local {voice} TTS -> Whisper transcript {text!r}; {time.monotonic()-started:.2f}s",flush=True)
-        assert outputs[0]!=outputs[1],"Two selected voices must produce different audio"
+        assert len(set(outputs))==len(outputs),"Each selected voice must produce different audio"
     finally:
         save_selection(**previous,root=base)
 

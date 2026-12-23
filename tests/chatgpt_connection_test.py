@@ -106,7 +106,7 @@ class ConnectionTests(unittest.TestCase):
         self.assertIn("timed out", session.status)
 
     def test_buddy_app_identity_and_provider_provenance(self):
-        self.assertIn("Jesse Bomer (That Boer)", c.INSTRUCTIONS)
+        self.assertIn("Jesse Bohmer", c.INSTRUCTIONS)
         self.assertIn("never claim Jesse created", c.INSTRUCTIONS)
         self.assertIn("safeguards", c.INSTRUCTIONS)
 

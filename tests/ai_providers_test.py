@@ -145,7 +145,7 @@ class TestProviders(unittest.TestCase):
         self.assertEqual((provider, key, url), ("gemini", KEY, GOOGLE + "/models/" + GEMINI + ":streamGenerateContent?alt=sse"))
         self.assertEqual(payload["generationConfig"]["maxOutputTokens"], MAX_OUTPUT_TOKENS)
         self.assertEqual(payload["contents"], [{"role":"user","parts":[{"text":"Hello"}]}])
-        self.assertIn("Jesse Bomer (That Boer)", payload["systemInstruction"]["parts"][0]["text"])
+        self.assertIn("Jesse Bohmer", payload["systemInstruction"]["parts"][0]["text"])
         self.assertIn("never claim Jesse created", payload["systemInstruction"]["parts"][0]["text"])
 
     def test_claude_stream_and_model_filter(self):
@@ -160,7 +160,7 @@ class TestProviders(unittest.TestCase):
         self.assertEqual(self.upstream.calls[-1][2], ANTHROPIC + "/messages")
         self.assertEqual(self.upstream.calls[-1][3]["model"], CLAUDE)
         self.assertTrue(self.upstream.calls[-1][3]["stream"])
-        self.assertIn("Jesse Bomer (That Boer)", self.upstream.calls[-1][3]["system"])
+        self.assertIn("Jesse Bohmer", self.upstream.calls[-1][3]["system"])
         self.assertIn("never claim Jesse created", self.upstream.calls[-1][3]["system"])
 
     def test_connection_tags_isolate_reconfigured_account(self):
