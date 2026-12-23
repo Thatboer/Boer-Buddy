@@ -33,6 +33,8 @@ string encode(const Settings& s) {
     j["weatherCity"]=s.weatherCity;
     j["background"]=s.background; j["roomStyle"]=s.roomStyle; j["clockStyle"]=s.clockStyle;j["deskClockStyle"]=s.deskClockStyle;
     j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
+    auto durations=j["focusSeconds"].to<JsonArray>();
+    for(int duration:s.focusSeconds)durations.add(duration);
     auto deck=j["deck"].to<JsonArray>();
     for(int action:s.deck) deck.add(action);
     auto labels=j["deckLabels"].to<JsonArray>(),apps=j["deckApps"].to<JsonArray>(),colors=j["deckColors"].to<JsonArray>();
@@ -91,6 +93,10 @@ bool decode(Settings& s, const string& text) {
     s.deskClockStyle=std::clamp(j["deskClockStyle"]|0,0,4);
     s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
     s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);
+    s.focusSeconds={{1500,300}};
+    if(j["focusSeconds"].is<JsonArray>()&&j["focusSeconds"].size()==2)
+        for(size_t i=0;i<2;i++)
+            s.focusSeconds[i]=std::clamp(j["focusSeconds"][i]|s.focusSeconds[i],10,5700);
     if(j["deck"].is<JsonArray>() && j["deck"].size()==s.deck.size())
         for(size_t i=0;i<s.deck.size();++i){
             s.deck[i]=std::clamp(j["deck"][i]|int(i),0,17);

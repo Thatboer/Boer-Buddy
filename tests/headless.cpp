@@ -14,7 +14,7 @@
 #include <set>
 using namespace std;
 namespace {
-int x, y, brightness, chimes=0;
+int x, y, brightness, chimes=0, saveCalls=0;
 bool down;
 unsigned tick;
 uint16_t pixels[480][800], buf[800 * 32];
@@ -126,6 +126,12 @@ bool hasLabel(lv_obj_t* o,const string& value){
         if(hasLabel(lv_obj_get_child(o,i),value))return true;
     return false;
 }
+bool hasLabelPrefix(lv_obj_t* o,const string& value){
+    if(lv_obj_check_type(o,&lv_label_class)&&string(lv_label_get_text(o)).rfind(value,0)==0)return true;
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)
+        if(hasLabelPrefix(lv_obj_get_child(o,i),value))return true;
+    return false;
+}
 void navTest() {
     click(150, 374, "Editor");
     click(117, 225);
@@ -147,22 +153,36 @@ void navTest() {
     check(hasLabel(lv_screen_active(),"30:30"),"encoder ten-second increments");
     App::rotateFocus(-3);run(50);
     check(hasLabel(lv_screen_active(),"30:00"),"encoder decrements");
+    int beforeWrites=saveCalls;
     x=180;y=359;down=true;run(80);x=202;run(80);down=false;run(100);
     check(hasLabel(lv_screen_active(),"30:20"),"drag anywhere on the dial adds twenty seconds");
+    check(saveCalls==beforeWrites,"no settings writes on each dial detent");
+    run(850);Settings focusSaved;
+    check(saveCalls==beforeWrites+1&&decode(focusSaved,saved)&&focusSaved.focusSeconds[0]==1820&&focusSaved.focusSeconds[1]==300,"one coalesced save of independent focus and break presets");
     App::rotateFocus(-570);run(60);App::rotateFocus(245);run(60);
     check(hasLabel(lv_screen_active(),"41:00"),"scrub adjustment clamps and restores");
     snap("Focus-Precision");
     click(284,275);run(2100);snap("timer");
+    click(710,90);check(hasLabel(lv_screen_active(),"Pause the timer before switching"),"running timer protected from accidental mode switch");
+    click(72,445,"Desk");check(hasLabelPrefix(lv_screen_active(),"Focus 40:"),"desk displays active focus countdown");
+    snap("Desk-Focus-Context");
+    click(665,85,"Focus");
     click(554,275);
     App::rotateFocus(-570);run(50);
     click(284,275);click(72,445,"Desk");
     tick+=12000;run(80);check(chimes==1,"completion plays single audible chime off focus page");
     run(1200);check(chimes==1,"completion is not repeated");
-
+    check(hasLabel(lv_screen_active(),"Focus done"),"desk preserves completion until reset");
+    click(665,85,"Focus");click(554,275);click(72,445,"Desk");
+    check(!hasLabel(lv_screen_active(),"Focus done"),"reset clears the completed desk context");
     click(466,447,"Music");
     click(523, 276);
     click(605, 276);
     snap("playing");
+    click(72,445,"Desk");
+    check(hasLabel(lv_screen_active(),"Afterglow")||hasLabel(lv_screen_active(),"Lunar Drive")||hasLabel(lv_screen_active(),"Violet Hours"),"desk displays current media only while playing");
+    snap("Desk-Music-Context");
+    click(665,85,"Music");
     click(730,446,"Deck");
     click(650,90);
     click(99,180,"Edit deck");
@@ -407,6 +427,7 @@ void load(Settings& s) {
     decode(s, saved);
 }
 bool save(const Settings& s) {
+    ++saveCalls;
     saved = encode(s);
     return true;
 }
@@ -425,6 +446,11 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
+    Settings defaults,focusRoundTrip;
+    check(decode(defaults,"{}")&&defaults.focusSeconds[0]==1500&&defaults.focusSeconds[1]==300,"legacy settings keep default timers");
+    defaults.focusSeconds={{1200,420}};
+    check(decode(focusRoundTrip,encode(defaults))&&focusRoundTrip.focusSeconds==defaults.focusSeconds,"independent focus preset persistence");
+    check(decode(focusRoundTrip,"{\"focusSeconds\":[0,90000]}")&&focusRoundTrip.focusSeconds[0]==10&&focusRoundTrip.focusSeconds[1]==5700,"unsafe timer presets clamped");
     Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=10;themeTest.roomStyle=4;themeTest.chimeVolume=35;
     check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.deskClockStyle==1&&themeReload.background==10&&themeReload.roomStyle==4&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
@@ -451,6 +477,11 @@ int main(int argc, char** argv) {
     // Presentation is local, deterministic, and subordinate to real AI work.
     {
         using namespace Presence;
+        ActivityHint hint;
+        hint.set(PcActivity::Active,0xfffffff0u);
+        check(hint.recentActive(10),"PC presence wraps safely");
+        check(!hint.recentActive(16000),"PC status expires rather than pretending activity");
+        hint.set(PcActivity::Idle,20000);check(!hint.recentActive(20001),"PC idle does not suppress resting");
         Tracker buddy;
         check(buddy.update(0,{}).pose==Pose::Rest,"presence starts quietly");
         check(buddy.update(13050,{}).pose==Pose::Curious,"occasional idle curiosity");

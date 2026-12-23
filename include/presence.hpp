@@ -24,6 +24,14 @@ inline bool blinking(uint32_t ms, unsigned character) {
     return (phase >= start && phase < start + 145u) ||
         ((h & 7u) == 0 && phase >= start + 235u && phase < start + 355u);
 }
+// Only a coarse, expiring local PC signal; older helpers simply omit it.
+enum class PcActivity : uint8_t { Unknown, Active, Idle };
+struct ActivityHint {
+    PcActivity value=PcActivity::Unknown;
+    uint32_t seen=0;
+    void set(PcActivity activity,uint32_t now){value=activity;seen=now;}
+    bool recentActive(uint32_t now) const {return value==PcActivity::Active && now-seen<=15000u;}
+};
 class Tracker {
     Pose pose_ = Pose::Rest;
     uint32_t since_ = 0, celebration_ = 0, greeting_ = 0;

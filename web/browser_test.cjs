@@ -19,11 +19,11 @@ const assert=require('node:assert/strict');
     assert(await page.locator('#devlog').count(),'development journal exists');
     assert.equal(await page.locator('a[href*="github.com"]').count(),0,'no repo links');
     for(const id of ['windows-setup','flash-guide','usb-guide','integrations-guide','ai-guide','verification']) assert(await page.locator('#'+id).count(),'guide '+id+' exists');
-    for(const file of ['windows.html','BOER-Buddy-CrowPanel-28.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
+    for(const file of ['windows.html','BOER-Buddy-CrowPanel-30.zip','SHA256SUMS.txt']) {const r=await page.request.head('http://127.0.0.1:8764/downloads/'+file);assert(r.ok(),'direct download '+file);}
     const windowsRoute=await page.request.get('http://127.0.0.1:8764/downloads/windows.html');
     assert(windowsRoute.ok(),'same-site full Windows download page');
     const windowsDoc=await windowsRoute.text();
-    assert(windowsDoc.includes('Build #28')&&windowsDoc.includes('https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-28/BOER-Buddy-Windows-28.zip'),'exact direct asset route');
+    assert(windowsDoc.includes('Build #30')&&windowsDoc.includes('https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-30/BOER-Buddy-Windows-30.zip'),'exact direct asset route');
     assert(windowsDoc.includes('Whisper')&&windowsDoc.includes('all seven Pocket voices'),'included voices visible');
     assert.equal(await page.locator('a[data-build="windows"]').getAttribute('href'),'downloads/windows.html?download=1','homepage stays on same site for download');
     await page.locator('a[href="guides/getting-started.html"]').first().click();
@@ -33,7 +33,7 @@ const assert=require('node:assert/strict');
     for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification","local-voice"]) {
       const g=await page.request.get('http://127.0.0.1:8764/guides/'+slug+'.html');assert(g.ok(),slug);
       const html=await g.text();assert(!/href="[^"]*github\.com/i.test(html),slug+' repo link');
-      assert(html.includes('Build #28'),slug+' revision label');
+      assert(html.includes('Build #30'),slug+' revision label');
       if(slug==='ai'||slug==='getting-started') assert(html.includes('Jesse Bohmer'),slug+' correct creator');
       if(slug==='local-voice') assert(['Pocket','Alba','Anna','Mary','Vera','Charles','Michael','George','Included in the Windows ZIP','No separate model install','Kokoro','156 MB'].every(x=>html.includes(x)),slug+' shared voices and size');
     }
@@ -50,7 +50,7 @@ const assert=require('node:assert/strict');
     await click(330,447);await checkPage('Focus');await click(284,275);await click(72,445);await checkPage('Desk');
     await page.waitForFunction(()=>{const a=document.getElementById('buddy-canvas').getContext('2d').getImageData(492,80,26,38).data;let n=0;for(let i=0;i<a.length;i+=4)if(a[i]===189&&a[i+1]===158&&a[i+2]===239)n++;return n>=40;},{},{timeout:4000});
     assert(await focusMark()>=40,'active focus renders hourglass beside Buddy');await page.screenshot({path:'web-test-living-focus.png'});
-    await click(330,447);await checkPage('Focus');await click(284,275);await click(72,445);await checkPage('Desk');
+    await click(665,85);await checkPage('Focus');await click(284,275);await click(554,275);await click(72,445);await checkPage('Desk');
     await page.waitForFunction(()=>{const a=document.getElementById('buddy-canvas').getContext('2d').getImageData(492,80,26,38).data;let n=0;for(let i=0;i<a.length;i+=4)if(a[i]===189&&a[i+1]===158&&a[i+2]===239)n++;return n<40;},{},{timeout:4000});
     await click(754,28);await checkPage('Settings');await click(190,259);await checkPage('Companion');await click(400,375);await page.waitForTimeout(300);await page.screenshot({path:'web-test-voice-settings.png'});await click(40,90);await checkPage('Settings');await click(600,166);await checkPage('Characters');
     await click(300,207);await click(590,375);await checkPage('Desk');assert.notEqual((await hash()).h,initial.h,'Duck changes renderer output');
@@ -70,11 +70,11 @@ const assert=require('node:assert/strict');
     await click(330,447);await checkPage('Focus');const first=await hash();
     await click(685,275);const second=await hash();assert.notEqual(second.h,first.h,'focus duration changes actual view');
     let from=await point(190,359),to=await point(244,359);await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:12});await page.waitForTimeout(80);await page.mouse.up();await page.waitForTimeout(150);
-    assert.notEqual((await hash()).h,second.h,'whole dial drag changes actual view');await page.screenshot({path:'web-test-focus.png'});
+    assert.notEqual((await hash()).h,second.h,'whole dial drag changes actual view');await page.screenshot({path:'web-test-focus.png'});await page.waitForFunction(()=>JSON.parse(localStorage.getItem('boer-native-web-settings-v1')).focusSeconds[0]>1500);const savedFocus=await page.evaluate(()=>JSON.parse(localStorage.getItem('boer-native-web-settings-v1')).focusSeconds);assert.equal(savedFocus[1],300,'break duration untouched');
     await click(682,30);await checkPage('Saver');await click(402,240);await checkPage('Focus');
     await click(466,447);await checkPage('Music');await click(730,447);await checkPage('Deck');await click(196,447);await checkPage('Chat');
     const emptyChat=await hash();await click(215,375);await checkPage('Editor');await page.keyboard.type('Who made you?',{delay:30});await page.keyboard.press('Enter');await checkPage('Chat');await page.waitForTimeout(400);assert.notEqual((await hash()).h,emptyChat.h,'identity chat produces a rendered answer');await page.screenshot({path:'web-test-identity.png'});
-    await page.reload();await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});await checkPage('Desk');
+    await page.reload();await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});await checkPage('Desk');assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('boer-native-web-settings-v1')).focusSeconds),savedFocus,'focus presets survive reload');
     assert.equal(errors.length,0,errors.join('\n'));assert.equal(external.length,0,'simulation must not contact remote services');
     await page.setViewportSize({width:390,height:844});await canvas.scrollIntoViewIfNeeded(); await page.waitForTimeout(500); const mobile=await canvas.boundingBox();assert(mobile.width<=390&&mobile.height>0);const overflow=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:innerWidth,els:[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth+2&&e.getBoundingClientRect().width>0).map(e=>[e.tagName,e.id,e.className,String(Math.round(e.getBoundingClientRect().right))]).slice(0,15)}));assert(overflow.w<=overflow.v,JSON.stringify(overflow));await page.screenshot({path:'web-test-mobile.png'});
     console.log('PASS: real native LVGL canvas, navigation, character, focus drag, saver, reload, mobile, offline network boundary');

@@ -165,7 +165,7 @@ void Assistant::resetLink() {
     mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";volumeError.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
     voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;waitingMic=false;voiceIssue="Checking microphone";sttEngine.clear();ttsEngine.clear();voicePackIssue.clear();
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
-    playing = false;
+    playing = false;pcActivity={};
     cpu = ram = disk = 0;
     set(cfg.demo ? Mood::Idle : Mood::Disconnected);
     hostAt = wakeAt = voiceAt = now();voiceChecking=false;weatherPending=false;clearWeather();
@@ -528,6 +528,9 @@ void Assistant::handle(Event e) {
         if(e.kind==Media&&!ok){notify("Media control failed");hostAt=now();return;}
         bool before=hostOnline;
         hostOnline = ok;
+        const string activity=ok?string(d["pc_activity"]|""):"";
+        pcActivity.set(activity=="active"?Presence::PcActivity::Active:
+            activity=="idle"?Presence::PcActivity::Idle:Presence::PcActivity::Unknown,now());
         companion = ok ? "Connected" : reason(e.status);
         bool newVoice=ok && (d["voice_ready"]|false);
         bool newWake=ok && (d["wake_ready"]|false);
@@ -742,7 +745,7 @@ void Assistant::tick(bool wantHost, bool wantArtwork) {
         return;
     }
     if (!busy && connected && !Device::linked()) {
-        hostOnline = false;
+        hostOnline = false;pcActivity={};
         companion = "Disconnected";
         probe();
     }
