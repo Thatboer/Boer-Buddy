@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <ctime>
 #include <cmath>
+#ifdef _WIN32
+namespace Device { void closeWindow(); }
+#endif
 namespace App {
 namespace {
 using namespace UI;
@@ -278,6 +281,10 @@ void header() {
     logo(root);
     if (current != Desk && current != States)
         clockLabel = label(root, 216, 18, 78, "", 16, dim);
+#ifdef _WIN32
+    // Internal Windows close button; the firmware and browser retain their native header.
+    button(root, 316, 4, 48, 48, "", [] { Device::closeWindow(); }, clear, Icon::close, fg);
+#endif
     auto status = rect(root, 366, 3, 224, 50, clear, 10);
     label(status, 2, 4, 204, "AI: "+(!cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? string("ChatGPT connected") : ai.status), 14,
           cfg.demo       ? 0xd5b7ff
@@ -1868,6 +1875,18 @@ void tick() {
         update();
     }
 }
+#ifdef _WIN32
+bool canCloseWindow(int x, int y) {
+    return current != Editor && current != Asleep && current != Saver &&
+        x >= 316 && x < 364 && y >= 4 && y < 52;
+}
+bool canDragWindow(int x, int y) {
+    // The brand label and empty space have no touch affordance; don't intercept
+    // the editor, screensaver, or actual clock/status and settings buttons.
+    return current != Editor && current != Asleep && current != Saver &&
+        y >= 0 && y < 54 && ((x >= 0 && x < 210) || (x >= 296 && x < 314));
+}
+#endif
 } // namespace App
 
 

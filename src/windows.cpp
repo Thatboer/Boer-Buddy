@@ -17,14 +17,16 @@
 #include <algorithm>
 #include <lvgl.h>
 #include "net.hpp"
+namespace App { bool canDragWindow(int x, int y); bool canCloseWindow(int x, int y); }
 namespace {
 uint16_t pixels[480][800], strip[800 * 32];
 struct {
     BITMAPINFOHEADER bmiHeader;
     DWORD masks[3];
 } bitmap{{}, {0xf800, 0x7e0, 0x1f}};
+constexpr DWORD panelWindowStyle = WS_POPUP | WS_SYSMENU;
 int px = 0, py = 0, brightness = 100;
-bool down = false, pendingDown = false;
+bool down = false, pendingDown = false, closeHeld = false;
 HWND window;
 HANDLE companionProcess=nullptr, companionJob=nullptr, authProcess=nullptr;
 RECT contentRect(HWND hwnd) {
@@ -91,18 +93,38 @@ void paintClient(HWND w,HDC dc){
 }
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_NCHITTEST: {
+        POINT point{(short)LOWORD(lp), (short)HIWORD(lp)};
+        ScreenToClient(w, &point);
+        if (App::canDragWindow(point.x, point.y)) return HTCAPTION;
+        return DefWindowProcW(w, msg, wp, lp);
+    }
     case WM_LBUTTONDOWN:
         if (!pointerPosition(w, lp)) return 0;
         SetCapture(w);
+        if (App::canCloseWindow(px, py)) {
+            // LVGL may rebuild the header while a PC status update arrives.
+            // Keep close hit testing stable for the entire pointer gesture.
+            closeHeld = true;
+            return 0;
+        }
         pendingDown = down = true;
         App::activity();
         break;
     case WM_LBUTTONUP:
+        if (closeHeld) {
+            bool close = pointerPosition(w, lp) && App::canCloseWindow(px, py);
+            closeHeld = false;
+            ReleaseCapture();
+            if (close) PostMessageW(w, WM_CLOSE, 0, 0);
+            return 0;
+        }
         pointerPosition(w, lp);
         down = false;
         ReleaseCapture();
         break;
     case WM_CAPTURECHANGED:
+        closeHeld = false;
         down = false;
         return 0;
     case WM_MOUSEMOVE:
@@ -123,7 +145,9 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto info = reinterpret_cast<MINMAXINFO*>(lp);
-        info->ptMinTrackSize = {500, 330};
+        RECT frame{0, 0, 800, 480};
+        AdjustWindowRect(&frame, panelWindowStyle, FALSE);
+        info->ptMinTrackSize = info->ptMaxTrackSize = {frame.right - frame.left, frame.bottom - frame.top};
         return 0;
     }
     case WM_CHAR:
@@ -166,6 +190,7 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
 }
 } // namespace
 namespace Device {
+void closeWindow() { if (window) PostMessageW(window, WM_CLOSE, 0, 0); }
 bool chatgptConnect() {
     // Reuse the existing visible helper instead of opening duplicate instances.
     if (auto existing = FindWindowW(nullptr, L"BOER Buddy | ChatGPT connection")) {
@@ -432,7 +457,7 @@ bool linked() {
     return true;
 }
 std::string info() {
-    return "Windows x64   /   Scalable 800 x 480\nWinHTTP   /   Mouse touch input";
+    return "Windows x64   /   Fixed 800 x 480\nWinHTTP   /   Mouse touch input";
 }
 } // namespace Device
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
@@ -443,10 +468,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     w.hCursor = LoadCursor(nullptr, IDC_ARROW);
     w.lpszClassName = L"BoerPanel";
     RegisterClassW(&w);
-    DWORD style = WS_OVERLAPPEDWINDOW;
+    DWORD style = panelWindowStyle;
     RECT r{0, 0, 800, 480};
     AdjustWindowRect(&r, style, FALSE);
-    window = CreateWindowW(w.lpszClassName, L"BOER Buddy / CrowPanel Simulator", style, CW_USEDEFAULT,
+    window = CreateWindowExW(WS_EX_APPWINDOW, w.lpszClassName, L"BOER Buddy", style, CW_USEDEFAULT,
                            CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
                            nullptr);
     if (!window)
