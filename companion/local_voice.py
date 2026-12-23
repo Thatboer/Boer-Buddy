@@ -39,7 +39,15 @@ KOKORO_VOICES = {
     "kokoro_emma": (21, "Emma · UK female (Kokoro)"),
     "kokoro_george": (26, "George · UK male (Kokoro)"),
 }
-POCKET_VOICES = {"pocket_alba": "Alba · conversational (Pocket)", "pocket_marius": "Marius · conversational (Pocket)", "pocket_javert": "Javert · conversational (Pocket)"}
+POCKET_VOICES = {
+    "pocket_alba": "Alba · conversational (Pocket)",
+    "pocket_anna": "Anna · conversational (Pocket)",
+    "pocket_mary": "Mary · conversational (Pocket)",
+    "pocket_vera": "Vera · conversational (Pocket)",
+    "pocket_charles": "Charles · conversational (Pocket)",
+    "pocket_michael": "Michael · conversational (Pocket)",
+    "pocket_george": "George · conversational (Pocket)",
+}
 TTS = {"windows": "Windows voice (built-in)", **POCKET_VOICES, **{k: v[1] for k,v in KOKORO_VOICES.items()},
        "john": "John · US male (Piper)", "ljspeech": "LJ Speech · US female (Piper)"}
 # Official Kyutai v4.0.1 runtime and only the explicitly ungated, no-cloning
@@ -54,8 +62,12 @@ POCKET_SHARED = (
 )
 POCKET_PINS = {
     "pocket_alba": (6244152,"5850f417028fb2bf6de31e5e395e56ee7a21ac0e52ef31aebd4a6a2847d72e9c"),
-    "pocket_marius": (6244152,"05621a1fa88bfe110063dd6fd206d0262891e374a36a04edc309317e961f14c9"),
-    "pocket_javert": (6145848,"2bfe465c053195e9650cbdee889de3c941971ced3f2c69f71ad3e91cde202948"),
+    "pocket_anna": (7620408,"626a19a37e3cbf5cac1e6893748c3f0dd2081b26b1ce787ae0deb42cb1ddb7f6"),
+    "pocket_mary": (5949240,"fc75f7c7cefa8c0b1957ac564037dfaac053dd067ceeffff27982f87314b5a35"),
+    "pocket_vera": (6686520,"fe136ebb9c88b65803e73ab8fc04fcc7faaa5aa790559bdab3d2382826eea44a"),
+    "pocket_charles": (6195000,"007c66f069aa3a564139974e5d4e1e1902ae95d91e76963bee64f4309a75cf8f"),
+    "pocket_michael": (7128888,"9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0"),
+    "pocket_george": (5900088,"566330f66e20f95efd4fbea1e399e26dd84cf8e3ab1606e0114604e473dbc9fd"),
 }
 # Adapted from official v4.0.1 English config (paths localized; model/license
 # details in docs/LOCAL-VOICE.md). No hf:// URLs, remote config or voice input.
@@ -165,6 +177,10 @@ def load_selection(root=None):
         if path.stat().st_size > 4096:
             raise ValueError("Invalid voice config")
         obj = json.loads(path.read_text(encoding="utf-8"))
+        # A removed experimental voice never triggers a download or rewrites
+        # the saved settings; retain the valid recognizer and safe Windows reply.
+        if obj.get("tts") in ("pocket_marius","pocket_javert"):
+            return validate_selection(obj["stt"],"windows")
         return validate_selection(obj["stt"], obj["tts"])
     except FileNotFoundError:
         return {"stt": "windows", "tts": "windows"}

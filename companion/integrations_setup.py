@@ -507,7 +507,7 @@ class Manager:
         from tkinter import messagebox
         f=self.pages["voice"]
         self.title(f,"Natural local voice")
-        self.text(f,"Whisper improves speech recognition, including short requests. Pocket offers conversational speech; Kokoro and Piper remain available. They run on this PC without a cloud account or GPU. Nothing downloads unless you choose Install & use.")
+        self.text(f,"Whisper improves speech recognition, including short requests. Alba (Pocket) is the recommended conversational voice; Kokoro and Piper remain available. They run on this PC without a cloud account or GPU. Nothing downloads unless you choose Install & use.")
         selected=load_selection()
         stt=self.tk.StringVar(value=STT[selected["stt"]])
         tts=self.tk.StringVar(value=TTS[selected["tts"]])
@@ -561,7 +561,7 @@ class Manager:
         self.btn(row,"Install & use",setup);self.btn(row,"Use selected installed packs",settings_save)
         row=self.row(f)
         self.btn(row,"Preview selected voice",preview);self.btn(row,"Check status",readiness)
-        self.text(f,"Windows speech remains available. Local pack files use the current Windows user's AppData. Models run only when needed. Pocket shares one model with small individual voice files; Kokoro voices share one pack. Preview a voice before changing your active selection.",style="Muted.TLabel")
+        self.text(f,"Windows speech remains available. Local pack files use the current Windows user's AppData. Models run only when needed. Pocket voices share one model with small individual preset files; Kokoro voices share one pack. Preview a voice before changing your active selection.",style="Muted.TLabel")
         for combo in selectors:combo.bind("<<ComboboxSelected>>",lambda *_:readiness())
         readiness()
 

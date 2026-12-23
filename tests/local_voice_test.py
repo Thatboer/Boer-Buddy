@@ -151,9 +151,19 @@ class LocalVoiceTests(unittest.TestCase):
             total=m.POCKET_RUNTIME[2]+sum(v[2] for v in m.pocket_files(selected))
             self.assertEqual(m.estimated_download("windows",selected,root),total)
             self.assertIn("without-voice-cloning",m.POCKET_SHARED[0][1])
+            self.assertEqual(list(m.POCKET_VOICES),["pocket_alba","pocket_anna","pocket_mary","pocket_vera","pocket_charles","pocket_michael","pocket_george"])
+            self.assertEqual(set(m.POCKET_VOICES),set(m.POCKET_PINS))
+            for v in m.POCKET_VOICES:
+                self.assertEqual(m.pocket_files(v)[-1][0],v.removeprefix("pocket_")+".safetensors")
+                self.assertEqual(m.estimated_download("windows",v,root),m.POCKET_RUNTIME[2]+sum(f[2] for f in m.pocket_files(v)))
+            for removed in ("pocket_marius","pocket_javert"):
+                with self.assertRaises(ValueError):m.validate_selection("whisper",removed)
+                config=root/"selection.json";old=json.dumps({"stt":"whisper","tts":removed});config.write_text(old)
+                self.assertEqual(m.load_selection(root),{"stt":"whisper","tts":"windows"})
+                self.assertEqual(config.read_text(),old)
             with self.assertRaisesRegex(ValueError,"Install the selected"):m.save_selection("windows",selected,root)
             with patch.object(m,"_engine_ready",return_value=True),patch.object(m,"_valid_file",side_effect=lambda p,s,*a:s in m.POCKET_SHARED):
-                self.assertEqual(m.estimated_download("windows","pocket_javert",root),m.POCKET_PINS["pocket_javert"][0])
+                for v in m.POCKET_VOICES:self.assertEqual(m.estimated_download("windows",v,root),m.POCKET_PINS[v][0])
 
     def test_pocket_uses_local_config_safe_args_and_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -165,9 +175,9 @@ class LocalVoiceTests(unittest.TestCase):
                 self.assertIn("model.safetensors",body);self.assertIn("tokenizer.json",body)
                 self.assertEqual(kwargs["env"]["HF_HUB_OFFLINE"],"1")
                 self.assertEqual(args[-1],"--text=--help")
-                self.assertTrue(args[args.index("--voice")+1].endswith("marius.safetensors"))
+                self.assertTrue(args[args.index("--voice")+1].endswith("alba.safetensors"))
                 Path(args[args.index("--output-path")+1]).write_bytes(m.wave_bytes(b"\x01\x00"*RATE))
-            speech=m.LocalSpeech(root,windows=windows,runner=runner,selection_override={"stt":"windows","tts":"pocket_marius"})
+            speech=m.LocalSpeech(root,windows=windows,runner=runner,selection_override={"stt":"windows","tts":"pocket_alba"})
             with patch.object(m,"pocket_available",return_value=True),patch.object(m,"_exe",return_value=exe),patch.object(m,"download_file") as download:
                 self.assertTrue(speech.synthesize("--help").startswith(b"RIFF"))
                 for flag in ("--config","--output-path"):
