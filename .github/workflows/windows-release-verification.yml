@@ -1,0 +1,72 @@
+name: Verify public BOER Buddy Windows release
+on:
+  push:
+    branches: [security/windows-release-verification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Download exact Build 33 public release and verify SHA256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-33/BOER-Buddy-Windows-33.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'buddy33.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'buddy33-audit'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $expected = '19b6243cea945cc3536c23d63a33264763d0d7eee23a0e80eaa8db90eaac9751'
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw 'Release archive hash mismatch' }
+          "Verified exact public archive: $actual" >> $env:GITHUB_STEP_SUMMARY
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $dir | Out-File (Join-Path $env:RUNNER_TEMP 'buddy-audit-dir.txt')
+      - name: Report Authenticode and metadata for all four application executables
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Get-Content (Join-Path $env:RUNNER_TEMP 'buddy-audit-dir.txt')
+          $names = @('BOER-AI.exe','BOER-PC.exe','BOER-Integrations.exe','BOER-ChatGPT.exe')
+          foreach ($name in $names) {
+            $path = Join-Path $dir $name
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing $name" }
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            $version = (Get-Item -LiteralPath $path).VersionInfo
+            $publisher = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { 'None' }
+            $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            $line = "$name | Signature: $($sig.Status) | Publisher: $publisher | SHA-256: $hash | Product: $($version.ProductName) | Version: $($version.ProductVersion)"
+            Write-Host $line
+            "- $line" >> $env:GITHUB_STEP_SUMMARY
+          }
+      - name: Scan only if Microsoft Defender is operational
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Get-Content (Join-Path $env:RUNNER_TEMP 'buddy-audit-dir.txt')
+          $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+          if (-not $status -or -not $status.AntivirusEnabled -or -not $status.AMServiceEnabled -or $status.AMRunningMode -ne 'Normal') {
+            $msg = 'Defender scan NOT PERFORMED: hosted runner does not have active antivirus. No clean verdict.'
+            Write-Warning $msg
+            $msg >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          $pref = Get-MpPreference
+          if (@($pref.ExclusionPath | Where-Object { $_ }).Count -or @($pref.ExclusionExtension | Where-Object { $_ }).Count -or @($pref.ExclusionProcess | Where-Object { $_ }).Count) {
+            $msg = 'Defender scan NOT PERFORMED: hosted runner has exclusions. No clean verdict.'
+            Write-Warning $msg
+            $msg >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          Update-MpSignature
+          $started = Get-Date
+          Start-MpScan -ScanType CustomScan -ScanPath $dir
+          $detections = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -ge $started -and ($_.Resources -join ' ') -like "*$dir*" })
+          if ($detections.Count) { $detections | Format-List; throw 'Defender reported detection in release package' }
+          $missing = @('BOER-AI.exe','BOER-PC.exe','BOER-Integrations.exe','BOER-ChatGPT.exe') | Where-Object { -not (Test-Path (Join-Path $dir $_)) }
+          if ($missing) { throw 'Release executable missing after scan' }
+          $line = "Defender custom scan completed with no matching detection. Definition version: $((Get-MpComputerStatus).AntivirusSignatureVersion)"
+          Write-Host $line
+          $line >> $env:GITHUB_STEP_SUMMARY
