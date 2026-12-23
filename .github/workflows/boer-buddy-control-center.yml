@@ -90,7 +90,7 @@ jobs:
       - name: Build local integrations setup utility
         run: python -m PyInstaller --noconfirm --clean --onefile --name BOER-Integrations --collect-submodules websockets companion/integrations_setup.py
       - name: Build local PC music link
-        run: python -m PyInstaller --noconfirm --clean --onefile --name BOER-PC --collect-submodules websockets --collect-submodules winrt --collect-data winrt --collect-all sounddevice --collect-submodules pycaw --collect-submodules comtypes --hidden-import winrt.windows.media --hidden-import winrt.windows.media.control companion/boer_pc.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --name BOER-PC --collect-submodules websockets --collect-submodules winrt --collect-data winrt --collect-all sounddevice --collect-all _sounddevice_data --collect-submodules pycaw --collect-submodules comtypes --hidden-import winrt.windows.media --hidden-import winrt.windows.media.control companion/boer_pc.py
       - uses: actions/download-artifact@v4
         with:
           name: boer-simulator-build
@@ -119,13 +119,13 @@ jobs:
           3. Try demo mode first; sign in is optional. For live ChatGPT: Settings > AI connections > Backend > Continue with ChatGPT.
           4. In the connection window, select Continue with ChatGPT and approve eligible plan usage in your browser.
           5. Minimize the helper while in use. Exit relay stops it. Return to BOER-AI and select a model, then ask a question.
-          Settings > Avatars > Custom skin: choose a Java skin PNG, select classic or slim arms, name your avatar, then Save & use avatar.
-          Music automatically starts the PC link: selected player metadata, album artwork, and application mixer volume. Run BOER-Integrations.exe for optional Spotify native volume (Premium, own developer app, authorization required). The controls target the current Spotify playback device; Windows mixer remains separate.
+          Settings > Companions > Custom skin: choose a Java skin PNG, select classic or slim arms, name your avatar, then Save & use avatar.
+          Music automatically starts the PC link for song metadata and artwork. Tap Spotify volume to open BOER-Integrations.exe and connect your own Spotify Premium account and eligible developer app. The volume slider reads and writes native Spotify volume only; no Windows mixer fallback.
           Quick deck: tap Deck, Edit tiles, assign actions. Open BOER-Integrations.exe to connect password-protected local OBS WebSocket for explicit start/stop stream and record tiles. Settings > Theme changes the saved color scheme.
-          Focus: drag the rotary dial, use mouse wheel or +/-1, 5, 10 minutes. Gentle chime volume and three clock styles are under Display & clock > Desk & clock style.
+          Focus: drag the tick-marked dial for ten-second steps, or use the wheel and +/-5 minute controls. Settings > Display & clock > Desk & clock groups room/weather, screensaver, desk clock and focus sounds.
           Album artwork appears when Windows supplies a thumbnail; otherwise the purple placeholder stays visible.
           Music works independently of the AI demo mode. Keep BOER-PC.exe alongside the simulator. The simulator uses a separate loopback-only port 8768 for music and built-in Windows voice.
-          Voice: Settings > Voice & PC link > Voice source: Windows microphone (offline); enable Push to talk. Windows speech language/voice and desktop microphone permission are required.
+          Voice: hold to talk uses the default Windows microphone in Live mode; wait for Listening. Windows desktop microphone permission and a Windows speech language are required. Settings > Voice & PC link shows diagnostics.
           Wake detection requires an external speech companion with a wake model. Demo mode never records.
           The new helper is stopped when the simulator exits. Any old helper on port 8767 can be closed separately.
           The helper uses official authorization, Windows encrypted storage, and local-only relay.

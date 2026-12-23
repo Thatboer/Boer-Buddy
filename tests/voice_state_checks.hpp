@@ -36,6 +36,10 @@ void voiceStateChecks(Check check) {
     Assistant music;
     music.handle({Net::Media,0,200,R"({"volume_kind":"spotify","app_volume":60,"result":"Command accepted"})",false});
     check(music.notice.empty()&&music.volumeKind=="spotify"&&music.volume==60,"music success stays quiet with provider-specific volume");
+    music.handle({Net::Status,0,200,R"({"volume_kind":"spotify_unavailable","app_volume":null,"volume_error":"Connect Spotify in Integrations"})",false});
+    check(music.volume==-1&&music.volumeKind=="spotify_unavailable"&&music.volumeError=="Connect Spotify in Integrations","no fallback when Spotify native volume unavailable");
+    music.handle({Net::Status,0,200,R"({"volume_kind":"spotify","app_volume":0})",false});
+    check(music.volume==0&&music.volumeKind=="spotify","native zero volume is valid");
     music.handle({Net::Media,0,200,R"({"result":"OBS streaming started"})",false});
     check(music.notice=="OBS streaming started","observable OBS result is retained");
     music.handle({Net::Media,0,200,R"({"result":"Player declined this control"})",false});

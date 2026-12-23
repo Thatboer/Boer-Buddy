@@ -42,6 +42,6 @@ class Weather:
             snowy = code in (71,73,75,77,85,86)
             condition = "Rain" if rainy else "Snow" if snowy else "Fog" if code in (45,48) else "Cloudy" if code in (1,2,3) else "Clear"
             result={"place":str(place["name"])[:64]+", "+str(place.get("country_code",""))[:2],
-                    "temp_f":round(temp),"condition":condition,"background":2 if rainy or snowy or code in (45,48) else 1 if day else 0}
+                    "temp_f":round(temp),"condition":condition,"background":6 if snowy else 2 if rainy or code in (45,48) else 1 if day else 0}
             self.cached=(city,time.monotonic(),result)
             return result

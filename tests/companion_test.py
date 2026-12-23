@@ -130,7 +130,13 @@ class Tests(unittest.TestCase):
             self.assertEqual(w.getframerate(),22050)
             self.assertEqual(set(w.readframes(w.getnframes())),{0})
         with wave.open(io.BytesIO(chime_wave(28))) as w:
-            self.assertGreater(len(set(w.readframes(w.getnframes()))),20)
+            from array import array
+            self.assertAlmostEqual(w.getnframes()/w.getframerate(), 2.2)
+            pcm=array("h",w.readframes(w.getnframes()))
+            self.assertGreater(len(set(pcm)), 100)
+            self.assertLess(max(map(abs, pcm)), 5000)
+            self.assertEqual(pcm[0],0)
+            self.assertEqual(pcm[-1],0)
         self.host.panel_key="a"*32
         with patch("focus_chime.play_chime") as play:
             with self.assertRaises(HTTPError): self.call("/focus/chime",{"volume":28})
@@ -152,6 +158,15 @@ class Tests(unittest.TestCase):
             self.assertEqual(self.call("/weather/current",{"city":"Fixture"}),result)
             self.assertEqual(fetch.call_count,2)
 
+    def test_live_snow_uses_animated_snow_scene(self):
+        from weather import Weather
+        with patch.object(Weather,"fetch",side_effect=[
+            {"results":[{"name":"Fixture","country_code":"US","latitude":45,"longitude":-90}]},
+            {"current":{"weather_code":73,"temperature_2m":26.1,"is_day":1}},
+        ]):
+            self.assertEqual(Weather().current("Fixture"),
+                {"place":"Fixture, US","temp_f":26,"condition":"Snow","background":6})
+
     def test_per_app_volume_only(self):
         from app_volume import apply_sessions, executable_for_source
         from types import SimpleNamespace
@@ -159,17 +174,20 @@ class Tests(unittest.TestCase):
             def __init__(self, value): self.value=value;self.calls=[]
             def GetMasterVolume(self): return self.value
             def SetMasterVolume(self,value,context): self.value=value;self.calls.append(value)
-        spotify, spotify2, other = Volume(.35),Volume(.45),Volume(.8)
-        sessions=[SimpleNamespace(Process=SimpleNamespace(name=lambda:"Spotify.exe"),SimpleAudioVolume=spotify),
-                  SimpleNamespace(Process=SimpleNamespace(name=lambda:"spotify.exe"),SimpleAudioVolume=spotify2),
-                  SimpleNamespace(Process=SimpleNamespace(name=lambda:"chrome.exe"),SimpleAudioVolume=other)]
-        source="SpotifyAB.SpotifyMusic_abcd!Spotify"
-        self.assertEqual(executable_for_source(source),"spotify.exe")
+        vlc, vlc2, spotify = Volume(.35),Volume(.45),Volume(.8)
+        sessions=[SimpleNamespace(Process=SimpleNamespace(name=lambda:"VLC.exe"),SimpleAudioVolume=vlc),
+                  SimpleNamespace(Process=SimpleNamespace(name=lambda:"vlc.exe"),SimpleAudioVolume=vlc2),
+                  SimpleNamespace(Process=SimpleNamespace(name=lambda:"spotify.exe"),SimpleAudioVolume=spotify)]
+        source="vlc.exe"
+        spotify_source="SpotifyAB.SpotifyMusic_abcd!Spotify"
+        self.assertEqual(executable_for_source(spotify_source),"spotify.exe")
         self.assertEqual(apply_sessions(sessions,source),40)
         self.assertEqual(apply_sessions(sessions,source,5),45)
-        self.assertEqual(spotify.calls,[.45]);self.assertEqual(spotify2.calls,[.45]);self.assertEqual(other.calls,[])
+        self.assertEqual(vlc.calls,[.45]);self.assertEqual(vlc2.calls,[.45]);self.assertEqual(spotify.calls,[])
         self.assertEqual(apply_sessions(sessions,source,-100),0)
         self.assertIsNone(apply_sessions(sessions,"unmatched"))
+        self.assertIsNone(apply_sessions(sessions,spotify_source,5))
+        self.assertEqual(spotify.calls,[])
         media=Media()
         with patch("boer_pc.sys.platform","win32"),patch.object(media,"windows_media",return_value={"source":source,"media_ready":True,"result":""}),patch("boer_pc.windows_app_volume",return_value=None) as vol,patch.object(media,"media_key") as keys:
             self.assertEqual(media.status("louder",source)["result"],"App volume unavailable")

@@ -74,6 +74,11 @@ void click(int a, int b, string expected = "", bool capture = true) {
         cout << expected << " " << flush;
     }
 }
+void swipe(int a,int b,int c,int d) {
+    x=a;y=b;down=true;run(90);
+    for(int n=1;n<=20;n++){x=a+(c-a)*n/20;y=b+(d-b)*n/20;run(20);}
+    down=false;run(500);
+}
 void type(string s) {
     for (char c : s)
         App::key(c);
@@ -194,10 +199,13 @@ void navTest() {
     click(90, 251, "Characters");
     click(590, 375, "Desk");
     snap("MoonCat");
-    click(754,28,"Settings");click(600,166,"Characters");click(645,90);
-    click(180,200);click(590,375,"Desk");snap("CopperFox");
-    click(754,28,"Settings");click(600,166,"Characters");click(590,200);click(590,375,"Desk");snap("MintFrog");
-    click(754,28,"Settings");click(600,166,"Characters");click(643,90);click(500,230);click(590,375,"Desk");
+    click(754,28,"Settings");click(600,166,"Characters");swipe(300,310,300,135);swipe(300,310,300,135);snap("Companion-Gallery");
+    click(110,220);click(590,375,"Desk");snap("CopperFox");
+    click(754,28,"Settings");click(600,166,"Characters");swipe(300,310,300,135);swipe(300,310,300,135);click(300,220);click(590,375,"Desk");snap("MintFrog");
+    click(754,28,"Settings");click(600,166,"Characters");swipe(300,310,300,135);swipe(300,310,300,135);click(500,220);click(590,375,"Desk");snap("HoneyBear");
+    Settings newBuddy;check(decode(newBuddy,saved)&&newBuddy.character==6,"new Honey Bear selectable and persisted");
+    click(754,28,"Settings");click(600,166,"Characters");swipe(300,310,300,135);swipe(300,310,300,135);click(690,220);click(590,375,"Desk");snap("NightOwl");check(decode(newBuddy,saved)&&newBuddy.character==7,"new owl selectable and persisted");
+    click(754,28,"Settings");click(600,166,"Characters");click(500,230);click(590,375,"Desk");
     click(754,28,"Settings");
     click(600,166,"Characters");
     click(695,220,"Skin preview");
@@ -262,19 +270,23 @@ void navTest() {
     check(brightness == 0, "screen off");
     click(396, 244, "Display");
     check(brightness == 80, "wake");
-    click(620,90,"Desk & clock");
-    click(24+193+109+52,156);
+    click(620,90,"Desk & clock");snap("Settings-Categories");
+    click(200,180,"Room style");click(350,255);
     Settings style;check(decode(style,saved)&&style.background==1,"day backdrop persisted");
-    click(24+193+183+87,221);
-    check(decode(style,saved)&&style.clockStyle==1,"minimal clock persisted");
-    click(677,289,"Saver");snap("Minimal-Saver");click(400,240,"Desk & clock");
-    click(24+193+2*183+87,221);click(677,289,"Saver");snap("Analog-Saver");click(400,240,"Desk & clock");
-    click(24+193+52,156);click(24+193+87,221);
-    click(350,90,"Desk clock");click(600,175);
+    click(400,150);check(decode(style,saved)&&style.roomStyle==1,"room style persisted");
+    click(44,90,"Desk & clock");click(200,310,"Screensaver style");
+    click(590,150);check(decode(style,saved)&&style.clockStyle==1,"minimal clock persisted");
+    click(400,365,"Saver");snap("Minimal-Saver");click(400,240,"Screensaver style");
+    click(200,209);click(400,365,"Saver");snap("Analog-Saver");click(400,240,"Screensaver style");
+    click(590,209);click(400,365,"Saver");snap("Modern-Saver");click(400,240,"Screensaver style");
+    click(200,150);click(400,365,"Saver");snap("Retro-Saver");click(400,240,"Screensaver style");
+    click(44,90,"Desk & clock");click(200,180,"Room style");click(200,150);click(650,304);check(decode(style,saved)&&style.background==6,"snow background persisted");
+    click(44,90,"Desk & clock");click(590,180,"Desk clock");click(600,175);
     check(decode(style,saved)&&style.deskClockStyle==1,"desk clock style saved separately");
-    click(44,90,"Desk & clock");click(44,90,"Display");click(750,28,"Settings");click(70,445,"Desk");snap("Desk-Minimal");
+    click(44,90,"Desk & clock");click(44,90,"Display");click(750,28,"Settings");click(70,445,"Desk");snap("Snow-Desk");
     click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");
-    click(350,90,"Desk clock");click(190,310);click(44,90,"Desk & clock");
+    click(200,180,"Room style");click(200,255);click(44,90,"Desk & clock");
+    click(590,180,"Desk clock");click(190,310);click(44,90,"Desk & clock");
     check(decode(style,saved)&&style.deskClockStyle==2,"analog desk clock saved");
     click(750,28,"Settings");click(620,91,"Theme");
     for(int i=0;i<UI::themeCount;i++){
@@ -409,8 +421,8 @@ string info() {
 int main(int argc, char** argv) {
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
-    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=5;themeTest.chimeVolume=35;
-    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.deskClockStyle==1&&themeReload.background==5&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
+    Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=6;themeTest.roomStyle=2;themeTest.chimeVolume=35;
+    check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.deskClockStyle==1&&themeReload.background==6&&themeReload.roomStyle==2&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
     check(Net::validWakeWord("Hey Duck") && !Net::validWakeWord("bad  phrase") &&
               !Net::validWakeWord("bad!"), "wake phrase validation");
     check(Net::validPanelBase("http://192.168.1.10:8765") &&
@@ -449,9 +461,9 @@ int main(int argc, char** argv) {
     auto* full=Scene::render(900,Mood::Idle,12,34,true);
     auto to565=[](unsigned c){return uint16_t(((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31));};
     auto* image=reinterpret_cast<const uint16_t*>(full->data);
-    check(image[2*55*800+2*169]==to565(0xcba172),"face texels preserve imported color");
-    check(image[2*33*800+2*161]==to565(0x885bd5),"hat overlay rendered");
-    check(image[2*55*800+2*218]!=image[2*55*800+2*169],"side face shading");
+    check(image[2*55*800+2*185]==to565(0xcba172),"face texels preserve imported color");
+    check(image[2*33*800+2*179]==to565(0x885bd5),"hat overlay rendered");
+    check(image[2*55*800+2*218]!=image[2*55*800+2*185],"side face shading");
     const auto* custom=Scene::portrait(3);
     check(custom&&custom->header.w==128&&custom->header.h==112,"native resolution skin preview");
     check(custom->data_size==128*112*2,"preview buffer size");
@@ -465,8 +477,20 @@ int main(int argc, char** argv) {
     Scene::clearSkin();Scene::setCharacter(0);
     // Portrait buffers must remain unique and stable when all cards are visible.
     std::set<const uint8_t*> portraits;
-    for (int c : {0,1,2,4,5}) portraits.insert(Scene::portrait(c)->data);
-    check(portraits.size() == 5, "five independent built-in portrait buffers");
+    for (int c : {0,1,2,4,5,6,7}) portraits.insert(Scene::portrait(c)->data);
+    check(portraits.size() == 7, "seven independent built-in portrait buffers");
+    // Weather must animate outside the companion, and room styles must change actual art.
+    auto sceneRegion=[](unsigned when,int backdrop,int room){
+        Scene::setRoomStyle(room);Scene::setBackground(backdrop);
+        auto* f=Scene::render(when,Mood::Idle,12,34,false);
+        auto* px=reinterpret_cast<const uint16_t*>(f->data);
+        unsigned hash=0;for(int y=0;y<155;y++)for(int x=282;x<520;x++)hash=hash*31+px[y*800+x];
+        return hash;
+    };
+    check(sceneRegion(1000,2,0)!=sceneRegion(1600,2,0),"rain animation changes actual window");
+    check(sceneRegion(1000,6,0)!=sceneRegion(1600,6,0),"snow animation changes actual window");
+    check(sceneRegion(1000,1,0)!=sceneRegion(1000,1,1),"room art varies");
+    Scene::setRoomStyle(0);Scene::setBackground(0);
     if (argc > 1)
         serverTest(argv[1]);
     else

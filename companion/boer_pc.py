@@ -222,7 +222,7 @@ class Media:
                         "backend": "Media keys", "error": kind + "/" + type(fallback_error).__name__,
                         "result": "Media key sent (unconfirmed)" if command in self.keys else ""}
 
-    def status(self, command="", expected_source=""):
+    def status(self, command="", expected_source="", absolute_volume=None):
         if command == "obs_open" or command in OBS_COMMANDS:
             if sys.platform != "win32" or not self.deck_apps:
                 return dict(self.status(), result="OBS deck actions are not enabled")
@@ -242,7 +242,9 @@ class Media:
                 return dict(self.status(), result="Opened " + command)
             except OSError:
                 return dict(self.status(), result="Could not open " + command)
-        if command and command not in self.commands and not (command == "source" and sys.platform == "win32" and not self.port):
+        if command == "volume" and (sys.platform != "win32" or self.port):
+            return dict(self.status(), result="Native Spotify volume requires the Windows Spotify player")
+        if command and command not in self.commands and not (command in ("source", "volume") and sys.platform == "win32" and not self.port):
             raise ValueError("Unknown media control")
         if self.port:
             url = f"http://127.0.0.1:{self.port}/requests/status.json"
@@ -262,22 +264,41 @@ class Media:
                 "app_volume": max(0, min(100, round(state["volume"]*100/256))) if isinstance(state.get("volume"), (int,float)) else None,
             }
         if sys.platform == "win32":
-            is_volume = command in ("louder", "quieter")
+            is_volume = command in ("louder", "quieter", "volume")
             state = self.windows_media("" if is_volume else command)
             source = state.get("source", "")
+            is_spotify = executable_for_source(source) == "spotify.exe"
+            changed_source = is_volume and (expected_source != source if command == "volume" else expected_source and source != expected_source)
             delta = 0
-            if is_volume and expected_source and source != expected_source:
+            target = None
+            if changed_source:
                 state["result"] = "Player changed; try again"
             elif is_volume and state.get("media_ready") and source:
-                delta = 5 if command == "louder" else -5
-            if state.get("media_ready") and source and executable_for_source(source) == "spotify.exe" and self.spotify.configured():
-                volume, error = self.spotify.volume(delta)
-                state["volume_kind"] = "spotify" if volume is not None else "unavailable"
+                if command == "volume":
+                    target = absolute_volume
+                else:
+                    delta = 5 if command == "louder" else -5
+            if is_spotify:
+                if not self.spotify.configured():
+                    volume, error = None, "Connect Spotify in BOER Integrations (Premium required)"
+                elif not state.get("media_ready"):
+                    volume, error = None, "Spotify player unavailable"
+                elif target is not None:
+                    volume, error = self.spotify.volume(absolute=target)
+                else:
+                    volume, error = self.spotify.volume(delta)
+                state["volume_kind"] = "spotify" if volume is not None else "spotify_unavailable"
                 state["volume_error"] = error
                 if is_volume and not state.get("result") and error:
                     state["result"] = error
-                elif is_volume and delta and not state.get("result"):
+                elif is_volume and (delta or target is not None) and not state.get("result"):
                     state["result"] = "Spotify volume " + str(volume) + "%"
+            elif command == "volume" or (expected_source and executable_for_source(expected_source) == "spotify.exe"):
+                # Never apply a stale Spotify control to a different Windows session.
+                volume = None
+                state["volume_kind"] = "unavailable"
+                if not state.get("result"):
+                    state["result"] = "Select Spotify to change native volume"
             else:
                 volume = windows_app_volume(source, delta) if state.get("media_ready") and source else None
                 state["volume_kind"] = "windows_mixer" if volume is not None else "unavailable"
@@ -343,10 +364,10 @@ class Service:
         return dict(details, voice_backend=self.audio_backend if self.audio or self.voice_error else "",
                     wake_ready=bool(self.audio and self.audio.wake_enabled))
 
-    def status(self, cmd="", expected_source=""):
+    def status(self, cmd="", expected_source="", absolute_volume=None):
         with self.media_lock:
             try:
-                meta = self.media.status(cmd, expected_source)
+                meta = self.media.status(cmd, expected_source, absolute_volume) if absolute_volume is not None else self.media.status(cmd, expected_source)
             except Exception as error:
                 if cmd:
                     raise
@@ -369,6 +390,11 @@ class Service:
                 if requested and requested == self.media.artwork_id and self.media.artwork_pixels:
                     return self.media.artwork_pixels
             raise KeyError("Artwork is no longer current")
+        if method == "POST" and route == "/media/volume":
+            volume, source = body.get("volume"), body.get("source")
+            if type(volume) is not int or not 0 <= volume <= 100 or not isinstance(source, str) or not source:
+                raise KeyError("Invalid volume or playback source")
+            return self.status("volume", source, volume)
         if method == "POST" and route.startswith("/media/"):
             return self.status(route[7:], body.get("source", "") if isinstance(body.get("source"),str) else "")
         if method == "POST" and route == "/weather/current":

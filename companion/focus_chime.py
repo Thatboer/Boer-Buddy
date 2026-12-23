@@ -1,4 +1,4 @@
-"""Gentle three-note glass bell, independent of speech and media mixer."""
+"""Warm, gently rising three-note chime, independent of speech and media mixer."""
 import io
 import math
 import struct
@@ -9,16 +9,16 @@ def chime_wave(volume):
         raise ValueError("Invalid chime volume")
     rate = 22050
     frames = bytearray()
-    for i in range(rate * 16 // 10):
+    for i in range(rate * 22 // 10):
         t, sample = i / rate, 0.0
-        for note, freq in enumerate((523.251, 659.255, 783.991)):
-            u = t - note * 0.21
-            if 0 <= u <= 1.14:
-                attack, tail = min(1, u / .035), min(1, (1.14-u)/.20)
-                env = attack**2 * math.exp(-u * 3.6) * tail
+        for note, freq in enumerate((329.628, 415.305, 493.883)):
+            u = t - note * 0.32
+            if 0 <= u <= 1.55:
+                attack, tail = min(1, u / .075), min(1, (1.55-u)/.38)
+                env = attack**2 * math.exp(-u * 2.65) * tail**2
                 phase = 2*math.pi*freq*u
-                sample += env * (math.sin(phase) + .17*math.exp(-u*7)*math.sin(phase*2.01) + .045*math.exp(-u*12)*math.sin(phase*3.98))
-        value = int(max(-1, min(1, sample * volume * .0028)) * 32767)
+                sample += env * (math.sin(phase) + .09*math.exp(-u*5)*math.sin(phase*2))
+        value = int(max(-1, min(1, sample * volume * .0020)) * 32767)
         frames.extend(struct.pack("<h", value))
     result = io.BytesIO()
     with wave.open(result, "wb") as out:

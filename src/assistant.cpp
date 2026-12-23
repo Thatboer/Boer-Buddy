@@ -121,7 +121,7 @@ void Assistant::resetLink() {
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
+    mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";volumeError.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
     voiceReady=false;wakeReady=false;recordingReady=false;releasePending=false;voiceIssue="Checking microphone";
     artworkId.clear();artworkRequested.clear();artwork.clear();artworkPending=false;artworkAt=now();
     playing = false;
@@ -215,13 +215,17 @@ void Assistant::press() {
         return;
     }
     if (!cfg.demo && !cfg.voice) {
+        #ifdef _WIN32
+        cfg.voice=true;cfg.localVoice=true;cfg.voiceSelectionExplicit=true;cfg.wake=false;Device::save(cfg);
+#else
         notify("Enable voice in Settings > Voice & PC link");
         return;
+#endif
     }
 #ifdef _WIN32
     if (!cfg.demo && cfg.localVoice) {
         if (!Device::startCompanion()) {notify("PC link missing: extract the full ZIP");return;}
-        if (!voiceReady) {voiceAt=now();notify(voiceIssue.empty()?"Checking Windows microphone":voiceIssue);return;}
+        // The actual start request performs the microphone check; don't block the first hold on a stale probe.
     }
 #endif
 #ifdef ARDUINO
@@ -267,9 +271,9 @@ void Assistant::stopVoice() {
     } else if(due(stopDeadline)) fail("Voice request failed; try again");
     else stopAt=now()+100;
 }
-void Assistant::media(const string& cmd) {
+void Assistant::media(const string& cmd,int level) {
     const char* allowed[]={"toggle","next","previous","louder","quieter","source","calculator","notepad",
-                          "obs_open","obs_start_stream","obs_stop_stream","obs_start_record","obs_stop_record"};
+                          "volume","obs_open","obs_start_stream","obs_stop_stream","obs_start_record","obs_stop_record"};
     if(std::find_if(std::begin(allowed),std::end(allowed),[&](const char* s){return cmd==s;})==std::end(allowed))return;
 #if !defined(_WIN32) && !defined(ARDUINO)
     if (cfg.demo) {
@@ -278,6 +282,7 @@ void Assistant::media(const string& cmd) {
             playing = !playing;
         if (cmd == "next" || cmd == "previous")
             song = (song + (cmd == "next" ? 1 : 2)) % 3;
+        if(cmd=="volume")volume=std::clamp(level,0,100);
         if (cmd == "louder" || cmd == "quieter")
             volume = std::clamp((volume<0?50:volume) + (cmd == "louder" ? 5 : -5), 0, 100);
         track = tracks[song];
@@ -287,7 +292,7 @@ void Assistant::media(const string& cmd) {
     #endif
     if(mediaPending){notify("Wait for the player");return;}
     if(!hostOnline){notify("Start the PC link first");return;}
-    JsonDocument req;req["source"]=mediaSource;string body;serializeJson(req,body);
+    JsonDocument req;req["source"]=mediaSource;if(cmd=="volume")req["volume"]=std::clamp(level,0,100);string body;serializeJson(req,body);
     mediaPending=submit({Media, generation, pcBase(cfg) + "/media/" + cmd, body});
     if(!mediaPending)notify("Companion busy");
 }
@@ -419,12 +424,13 @@ void Assistant::handle(Event e) {
             disk = std::clamp(d["disk"] | 0, 0, 100);
             string newTrack=d["track"]|"System media",newArtist=d["artist"]|"",newSource=d["source"]|"",newBackend=d["backend"]|"PC media";
             int count=std::clamp(d["sources"]|0,0,100);
-            int newVolume=d["app_volume"].is<int>()?std::clamp(d["app_volume"].as<int>(),0,100):-1;
+            int newVolume=d["app_volume"].is<int>()?std::clamp(d["app_volume"].as<int>(),-1,100):-1;
             bool newPlaying=d["playing"]|false,ready=d["media_ready"]|true;
             string newVolumeKind=d["volume_kind"]|"unavailable";
-            if(newVolumeKind!="spotify"&&newVolumeKind!="windows_mixer"&&newVolumeKind!="vlc"&&newVolumeKind!="playerctl")newVolumeKind="unavailable";
-            mediaChanged|=newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady||newVolume!=volume||newVolumeKind!=volumeKind;
-            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;volumeKind=newVolumeKind;sources=count;playing=newPlaying;mediaReady=ready;volume=newVolume;
+            if(newVolumeKind!="spotify"&&newVolumeKind!="spotify_unavailable"&&newVolumeKind!="windows_mixer"&&newVolumeKind!="vlc"&&newVolumeKind!="playerctl")newVolumeKind="unavailable";
+            string newVolumeError=voiceDiagnostic(d,"volume_error","");
+            mediaChanged|=newVolumeError!=volumeError||newTrack!=track||newArtist!=artist||newSource!=mediaSource||newBackend!=mediaBackend||count!=sources||newPlaying!=playing||ready!=mediaReady||newVolume!=volume||newVolumeKind!=volumeKind;
+            track=newTrack;artist=newArtist;mediaSource=newSource;mediaBackend=newBackend;volumeKind=newVolumeKind;volumeError=newVolumeError;sources=count;playing=newPlaying;mediaReady=ready;volume=newVolume;
             if (e.kind == Media){
                 string result=d["result"]|"";
                 bool simple=result.empty()||result=="Command accepted"||result=="Command sent";
@@ -449,14 +455,14 @@ void Assistant::handle(Event e) {
         if(cfg.background!=5||weatherRequestCity!=cfg.weatherCity)return;
         string place=d["place"]|"",condition=d["condition"]|"";
         int temp=d["temp_f"]|-999,bg=d["background"]|-1;
-        bool valid=ok&&place.size()>0&&place.size()<72&&condition.size()>0&&condition.size()<18&&temp>=-150&&temp<=160&&bg>=0&&bg<=3;
+        bool valid=ok&&place.size()>0&&place.size()<72&&condition.size()>0&&condition.size()<18&&temp>=-150&&temp<=160&&((bg>=0&&bg<=3)||bg==6);
         weatherReady=valid;weatherBackground=valid?bg:4;
         weatherLabel=valid?place+"  "+std::to_string(temp)+" F  "+condition:"Weather unavailable";
         weatherAt=now()+(valid?900000:60000);changed=true;
     } else if(e.kind==VoiceStatus){
         voiceChecking=false;
         bool ready=ok&&(d["voice_ready"]|false),wake=ok&&(d["wake_ready"]|false);
-        string issue=voiceDiagnostic(d,"voice_error",ready?"":ok?"External voice service not configured":"Choose Windows mic or check external source");
+        string issue=voiceDiagnostic(d,"voice_error",ready?"":ok?"External voice service not configured":"Microphone helper unavailable");
 #ifdef _WIN32
         if(cfg.localVoice){
             if(!ok)issue="Starting local PC voice; retry shortly";

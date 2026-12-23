@@ -31,7 +31,7 @@ string encode(const Settings& s) {
     j["character"] = s.character;
     j["theme"] = s.theme;
     j["weatherCity"]=s.weatherCity;
-    j["background"]=s.background; j["clockStyle"]=s.clockStyle;j["deskClockStyle"]=s.deskClockStyle;
+    j["background"]=s.background; j["roomStyle"]=s.roomStyle; j["clockStyle"]=s.clockStyle;j["deskClockStyle"]=s.deskClockStyle;
     j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
     auto deck=j["deck"].to<JsonArray>();
     for(int action:s.deck) deck.add(action);
@@ -77,16 +77,17 @@ bool decode(Settings& s, const string& text) {
 #endif
     s.localTime = j["local"] | true;
     #ifdef ARDUINO
-    s.character = std::clamp(j["character"] | 0, 0, 5);
+    s.character = std::clamp(j["character"] | 0, 0, 7);
     if(s.character==3)s.character=0;
 #else
-    s.character = std::clamp(j["character"] | 0, 0, 5);
+    s.character = std::clamp(j["character"] | 0, 0, 7);
 #endif
     s.theme=std::clamp(j["theme"]|0,0,UI::themeCount-1);
-    s.background=std::clamp(j["background"]|0,0,5);
+    s.background=std::clamp(j["background"]|0,0,6);
     s.weatherCity=j["weatherCity"]|"";
     if(s.weatherCity.size()>64||s.weatherCity.find_first_of("\r\n")!=string::npos)s.weatherCity.clear();
-    s.clockStyle=std::clamp(j["clockStyle"]|0,0,2);
+    s.roomStyle=std::clamp(j["roomStyle"]|0,0,2);
+    s.clockStyle=std::clamp(j["clockStyle"]|0,0,3);
     s.deskClockStyle=std::clamp(j["deskClockStyle"]|0,0,3);
     s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
     s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);

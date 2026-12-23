@@ -35,15 +35,15 @@ Set **BoerGPT → API base** on the panel to `http://192.168.1.20:8765/v1`. The 
 ## Monitoring and music
 
 - The System tab requests PC CPU utilization, memory use and the usage of the drive holding the user's home directory. Connected polling is approximately every 2.5 seconds while a relevant screen is open.
-- On Windows, the default controls emit system media keys. The active player decides how to handle them. Play/pause state is estimated. Volume changes the PC's system volume.
+- On Windows, the default controls emit system media keys. The active player decides how to handle them. Play/pause state is estimated. The Music slider and deck volume actions are Spotify-only; configure the native Spotify integration as described in [INTEGRATIONS.md](INTEGRATIONS.md). Other legacy PC service endpoints are separate.
 - For track metadata and player-reported state on Windows or Linux, enable VLC's web interface with a password and limit access to loopback. Set `BOER_VLC_PASSWORD` for the companion process and start it with `--vlc-port 8080`, using the actual port. VLC handles its own playback and volume. No music is bundled.
 - On Linux without VLC integration, the service supports an installed `playerctl` and a compatible running MPRIS player.
 
-## Push to talk and British speech
+## Push to talk and speech
 
 Use a PC microphone and headphones or speakers. A USB headset is sufficient. The panel and the Windows simulator send control messages. Audio capture and playback take place on the companion PC. The panel needs no microphone, amplifier or speaker for this route.
 
-The service needs a local OpenAI-compatible speech base providing multipart `POST /audio/transcriptions` and JSON `POST /audio/speech`. The speech API can be a separate local service. No deployment is installed or modified by this project.
+The packaged Windows helper uses the default Windows microphone and built-in speech. A custom speech service is optional and needs a local OpenAI-compatible speech base providing multipart `POST /audio/transcriptions` and JSON `POST /audio/speech`. The speech API can be a separate local service. No deployment is installed or modified by this project.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r companion\voice-requirements.txt

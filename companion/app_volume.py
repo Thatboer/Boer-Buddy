@@ -1,4 +1,4 @@
-"""Per-application audio session volume. Never touches the endpoint/master mixer."""
+"""Per-application audio session volume, excluding native Spotify. Never touches the endpoint/master mixer."""
 from pathlib import PureWindowsPath
 import re
 
@@ -24,7 +24,8 @@ def executable_for_source(source):
 
 def apply_sessions(sessions, source, delta=0):
     exe = executable_for_source(source)
-    if not exe:
+    if not exe or exe == "spotify.exe":
+        # Spotify volume belongs to Spotify only, never its Windows mixer.
         return None
     matches = []
     for session in sessions:

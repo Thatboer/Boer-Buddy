@@ -134,30 +134,57 @@ class Audio:
             )
             threading.Thread(target=self.detect, daemon=True).start()
 
-    def _input_formats(self):
-        """Prefer the default input only; never select a different physical mic silently."""
-        formats = [(RATE, 1)]
-        try:
-            device = self.sd.query_devices(kind="input")
-            native = int(device["default_samplerate"])
-            channels = int(device.get("max_input_channels", 1))
-            if channels < 1:
-                raise AudioError("No default microphone; choose one in Windows Sound")
-            if 8000 <= native <= 192000 and native != RATE:
-                formats.append((native, 1))
-            if channels >= 2:
-                if 8000 <= native <= 192000:
-                    formats.append((native, 2))
-                if native != RATE:
+    def _input_options(self):
+        """Use Windows' default WASAPI endpoint, then the OS default input.
+
+        Host-API default endpoints are not the same as enumerating arbitrary
+        microphones: no additional device is selected without a user choice.
+        """
+        candidates = []
+        if sys.platform == "win32" and hasattr(self.sd, "query_hostapis"):
+            try:
+                for api in self.sd.query_hostapis():
+                    device_id = api.get("default_input_device", -1)
+                    if "wasapi" in api.get("name", "").lower() and device_id >= 0:
+                        candidates.append(device_id)
+                        break
+            except Exception:
+                pass
+        candidates.append(None)
+        options = []
+        for device_id in candidates:
+            try:
+                device = self.sd.query_devices(device_id, kind="input") if device_id is not None else self.sd.query_devices(kind="input")
+                native = int(device["default_samplerate"])
+                channels = int(device.get("max_input_channels", 1))
+                if channels < 1:
+                    continue
+                valid_native = 8000 <= native <= 192000
+                formats = [(RATE, 1)]
+                if valid_native and native != RATE:
+                    formats.append((native, 1))
+                if channels >= 2:
+                    if valid_native:
+                        formats.append((native, 2))
                     formats.append((RATE, 2))
-        except AttributeError:
-            # A simple test adapter can supply just stream methods.
-            pass
-        except AudioError:
-            raise
-        except Exception as error:
-            raise AudioError("No default microphone; check Windows Sound") from error
-        return formats
+                if 2 < channels <= 8 and valid_native:
+                    formats.append((native, channels))
+                for rate, count in formats:
+                    option = device_id, rate, count
+                    if option not in options:
+                        options.append(option)
+            except AttributeError:
+                # Test/manual adapters may supply just stream methods.
+                options.append((None, RATE, 1))
+            except Exception:
+                continue
+        if not options:
+            raise AudioError("No default microphone; check Windows Sound input")
+        return options
+
+    @staticmethod
+    def _device_args(device_id):
+        return {} if device_id is None else {"device": device_id}
 
     def _probe_speech(self):
         # Installed speech language/voice checks can take seconds. Never block
@@ -173,11 +200,11 @@ class Audio:
 
     def status(self):
         try:
-            options = self._input_formats()
-            if hasattr(self.sd, "check_input_settings"):
-                for rate, channels in options:
+            options = self._input_options()
+            if self.mic is None and hasattr(self.sd, "check_input_settings"):
+                for device_id, rate, channels in options:
                     try:
-                        self.sd.check_input_settings(samplerate=rate, channels=channels, dtype="int16")
+                        self.sd.check_input_settings(samplerate=rate, channels=channels, dtype="int16", **self._device_args(device_id))
                         break
                     except Exception:
                         pass
@@ -195,7 +222,7 @@ class Audio:
                     self.probing = True
                     threading.Thread(target=self._probe_speech, daemon=True).start()
                 if self.probe_result is None:
-                    return {"voice_ready": False, "voice_error": "Checking Windows speech language"}
+                    return {"voice_ready": True, "voice_error": error, "voice_checking": True}
                 if self.probe_result:
                     return {"voice_ready": False, "voice_error": self.probe_result}
         return {"voice_ready": True, "voice_error": error}
@@ -225,7 +252,7 @@ class Audio:
                 self.record = None
             if self.record is not None or self.playing:
                 raise AudioError("Microphone is busy; try again shortly")
-            formats = self._input_formats()
+            formats = self._input_options()
             self.record = bytearray()
             self.capture_id += 1
             capture_id = self.capture_id
@@ -236,11 +263,11 @@ class Audio:
                     if room > 0:
                         self.record.extend(bytes(data)[:room])
 
-            for rate, channels in formats:
+            for device_id, rate, channels in formats:
                 self.sample_rate, self.channels = rate, channels
                 try:
                     self.mic = self.sd.RawInputStream(
-                        samplerate=rate, channels=channels, dtype="int16", callback=capture
+                        samplerate=rate, channels=channels, dtype="int16", callback=capture, **self._device_args(device_id)
                     )
                     self.mic.start()
                     break
@@ -281,11 +308,11 @@ class Audio:
             data = bytes(self.record)
             rate, channels = self.sample_rate, self.channels
             self.record = None
-        if channels == 2 and data:
+        if channels > 1 and data:
             samples = array("h")
-            samples.frombytes(data[:len(data)-len(data)%4])
-            data = array("h", ((samples[i]+samples[i+1])//2
-                             for i in range(0,len(samples),2))).tobytes()
+            samples.frombytes(data[:len(data)-len(data)%(channels*2)])
+            data = array("h", (sum(samples[i:i+channels])//channels
+                             for i in range(0,len(samples),channels))).tobytes()
         if rate != RATE and data:
             # Python 3.12 can use audioop; newer runtimes get an in-memory fallback.
             try:
@@ -301,6 +328,8 @@ class Audio:
         except AudioError:
             raise
         except Exception as error:
+            if hasattr(self.server, "probe"):
+                raise AudioError("Windows speech recognition failed; check installed speech language") from error
             raise AudioError("Speech recognition failed; check selected speech service") from error
 
     def speak(self, text):

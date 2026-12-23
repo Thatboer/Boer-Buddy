@@ -83,6 +83,38 @@ class VoiceTests(unittest.TestCase):
         self.assertIsNone(audio.record)
         self.assertIsNone(audio.mic)
 
+    def test_windows_default_wasapi_works_when_generic_default_missing(self):
+        audio,mic,speech=self.make()
+        mic.query_hostapis=lambda: [{"name":"Windows WASAPI","default_input_device":42}]
+        def query(device=None, *, kind):
+            if device!=42:
+                raise RuntimeError("generic default unavailable")
+            return {"default_samplerate":48000, "max_input_channels":2}
+        mic.query_devices=query
+        check,stream=mic.check_input_settings,mic.RawInputStream
+        mic.check_input_settings=lambda device, **kwargs: check(**kwargs) if device==42 else None
+        mic.RawInputStream=lambda device, **kwargs: stream(**kwargs) if device==42 else None
+        with patch("audio.sys.platform","win32"):
+            self.assertTrue(audio.status()["voice_ready"])
+            audio.start()
+            self.assertEqual(audio.stop(),"hello")
+        self.assertEqual(mic.attempted,[(16000,1),(48000,1),(48000,2)])
+        self.assertEqual(len(speech.samples),32000)
+
+    def test_pending_language_probe_does_not_block_explicit_hold_to_talk(self):
+        audio,mic,speech=self.make()
+        continue_probe=threading.Event()
+        speech.probe=lambda: (continue_probe.wait(1) and {"recognizers":["en-US"]}) or {"recognizers":[]}
+        try:
+            status=audio.status()
+            self.assertTrue(status["voice_ready"])
+            self.assertTrue(status["voice_checking"])
+            self.assertFalse(mic.attempted)
+            audio.start()
+            self.assertEqual(audio.stop(),"hello")
+        finally:
+            continue_probe.set()
+
     def test_no_input_and_safe_recording_error(self):
         audio,mic,_=self.make()
         mic.available=False

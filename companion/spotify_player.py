@@ -207,26 +207,29 @@ class SpotifyVolume:
             raise SpotifyError("Active Spotify device does not support volume control")
         return device["id"], volume
 
-    def volume(self, delta=0):
+    def volume(self, delta=0, *, absolute=None):
+        if absolute is not None and (type(absolute) is not int or not 0 <= absolute <= 100):
+            raise ValueError("Invalid Spotify volume")
+        changing = bool(delta) or absolute is not None
         now = time.monotonic()
         if now < self.backoff:
             return None, self.last_error
-        if not delta and now < self.cache_until:
+        if not changing and now < self.cache_until:
             return self.cached, self.last_error
         try:
             device, volume = self.active_device()
-            if delta:
-                volume = min(100, max(0, volume + delta))
+            if changing:
+                volume = absolute if absolute is not None else min(100, max(0, volume + delta))
                 # Never retry a mutation with an uncertain outcome, or adjust a different device.
                 request(PLAYER + "/volume?" + urlencode({"volume_percent": volume, "device_id": device}),
                         access_token=self.data["access_token"], method="PUT")
             self.cached, self.last_error = volume, ""
-            self.cache_until = now + 4
+            self.cache_until = now + 2
             return volume, ""
         except SpotifyError as error:
             self.last_error = str(error)
             self.cached = None
-            self.cache_until = now + 4
+            self.cache_until = now + 2
             if error.status == 429:
                 self.backoff = now + error.retry_after
             elif error.status in (401, 403):

@@ -18,7 +18,7 @@
 | :--- | :--- |
 | Windows desktop | [Test builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) → **BOER-Buddy-Control-Center-Windows** |
 | CrowPanel ESP32-S3 | [Test builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) → **BOER-Buddy-Control-Center-Firmware** |
-| Previous tested build | [Build #5](https://github.com/Thatboer/Boer-Buddy/actions/runs/51186559222) |
+| Previous tested build | [Build #8](https://github.com/Thatboer/Boer-Buddy/actions/runs/51195153732) |
 
 GitHub artifact downloads may require sign-in and expire. The older binaries in `release/` are not the current build.
 
@@ -33,25 +33,25 @@ Unsigned development software: review the source and SHA256 manifest. Keep Windo
 ## Features
 
 <div align="center">
-  <img src="docs/next-test-preview-v2.jpg" alt="New LVGL screens showing the desk characters, focus scrubber, customizable clock, Music, and Deck" width="800" />
+  <img src="docs/next-test-preview-v3.jpg" alt="New LVGL screens showing the desk characters, focus scrubber, customizable clock, Music, and Deck" width="800" />
   <br /><sub>Real screens rendered by the new headless LVGL simulator — not concept renders.</sub>
 </div>
 
 | Your desk | Your controls |
 | :--- | :--- |
-| **Personality** — animated robot, yellow duck, moon cat, copper fox, mint frog, or imported Java Minecraft skin on Windows. | **Quick Deck** — eight customizable shortcuts, including authenticated OBS stream and recording controls. |
-| **AI chat** — keyboard and opt-in microphone; connect your own compatible model. | **Music** — album art, playback control, player switching, and optional native Spotify volume. |
-| **Focus** — precision ten-second scrubber, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
-| **Make it yours** — 12 themes, independent desk and screensaver clocks plus weather-aware backgrounds. | **Ask about your screen** — review an explicit capture before sending it to a configured local vision model on Windows. |
+| **Personality** — animated robot, yellow duck, moon cat, copper fox, mint frog, honey bear, night owl, or imported Java Minecraft skin on Windows. | **Quick Deck** — eight customizable shortcuts, including authenticated OBS stream and recording controls. |
+| **AI chat** — keyboard and opt-in microphone; connect your own compatible model. | **Music** — album art, playback control, player switching, and native Spotify volume (no mixer fallback). |
+| **Focus** — tick-marked ten-second dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
+| **Make it yours** — 12 themes, independent desk and screensaver clocks plus three room styles and animated rain/snow. | **Ask about your screen** — review an explicit capture before sending it to a configured local vision model on Windows. |
 
 ### Latest revision
 
-- Restored BOER robot and redesigned duck and moon cat.
-- Full-width ten-second focus scrubber, soothing three-note chime and separate chime volume.
-- Twelve distinct themes, independent desk clock settings, brighter daylight and optional city-based weather.
-- Two new desk companions, stable custom Minecraft skin motion and keyboard details.
-- Optional OBS and native Spotify control via the Windows integration setup.
-- Opt-in screen analysis with compatible local vision models.
+- **Desk scenes:** city loft, woodland studio and neon arcade; animated rainfall and snowfall, with the desk lamp off in daylight.
+- **Companions:** scroll through seven desk-style characters, including new Honey Bear and Night Owl. Minecraft skins use improved proportions and stable textured joints.
+- **Focus:** horizontal recessed dial with ten-second ticks, reduced visual clutter and a softer warm bell. Sound settings live in their own section.
+- **Clocks:** aligned retro digital, minimal, analog and modern screensaver styles, with independent desk-clock settings.
+- **Music & deck:** native Spotify volume slider and readback via authorized Spotify Premium, never a Windows volume fallback; redesigned quick-action tiles and optional authenticated OBS.
+- **Voice:** hold to talk starts the default Windows microphone without a source-selection detour. Real account and microphone testing remains required.
 
 ## Hardware
 

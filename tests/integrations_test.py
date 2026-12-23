@@ -228,7 +228,7 @@ class Tests(unittest.TestCase):
             OBSControl(config,connect=connect).request("obs_start_stream")
         connect.assert_not_called()
 
-    def test_route_media_volume_never_touches_mixer_if_native_configured(self):
+    def test_route_spotify_never_touches_mixer_even_without_connection(self):
         from boer_pc import Media, Service
         media=Media()
         media.spotify=Mock()
@@ -248,15 +248,60 @@ class Tests(unittest.TestCase):
             media.spotify.volume.assert_called_once_with(0)
             media.spotify.volume.return_value=(None,"No active Spotify playback device")
             result=media.status("louder",src)
-            self.assertEqual(result["volume_kind"],"unavailable")
+            self.assertEqual(result["volume_kind"],"spotify_unavailable")
             self.assertIn("No active",result["result"])
             mixer.assert_not_called()
             media.spotify.configured.return_value=False
             mixer.return_value=55
             result=media.status("louder",src)
-            self.assertEqual(result["volume_kind"],"windows_mixer")
-            self.assertEqual(result["app_volume"],55)
-            mixer.assert_called_once_with(src,5)
+            self.assertEqual(result["volume_kind"],"spotify_unavailable")
+            self.assertIsNone(result["app_volume"])
+            self.assertIn("Connect Spotify", result["volume_error"])
+            mixer.assert_not_called()
+
+            result=media.status("")
+            self.assertEqual(result["volume_kind"],"spotify_unavailable")
+            self.assertIsNone(result["app_volume"])
+            mixer.assert_not_called()
+
+    def test_absolute_spotify_slider_and_bidirectional_refresh(self):
+        self.spotify.configured()
+        with patch("spotify_player.request", side_effect=[self.device(),{},self.device(18)]) as request, patch("spotify_player.time.monotonic", return_value=100) as clock:
+            self.assertEqual(self.spotify.volume(absolute=0), (0,""))
+            uri=urlsplit(request.call_args.args[0])
+            self.assertEqual(parse_qs(uri.query),{"volume_percent":["0"],"device_id":["dev-1"]})
+            self.assertEqual(self.spotify.volume(), (0,""))
+            clock.return_value=103
+            self.assertEqual(self.spotify.volume(),(18,""))  # external change read from Spotify
+            self.assertEqual(request.call_count,3)
+
+    def test_absolute_route_requires_current_spotify_source_and_valid_value(self):
+        from boer_pc import Media, Service
+        media=Media()
+        media.spotify=Mock()
+        media.spotify.configured.return_value=True
+        media.spotify.volume.return_value=(36,"")
+        src="Spotify.exe"
+        state={"source":src,"media_ready":True}
+        service=Service(media)
+        with patch("boer_pc.sys.platform","win32"), patch.object(media,"windows_media",side_effect=lambda cmd:dict(state)), patch("boer_pc.windows_app_volume") as mixer:
+            result=service.handle("POST","/media/volume",{"source":src,"volume":36})
+            self.assertEqual(result["app_volume"],36)
+            media.spotify.volume.assert_called_once_with(absolute=36)
+            for bad in (True,"10",-1,101,None):
+                with self.assertRaises(KeyError):
+                    service.handle("POST","/media/volume",{"source":src,"volume":bad})
+            with self.assertRaises(KeyError):
+                service.handle("POST","/media/volume",{"volume":10})
+            media.spotify.volume.reset_mock()
+            service.handle("POST","/media/volume",{"source":"other.exe","volume":80})
+            media.spotify.volume.assert_called_once_with(0)
+            media.spotify.volume.reset_mock()
+            state["source"]="other.exe"
+            result=service.handle("POST","/media/volume",{"source":src,"volume":80})
+            self.assertEqual(result["result"],"Player changed; try again")
+            media.spotify.volume.assert_not_called()
+            mixer.assert_not_called()
 
     def test_route_OBS_requires_opt_in(self):
         from boer_pc import Media
