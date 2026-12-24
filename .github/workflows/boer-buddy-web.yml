@@ -90,10 +90,12 @@ jobs:
         run: |
           python3 web/build_search_index.py --check
           echo '409cd6c364f7d8da18dc1cb3a5c530020dbba5e97e352c845879c88e9bc81073  site-dist/assets/tutorials/boer-buddy-walkthrough-35.mp4' | sha256sum --check
-          test "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 site-dist/assets/tutorials/boer-buddy-walkthrough-35.mp4)" = ""
+          echo '796dc19a13831d7456125fa2adffcfd71fc0b39a6a839b9b985df248ce39979a  site-dist/assets/tutorials/boer-buddy-walkthrough-35.webm' | sha256sum --check
+          command -v ffprobe
+          for media in site-dist/assets/tutorials/boer-buddy-walkthrough-35.{mp4,webm}; do test "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$media")" = ""; done
           npm install --prefix "$RUNNER_TEMP/boer-web-test" --no-save playwright@1.52.0
           "$RUNNER_TEMP/boer-web-test/node_modules/.bin/playwright" install --with-deps chromium
-          python3 -m http.server 8764 --bind 127.0.0.1 --directory site-dist > "$RUNNER_TEMP/boer-web-http.log" 2>&1 &
+          python3 web/serve_test.py --port 8764 --directory site-dist > "$RUNNER_TEMP/boer-web-http.log" 2>&1 &
           export NODE_PATH="$RUNNER_TEMP/boer-web-test/node_modules"
           node web/browser_test.cjs
       - uses: actions/upload-artifact@v4

@@ -126,12 +126,17 @@ const assert=require('node:assert/strict');
     assert.equal(await video.getAttribute('preload'),'none','video loads only when requested');
     assert.equal(await page.locator('.tutorial-chapter').count(),10,'ten tutorial chapters');
     assert((await page.request.head('http://127.0.0.1:8764/assets/tutorials/boer-buddy-walkthrough-35.mp4')).ok(),'same-site video media available');
+    assert((await page.request.head('http://127.0.0.1:8764/assets/tutorials/boer-buddy-walkthrough-35.webm')).ok(),'alternate browser media available');
+    const videoRange=await page.request.get('http://127.0.0.1:8764/assets/tutorials/boer-buddy-walkthrough-35.mp4',{headers:{Range:'bytes=0-31'}});
+    assert.equal(videoRange.status(),206,'test server supports actual media ranges');
+    assert.equal((await videoRange.body()).length,32,'exact media byte range');
     await video.scrollIntoViewIfNeeded();
     await page.screenshot({path:'web-test-tutorial-mobile.png'});
     await page.getByRole('button',{name:'Companions & custom skin',exact:false}).click();
-    await page.waitForFunction(()=>{const v=document.getElementById('buddy-walkthrough');return v.readyState>=1&&Math.abs(v.currentTime-20.1)<0.5;},null,{timeout:20000});
+    try { await page.waitForFunction(()=>{const v=document.getElementById('buddy-walkthrough');return v.readyState>=1&&Math.abs(v.currentTime-20.1)<0.5;},null,{timeout:25000}); }
+    catch(e){console.error('VIDEO STATE',await video.evaluate(v=>({readyState:v.readyState,networkState:v.networkState,currentTime:v.currentTime,duration:v.duration,src:v.currentSrc,error:v.error&&[v.error.code,v.error.message],seekable:v.seekable.length?[[v.seekable.start(0),v.seekable.end(0)]]:[],mp4:v.canPlayType('video/mp4; codecs="avc1.640028"'),webm:v.canPlayType('video/webm; codecs="vp9"')})));throw e;}
     assert(await page.locator('.tutorial-chapter[data-seek="20.1"][aria-current=true]').isVisible(),'chapter seek and selected state');
-    await video.evaluate(v=>v.play());
+    await video.evaluate(v=>{v.muted=true;return v.play()});
     await page.waitForFunction(()=>document.getElementById('buddy-walkthrough').currentTime>20.2,null,{timeout:10000});
     await video.evaluate(v=>v.pause());
     assert(await video.evaluate(v=>v.duration>216&&v.duration<217),'expected full duration');
