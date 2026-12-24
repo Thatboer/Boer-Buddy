@@ -20,7 +20,6 @@
     const iframe = document.createElement('iframe');
     iframe.title = 'BOER Buddy tutorial with soundtrack (YouTube)';
     iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-    iframe.allowFullscreen = true;
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     const params = new URLSearchParams({autoplay:'1',playsinline:'1',start:String(Math.max(0,Math.floor(time)))});
     iframe.src = 'https://www.youtube-nocookie.com/embed/e5G19W1D28M?' + params;
