@@ -121,6 +121,10 @@ git switch --track origin/feature/boer-next-test-release
 
 **Verification:** Build 35 passed native firmware, simulator, packaged Windows and installer upgrade tests. The prior Build 33 also passed 12 repeated full native UI runs; 111 local Python tests; AddressSanitizer and UndefinedBehaviorSanitizer checks (leak detection disabled); actual frozen Windows helper avatar/clock/presence/voice-choice routes; firmware compilation and image checks, headless LVGL UI, network and bridge tests, Python voice, provider and manager regression tests, simulated USB transport, packaged PC manager smoke test and actual Windows media-session tests, packaged voice endpoint check (runner has no microphone), expanded skin and all twelve theme-selection regressions, verified bundled voice-model integrity and offline availability in a fresh Windows profile, actual packaged synthesis-to-Whisper transcription for all approved Pocket voices plus separate optional voice regression. Real CrowPanel operation and USB driver, live microphone, Spotify consent, Gemini/Claude authorization, OBS streaming and a real local vision model still need device-level testing. BOER Buddy itself is free; cloud providers may have separate account/API requirements. Native Spotify volume requires Premium.
 
+### License and privacy
+
+Original BOER Buddy source code is available under the [MIT License](LICENSE). Third-party components and model assets retain their own licenses. See the [privacy policy](docs/PRIVACY.md). Independent Windows signing is being investigated; currently published installers remain unsigned.
+
 ### Privacy and limitations
 
 Demo mode requires no AI account. Voice and screen capture are explicit opt-ins; the screen preview sends a reviewed frame only to the configured local vision backend. Weather lookup sends the chosen city to Open-Meteo. Paired panel traffic is unencrypted on the LAN, so never expose the PC helper to the internet.
