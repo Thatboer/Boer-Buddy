@@ -43,6 +43,47 @@ const assert=require('node:assert/strict');
     }
     await page.setViewportSize({width:1100,height:850});
 
+    // Real local help search: opening doesn't leave the simulator page, and results link to exact document sections.
+    const searchButton=page.getByRole('button',{name:'Search documentation',exact:true});
+    await searchButton.click();
+    const searchDialog=page.locator('#guide-search-dialog');
+    const searchInput=page.getByRole('searchbox',{name:'Search documentation topics'});
+    assert(await searchDialog.isVisible(),'search dialog opens');
+    assert(await searchInput.evaluate(input=>document.activeElement===input),'search input receives focus');
+    assert.equal(await page.locator('#guide-search-results a').count(),5,'popular guide topics');
+    await searchInput.fill('native spotify volume');
+    const spotifyResult=page.locator('#guide-search-results a[href*="integrations.html#section-native-spotify-playback-volume"]');
+    await spotifyResult.waitFor({state:'visible'});
+    await page.screenshot({path:'web-test-product-search-desktop.png'});
+    await searchInput.fill('zzzz-no-such-topic-9999');
+    await page.getByText('No matching topics',{exact:true}).waitFor();
+    await searchInput.fill('whisper');
+    await page.locator('#guide-search-results a').first().waitFor();
+    await searchInput.press('ArrowDown');
+    assert(await page.locator('#guide-search-results a').first().evaluate(a=>a===document.activeElement),'keyboard navigation into results');
+    await page.keyboard.press('Escape');
+    assert(!(await searchDialog.isVisible()),'Escape closes search');
+    assert(await searchButton.evaluate(b=>b===document.activeElement),'focus restored');
+    await page.setViewportSize({width:390,height:844});
+    await searchButton.click();
+    await searchInput.fill('firmware');
+    await page.locator('#guide-search-results a').first().waitFor();
+    assert(await searchDialog.evaluate(d=>d.getBoundingClientRect().width<=innerWidth),'mobile search fits');
+    await page.screenshot({path:'web-test-product-search-mobile.png'});
+    await page.getByRole('button',{name:'Close search'}).click();
+    await page.setViewportSize({width:1100,height:850});
+    await searchButton.click();
+    await searchInput.fill('native spotify volume');
+    await spotifyResult.click();
+    await page.waitForURL('**/guides/integrations.html#section-native-spotify-playback-volume');
+    assert.equal(await page.locator('#section-native-spotify-playback-volume').count(),1,'exact guide destination');
+    await page.getByRole('button',{name:'Search documentation',exact:true}).click();
+    await searchInput.fill('whisper');
+    await page.locator('#guide-search-results a').first().waitFor();
+    await page.keyboard.press('Escape');
+    await page.goto('http://127.0.0.1:8764/');
+    await page.locator('#buddy-canvas[data-ready=true]').waitFor({timeout:25000});
+
     await page.locator('.hero-actions a[href="#demo"]').click();
     await canvas.scrollIntoViewIfNeeded();
     await page.waitForTimeout(700);

@@ -203,3 +203,39 @@ h1,h2,h3,.brand-wordmark,.metric-value,.hero-kicker{font-family:var(--display)}
 .topbar nav a::after{content:"";position:absolute;left:0;right:0;bottom:3px;height:2px;background:#b28ae7;border-radius:2px;transform:scaleX(0);transition:transform .15s}
 .topbar nav a:hover::after,.topbar nav a:focus-visible::after{transform:scaleX(1)}
 @media(max-width:480px){.guide-symbol{width:36px;height:36px;border-radius:9px}.guide-symbol .ui-icon{width:19px;height:19px}.guide-entry a{gap:10px;padding:15px 14px}.deck-art>span .ui-icon{width:23px;height:23px}.deck-art>span{gap:5px}.deck-art>span small{font-size:.55rem}.native-toolbar .button .ui-icon{width:14px;height:14px}}
+
+/* Help center: local section search, accessible native dialog and section indicators. */
+.header-actions{display:flex;align-items:center;gap:8px;flex:none}
+.search-trigger{width:42px;min-height:42px;padding:0;border-radius:9px}
+.search-trigger .ui-icon{width:19px;height:19px}
+.support-search{align-self:center;gap:9px}
+.support-search kbd,.search-meta kbd{font:600 .65rem/1.2 Manrope,system-ui,sans-serif;padding:4px 6px;border:1px solid #544365;border-radius:5px;background:#282031;color:#beabd1;white-space:nowrap}
+.guide-search-dialog{padding:0;border:1px solid #55416c;border-radius:20px;width:min(620px,calc(100% - 28px));max-height:min(740px,calc(100dvh - 40px));background:#181520;color:var(--fg);box-shadow:0 28px 110px #000b;overflow:auto;overscroll-behavior:contain}
+.guide-search-dialog::backdrop{background:#07060ccd;backdrop-filter:blur(5px)}
+.search-shell{padding:24px;display:flex;flex-direction:column;gap:12px}
+.search-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.search-top h2{font:650 2.2rem/1.12 var(--display);letter-spacing:-.055em;margin:6px 0 7px}
+.search-close{width:36px;min-height:36px;padding:0;flex:none}
+.search-field{display:flex;align-items:center;gap:11px;padding:0 13px;border:1px solid #5b4770;border-radius:10px;background:#211b2d;color:#c9afea;min-width:0}
+.search-field:focus-within{border-color:#b38ce4;box-shadow:0 0 0 2px #b38ce433}
+.search-field>.ui-icon{width:20px;height:20px}
+.search-field input{border:0;outline:none!important;background:none;color:#f7f1ff;min-height:48px;min-width:0;width:100%;font-size:1rem}
+.search-field input::placeholder{color:#a99ab9}
+.search-meta{display:flex;justify-content:space-between;align-items:center;color:#b5a7c5;font-size:.74rem}
+.search-results{display:grid;gap:5px;min-height:80px}
+.search-result{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;background:#211b2a;border:1px solid #392d48;border-radius:9px;min-width:0;transition:background .15s,border-color .15s}
+.search-result:hover,.search-result:focus-visible{background:#30233d;border-color:#7b54aa}
+.search-result strong{display:block;font-size:.89rem;font-weight:750;line-height:1.35;color:#f5ebff;overflow-wrap:anywhere}
+.search-result small{display:block;margin-top:3px;font-size:.72rem;color:#bca5dd}
+.search-result p{font-size:.75rem;color:#bbb0cb;line-height:1.45;margin-top:4px;overflow-wrap:anywhere}
+.search-arrow{display:grid;place-items:center;color:#bea4df;flex:none}
+.search-empty{padding:20px 8px;color:#c2b4d0;font-size:.9rem}
+.search-footer{border-top:1px solid #3c2f49;padding-top:11px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:.72rem;color:#b9a7cb}
+.search-footer a{color:#d4b9f2;font-weight:700}
+.topbar nav a[aria-current=location]{color:#f2ddff}
+.topbar nav a[aria-current=location]::after{transform:scaleX(1)}
+.doc-toc a[aria-current=location],.mobile-toc a[aria-current=location]{color:#e7ccff;font-weight:750}
+.doc-toc a[aria-current=location]{border-left:2px solid #b28ae7;margin-left:-14px;padding-left:12px}
+@media(max-width:1000px) and (min-width:761px){.topbar-inner{gap:13px}.topbar nav{gap:13px}.header-actions{gap:6px}.search-trigger{width:36px;min-height:36px}}
+@media(max-width:760px){.support-search{align-self:flex-start}.search-trigger{width:36px;min-height:35px}.header-actions{gap:7px}.support-search kbd{display:none}.search-shell{padding:19px}.search-top h2{font-size:1.95rem}.guide-search-dialog{max-height:calc(100dvh - 24px)}}
+@media(max-width:360px){.header-actions .button:not(.search-trigger){padding-inline:8px}.header-actions{gap:5px}.search-trigger{width:32px;min-height:32px}.topbar .brand{gap:7px}.signature-download .header-actions .button:not(.search-trigger){font-size:.72rem}}
