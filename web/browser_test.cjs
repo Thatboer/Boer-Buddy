@@ -57,6 +57,8 @@ const assert=require('node:assert/strict');
     await page.screenshot({path:'web-test-product-search-desktop.png'});
     await searchInput.fill('zzzz-no-such-topic-9999');
     await page.getByText('No matching topics',{exact:true}).waitFor();
+    await searchInput.fill('how do I update');
+    await page.locator('#guide-search-results a[href*="getting-started.html"]').first().waitFor();
     await searchInput.fill('whisper');
     await page.locator('#guide-search-results a').first().waitFor();
     await searchInput.press('ArrowDown');

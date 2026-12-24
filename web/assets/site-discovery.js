@@ -30,7 +30,12 @@
   ];
   let data, request, returnFocus, generation = 0;
   const normalize = str => str.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'');
-  const terms = q => normalize(q).match(/[a-z0-9]+/g) || [];
+  const stop = new Set(['a','an','the','i','me','my','do','does','how','can','could','to','for','in','on','of','is','are','with','and','what','where','please','it','this','that']);
+  const terms = q => {
+    const all = normalize(q).match(/[a-z0-9]+/g) || [];
+    const useful = all.filter(word => !stop.has(word));
+    return useful.length ? useful : all;
+  };
   const score = (entry, words, query) => {
     const title = normalize(entry.title), heading = normalize(entry.heading), body = normalize(entry.text);
     let points = 0;
@@ -38,12 +43,13 @@
       let weight = 0;
       if (heading.includes(word)) weight += 10;
       if (title.includes(word)) weight += 5;
-      if (body.includes(word)) weight += 1;
+      if (body.includes(word)) weight += Math.min(4, body.split(word).length - 1);
       if (!weight) return 0;
       points += weight;
     }
     if (heading.includes(query)) points += 12;
     if (title.includes(query)) points += 7;
+    if (words.length > 1 && body.includes(query)) points += 3;
     return points;
   };
   function snippet(text, words) {
@@ -89,7 +95,7 @@
     try {
       const entries = await load();
       if (version !== generation || !dialog.open) return;
-      const matches = entries.map(entry => ({entry, points:score(entry, words, normalize(q))}))
+      const matches = entries.map(entry => ({entry, points:score(entry, words, words.join(' '))}))
         .filter(x => x.points > 0).sort((a,b) => b.points - a.points || a.entry.title.localeCompare(b.entry.title)).slice(0, 8);
       status.textContent = matches.length ? `${matches.length} best match${matches.length === 1 ? '' : 'es'}` : 'No matching topics';
       for (const {entry} of matches) results.append(row(entry.heading === 'Overview' ? entry.title : entry.heading, entry.heading === 'Overview' ? 'Documentation' : entry.title, entry.url, snippet(entry.text,words)));
