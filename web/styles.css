@@ -266,3 +266,10 @@ h1,h2,h3,.brand-wordmark,.metric-value,.hero-kicker{font-family:var(--display)}
 .studio-doc .guide-body .tutorial-chapter-status{min-height:1.1em;margin:8px 2px 0;color:#b6a0d1;font-size:.67rem;line-height:1.4}
 @media(max-width:760px){.tutorial-feature{grid-template-columns:minmax(110px,155px) minmax(0,1fr);gap:15px;padding:14px}.tutorial-feature-copy h3{font-size:1.55rem}.tutorial-feature-copy p{font-size:.78rem}.tutorial-meta{gap:6px;font-size:.65rem;margin:9px 0 12px}.tutorial-meta span+span::before{margin-right:6px}.tutorial-cta{font-size:.75rem;min-height:36px;padding:7px 9px;white-space:normal}.tutorial-player-layout{grid-template-columns:1fr}.tutorial-chapters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.tutorial-feature{grid-template-columns:1fr;gap:17px;padding:15px}.tutorial-media{max-width:240px;justify-self:center;width:100%}.tutorial-feature-copy h3{font-size:1.8rem}.tutorial-feature-copy p{font-size:.86rem}.tutorial-meta{font-size:.72rem}.tutorial-cta{font-size:.82rem}.tutorial-chapter{font-size:.74rem}}
+@media(max-width:760px){
+ .documentation-page .topbar-inner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center}
+ .documentation-page .topbar-inner>.brand{grid-column:1;grid-row:1;justify-self:start;min-width:0}
+ .documentation-page .topbar-inner>.header-actions{grid-column:2;grid-row:1;justify-self:end}
+ .documentation-page .topbar-inner>nav{grid-column:1/-1;grid-row:2;gap:8px}
+ .documentation-page .topbar-inner .nav-repo{min-height:35px;padding:7px 11px}
+}
