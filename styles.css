@@ -273,3 +273,12 @@ h1,h2,h3,.brand-wordmark,.metric-value,.hero-kicker{font-family:var(--display)}
  .documentation-page .topbar-inner>nav{grid-column:1/-1;grid-row:2;gap:8px}
  .documentation-page .topbar-inner .nav-repo{min-height:35px;padding:7px 11px}
 }
+
+/* Soundtrack edition is opt-in; the local captioned player stays available. */
+.tutorial-watch-options{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:15px 0 0}
+.tutorial-watch-options .button{font-size:.75rem;min-height:38px;white-space:normal}
+.tutorial-watch-options span{width:100%;color:#b7a8c8;font-size:.7rem}
+.tutorial-player video[hidden],#tutorial-youtube-player[hidden]{display:none}
+#tutorial-youtube-player{aspect-ratio:1;background:#100c16}
+#tutorial-youtube-player iframe{display:block;width:100%;height:100%;border:0}
+.studio-doc .guide-body .tutorial-credit{font-size:.76rem;color:#b7a8c8}
