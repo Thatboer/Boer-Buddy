@@ -122,43 +122,31 @@ const assert=require('node:assert/strict');
     const mobileGuide=await page.evaluate(()=>({w:document.documentElement.scrollWidth,v:innerWidth}));
     assert(mobileGuide.w<=mobileGuide.v,'guide mobile overflow');
     await page.screenshot({path:'web-test-product-guide-mobile.png'});
-    const video=page.locator('#buddy-walkthrough');
-    assert.equal(await video.getAttribute('preload'),'none','video loads only when requested');
+    const cover=page.locator('#tutorial-play');
+    assert(await cover.isVisible(),'one native-styled play cover');
     assert.equal(await page.locator('.tutorial-chapter').count(),10,'ten tutorial chapters');
-    assert((await page.request.head('http://127.0.0.1:8764/assets/tutorials/boer-buddy-walkthrough-35.mp4')).ok(),'same-site video media available');
-    assert((await page.request.head('http://127.0.0.1:8764/assets/tutorials/boer-buddy-walkthrough-35.webm')).ok(),'alternate browser media available');
-    const videoRange=await page.request.get('http://127.0.0.1:8764/assets/tutorials/boer-buddy-walkthrough-35.mp4',{headers:{Range:'bytes=0-31'}});
-    assert.equal(videoRange.status(),206,'test server supports actual media ranges');
-    assert.equal((await videoRange.body()).length,32,'exact media byte range');
-    await video.scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('#tutorial-player-host iframe').count(),0,'no third-party connection before play');
+    assert.equal(await page.locator('#tutorial-music-mode,#tutorial-caption-mode,#buddy-walkthrough').count(),0,'no alternate player or audio mode selectors');
+    assert.equal(await page.locator('a[download][href*="boer-buddy-walkthrough"]').count(),0,'no alternate download option');
+    assert.equal(external.length,0,'no external requests before explicitly playing');
+    await cover.scrollIntoViewIfNeeded();
+    assert(await cover.locator('img').evaluate(img=>img.complete&&img.naturalWidth>0),'native poster loaded');
     await page.screenshot({path:'web-test-tutorial-mobile.png'});
-    await page.getByRole('button',{name:'Companions & custom skin',exact:false}).click();
-    try { await page.waitForFunction(()=>{const v=document.getElementById('buddy-walkthrough');return v.readyState>=1&&Math.abs(v.currentTime-20.1)<0.5;},null,{timeout:25000}); }
-    catch(e){console.error('VIDEO STATE',await video.evaluate(v=>({readyState:v.readyState,networkState:v.networkState,currentTime:v.currentTime,duration:v.duration,src:v.currentSrc,error:v.error&&[v.error.code,v.error.message],seekable:v.seekable.length?[[v.seekable.start(0),v.seekable.end(0)]]:[],mp4:v.canPlayType('video/mp4; codecs="avc1.640028"'),webm:v.canPlayType('video/webm; codecs="vp9"')})));throw e;}
-    assert(await page.locator('.tutorial-chapter[data-seek="20.1"][aria-current=true]').isVisible(),'chapter seek and selected state');
-    await video.evaluate(v=>{v.muted=true;return v.play()});
-    await page.waitForFunction(()=>document.getElementById('buddy-walkthrough').currentTime>20.2,null,{timeout:10000});
-    await video.evaluate(v=>v.pause());
-    assert(await video.evaluate(v=>v.duration>216&&v.duration<217),'expected full duration');
-    assert.equal(await page.locator('#tutorial-youtube-player iframe').count(),0,'no third-party connection before opt-in');
-    assert.equal(external.length,0,'no external requests before explicitly selecting soundtrack');
-    await page.route('https://www.youtube-nocookie.com/embed/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<html><body>Embedded player fixture</body></html>'}));
-    await Promise.all([page.waitForRequest(r=>r.url().startsWith('https://www.youtube-nocookie.com/embed/e5G19W1D28M?')),page.getByRole('button',{name:'Play with music',exact:true}).click()]);
-    assert(await page.locator('#tutorial-youtube-player iframe').isVisible(),'soundtrack player opens');
-    assert((await page.locator('#tutorial-youtube-player iframe').getAttribute('src')).includes('e5G19W1D28M'),'correct approved upload');
-    assert(await video.isHidden(),'local player hidden while playing soundtrack');
-    await Promise.all([page.waitForRequest(r=>r.url().startsWith('https://www.youtube-nocookie.com/embed/e5G19W1D28M?')&&r.url().includes('start=99')),page.getByRole('button',{name:'Focus timer',exact:false}).click()]);
-    assert((await page.locator('#tutorial-youtube-player iframe').getAttribute('src')).includes('start=99'),'chapter selection works with soundtrack');
-    await page.getByRole('button',{name:'Watch without audio',exact:true}).click();
-    assert(await video.isVisible(),'local playback remains available');
-    assert.equal(await page.locator('#tutorial-youtube-player iframe').count(),0,'third-party iframe removed on silent mode');
-    await page.unroute('https://www.youtube-nocookie.com/embed/**');
-    assert.equal(external.length,2,'only two explicitly requested soundtrack embeds');
-    assert(external.every(url=>url.startsWith('https://www.youtube-nocookie.com/embed/e5G19W1D28M?')),'only the approved video is requested');
-    external.length=0; // Reset after the isolated, explicitly requested YouTube test. Simulation must remain offline.
     await page.setViewportSize({width:1440,height:1000});
-    await video.scrollIntoViewIfNeeded();
+    await cover.scrollIntoViewIfNeeded();
     await page.screenshot({path:'web-test-tutorial-desktop.png'});
+    await page.route('https://www.youtube-nocookie.com/embed/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<html><body>Embedded player fixture</body></html>'}));
+    await Promise.all([page.waitForRequest(r=>r.url().startsWith('https://www.youtube-nocookie.com/embed/e5G19W1D28M?')&&r.url().includes('start=0')),page.getByRole('link',{name:'Play BOER Buddy tutorial',exact:true}).click()]);
+    assert(await page.locator('#tutorial-player-host iframe').isVisible(),'official soundtrack player opens in same position');
+    assert.equal(await cover.count(),0,'cover replaced by player');
+    await Promise.all([page.waitForRequest(r=>r.url().startsWith('https://www.youtube-nocookie.com/embed/e5G19W1D28M?')&&r.url().includes('start=99')),page.getByRole('button',{name:'Focus timer',exact:false}).click()]);
+    assert((await page.locator('#tutorial-player-host iframe').getAttribute('src')).includes('start=99'),'chapter selection starts the correct timestamp');
+    assert(await page.locator('.tutorial-chapter[data-seek="99.2"][aria-current=true]').isVisible(),'chapter selection highlighted');
+    assert.equal(await page.locator('#tutorial-player-host iframe').count(),1,'only one player');
+    await page.unroute('https://www.youtube-nocookie.com/embed/**');
+    assert.equal(external.length,2,'only two explicitly requested video embeds');
+    assert(external.every(url=>url.startsWith('https://www.youtube-nocookie.com/embed/e5G19W1D28M?')),'only approved tutorial video requested');
+    external.length=0; // Isolate opt-in playback; the simulator remains offline.
     await page.setViewportSize({width:1100,height:850});
 
     for(const slug of ["getting-started","hardware","usb","wifi","integrations","ai","screen-awareness","pc-companion","verification","local-voice"]) {

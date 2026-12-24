@@ -274,11 +274,15 @@ h1,h2,h3,.brand-wordmark,.metric-value,.hero-kicker{font-family:var(--display)}
  .documentation-page .topbar-inner .nav-repo{min-height:35px;padding:7px 11px}
 }
 
-/* Soundtrack edition is opt-in; the local captioned player stays available. */
-.tutorial-watch-options{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:15px 0 0}
-.tutorial-watch-options .button{font-size:.75rem;min-height:38px;white-space:normal}
-.tutorial-watch-options span{width:100%;color:#b7a8c8;font-size:.7rem}
-.tutorial-player video[hidden],#tutorial-youtube-player[hidden]{display:none}
-#tutorial-youtube-player{aspect-ratio:1;background:#100c16}
-#tutorial-youtube-player iframe{display:block;width:100%;height:100%;border:0}
-.studio-doc .guide-body .tutorial-credit{font-size:.76rem;color:#b7a8c8}
+
+/* A single, native-styled video cover; the official player loads when played. */
+#tutorial-player-host{position:relative;aspect-ratio:1;background:#100c16}
+#tutorial-player-host iframe{display:block;width:100%;height:100%;border:0}
+.tutorial-player-cover{display:block;position:relative;width:100%;height:100%;overflow:hidden;background:#100c16;cursor:pointer}
+.tutorial-player-cover img{display:block;width:100%;height:100%;object-fit:cover;transition:filter .2s}
+.tutorial-player-cover::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,#130d2450,transparent 55%);pointer-events:none}
+.tutorial-cover-play{z-index:1;position:absolute;left:50%;top:50%;display:grid;place-items:center;transform:translate(-50%,-50%);width:66px;height:66px;border-radius:50%;background:#191027e8;color:white;border:1px solid #c9b0f6;box-shadow:0 5px 30px #0009;transition:background .2s,transform .2s}
+.tutorial-cover-play svg{margin-left:3px}
+.tutorial-player-cover:hover .tutorial-cover-play,.tutorial-player-cover:focus-visible .tutorial-cover-play{background:#7650bb;transform:translate(-50%,-50%) scale(1.07)}
+.tutorial-player-cover:focus-visible{outline:2px solid #c9b0f6;outline-offset:-4px}
+.studio-doc .guide-body .tutorial-credit{font-size:.72rem;color:#b7a8c8;margin-top:10px}
