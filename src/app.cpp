@@ -277,14 +277,14 @@ void wake() {
 void header() {
     logo(root);
     if (current != Desk && current != States)
-        clockLabel = label(root, 216, 18, 78, "", 16, dim);
-    auto status = rect(root, 366, 3, 224, 50, clear, 10);
-    label(status, 2, 4, 204, "AI: "+(!cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? string("ChatGPT connected") : ai.status), 14,
+        clockLabel = label(root, 208, 19, 88, "", 16, dim,LV_TEXT_ALIGN_CENTER);
+    auto status = rect(root, 366, 4, 224, 48, clear, 10);
+    label(status, 2, 5, 204, "AI: "+(!cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? string("ChatGPT connected") : ai.status), 14,
           cfg.demo       ? 0xd5b7ff
           : ai.connected ? good
                          : bad,
           LV_TEXT_ALIGN_RIGHT);
-    label(status,2,26,204, string("PC: ")+(
+    label(status,2,25,204, string("PC: ")+(
 #ifdef ARDUINO
         UsbLink::connected()?"USB":
 #endif
@@ -304,12 +304,12 @@ void nav() {
     rect(root,0,413,800,67,0x100c1f);
     rect(root,0,413,800,1,stroke);
     const Page pages[]={Desk,Chat,Focus,Music,System,DeckPage};
-    const Image icons[]={Icon::desk,Icon::chat,Icon::focus,Icon::music,Icon::monitor,Icon::spark};
+    const Image icons[]={Icon::desk,Icon::chat,Icon::focus,Icon::music,Icon::monitor,Icon::grid};
     for(int i=0;i<6;i++){
         int x=7+i*132;Page p=pages[i];
         bool on=current==p||(current==History&&p==Chat)||(current==DeckEdit&&p==DeckPage);
-        auto b=button(root,x,419,126,55,names[p],[p]{go(p);},on?0x281443:clear,icons[i],on?0xd3abff:dim,14);
-        if(on){rect(root,x+30,413,66,3,accent,1);lv_obj_set_style_bg_grad_color(b,col(0x1a102d),0);lv_obj_set_style_bg_grad_dir(b,LV_GRAD_DIR_VER,0);}
+        auto b=button(root,x,419,126,55,names[p],[p]{go(p);},on?0x281443:clear,icons[i],on?0xd3abff:dim,16);
+        if(on){rect(root,x+23,413,80,3,accent,1);lv_obj_set_style_bg_grad_color(b,col(0x1a102d),0);lv_obj_set_style_bg_grad_dir(b,LV_GRAD_DIR_VER,0);}
     }
 }
 void title(const string& text, Page from = Desk, bool arrow = false) {
@@ -390,6 +390,7 @@ void keyboard() {
     lv_obj_add_state(ta, LV_STATE_FOCUSED);
     lv_textarea_set_text(ta, initial.c_str());
     initial.clear();
+    label(root,28,166,744,secret?"Hidden input / Apply to save":fieldName=="Message"?"Type a message / Send when ready":"Edit value / Apply to save",14,dim,LV_TEXT_ALIGN_LEFT);
     auto kb = lv_keyboard_create(root);
     lv_obj_set_size(kb, 800, 298);
     lv_obj_align(kb, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -600,16 +601,16 @@ void focus() {
         }
     },timer.mode==i?accent:panel,nullptr,timer.mode==i?fg:dim);
     auto card=rect(root,24,126,752,273,panel,20);outline(card,stroke);
-    countdown=label(card,160,12,432,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
-    focusStatus=label(card,160,72,432,timer.running?"Session running":!timer.remaining?"Session complete":timer.started()?"Session paused":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
-    auto progress=rect(card,22,103,708,4,stroke,2);
+    countdown=label(card,160,14,432,timer.value(),48,fg,LV_TEXT_ALIGN_CENTER);
+    focusStatus=label(card,160,70,432,timer.running?"Session running":!timer.remaining?"Session complete":timer.started()?"Session paused":timer.mode?"Break duration":"Focus duration",16,dim,LV_TEXT_ALIGN_CENTER);
+    auto progress=rect(card,22,102,708,6,stroke,3);
     unsigned max=unsigned(timer.seconds[timer.mode])*1000;
-    focusProgress=rect(progress,0,0,std::max(1,int(std::min<uint64_t>(708,uint64_t(timer.left())*708/max))),4,violet,2);
+    focusProgress=rect(progress,0,0,std::max(1,int(std::min<uint64_t>(708,uint64_t(timer.left())*708/max))),6,violet,3);
     button(card,22,125,117,47,"-5 min",[]{timer.adjust(-5);refresh();},soft);
     button(card,150,125,290,47,timer.running?"Pause":timer.remaining?"Start":"Restart",[]{timer.toggle();refresh();},accent,timer.running?Icon::pause:Icon::play);
     button(card,451,125,149,47,"Reset",[]{timer.reset();refresh();},soft);
     button(card,611,125,119,47,"+5 min",[]{timer.adjust(5);refresh();},soft);
-    label(card,20,183,712,"Drag the dial  /  10 sec per step",14,dim,LV_TEXT_ALIGN_CENTER);
+    label(card,20,181,712,"Drag dial  /  10 seconds per step",16,dim,LV_TEXT_ALIGN_CENTER);
     // Full-surface relative dial. Any touch starts at the current value, moving
     // actual alternating tick marks; never jump to an absolute thumb position.
     auto recess=rect(card,32,211,688,40,0x0b0814,11);outline(recess,0x49375f);
@@ -647,7 +648,7 @@ void focus() {
     },LV_EVENT_PRESSING);
     auto release=[positionTicks]{if(dialHeld){dialPhase=((dialPhase+dialSteps*11)%66+66)%66;positionTicks(dialPhase);}dialHeld=false;};
     bind(focusDial,release,LV_EVENT_RELEASED);bind(focusDial,release,LV_EVENT_PRESS_LOST);
-    label(card,23,249,90,"-5 min",14,dim);label(card,639,249,90,"+5 min",14,dim,LV_TEXT_ALIGN_RIGHT);
+    label(card,32,252,120,"Decrease",14,dim);label(card,600,252,120,"Increase",14,dim,LV_TEXT_ALIGN_RIGHT);
 }
 string playerName(string source) {
     // Display recognizable player names while keeping the original Windows ID for switching.
@@ -682,8 +683,8 @@ void music() {
         ai.hostOnline ? violet : dim);
     auto card = rect(root, 24, 131, 752, 264, panel, 18);
     outline(card, stroke);
-    auto cover = rect(card, 22, 22, 220, 220, 0x301662, 16);
-    lv_obj_set_style_bg_grad_color(cover, col(0x7500c4), 0);
+    auto cover = rect(card, 22, 22, 220, 220, 0x211737, 16);
+    lv_obj_set_style_bg_grad_color(cover, col(0x382451), 0);
     lv_obj_set_style_bg_grad_dir(cover, LV_GRAD_DIR_VER, 0);
     const bool active = ai.hostOnline && ai.mediaReady && !ai.track.empty() &&
         ai.track != "Nothing playing" && ai.track != "No player" && ai.track != "Player offline";
@@ -707,17 +708,18 @@ void music() {
         lv_obj_remove_flag(photo,LV_OBJ_FLAG_CLICKABLE);
     }
     if (!hasArtwork) {
-        for (int j = 0; j < 17; j++) {
-            int n = 10 + int(50 * fabs(sin(j * .72)) * sin((j + 1) * .172)) * 2;
-            rect(cover, 19 + 11 * j, 99 - n / 2, 6, n,
-                 active && ai.playing ? (j % 3 ? 0xe4caff : 0xffb2ef) : 0xb698db, 3);
-        }
+        // Neutral artwork placeholder rather than a fake playback waveform.
+        auto disk=rect(cover,54,44,112,112,0x332348,56);
+        outline(disk,stroke);
+        auto glyph=icon(disk,44,44,Icon::music,active?violet:dim);
+        lv_image_set_scale(glyph,512);
+        label(cover,12,176,196,active?"No album artwork":"Music",14,dim,LV_TEXT_ALIGN_CENTER);
     }
     string titleText = !ai.hostOnline ? "Connect your PC" : ai.track;
     string visibleTitle = displayText(titleText,24);
     bool longTitle = lv_text_get_width(visibleTitle.c_str(), visibleTitle.size(), &lv_font_montserrat_24, 0) > 459;
-    auto track = label(card,266,longTitle?12:24,459,titleText,24,fg,LV_TEXT_ALIGN_CENTER);
-    if(longTitle)lv_obj_set_height(track,58);
+    auto track = label(card,266,longTitle?18:26,459,titleText,24,fg,LV_TEXT_ALIGN_CENTER,longTitle);
+    if(longTitle){lv_obj_set_height(track,56);lv_label_set_long_mode(track,LV_LABEL_LONG_DOT);}
     label(card,266,76,459,!ai.hostOnline?"Open Voice & PC link":ai.artist,16,dim,LV_TEXT_ALIGN_CENTER);
     string source=ai.mediaSource.empty()?string(state):playerName(ai.mediaSource)+"  /  "+state;
     if(ai.sources>1){
@@ -764,39 +766,42 @@ void systemPage() {
     const char* items[] = {"CPU", "Memory", "Storage"};
     for (int i = 0; i < 3; i++) {
         auto card = rect(root, 24 + i * 255, 131, 242, 202, panel, 16);
-        label(card, 20, 25, 200, items[i], 20, dim);
-        percents[i] = label(card, 19, 71, 204, "", 32);
-        auto bar = rect(card, 20, 151, 202, 12, soft, 6);
+        outline(card,stroke);
+        label(card, 20, 24, 202, items[i], 20, dim,LV_TEXT_ALIGN_CENTER);
+        percents[i] = label(card, 20, 68, 202, "", 48,fg,LV_TEXT_ALIGN_CENTER);
+        auto bar = rect(card, 20, 148, 202, 12, soft, 6);
+        label(card,20,174,202,"Used capacity",14,dim,LV_TEXT_ALIGN_CENTER);
         bars[i] = rect(bar, 0, 0, 1, 12, i == 0 ? 0xad51ff : i == 1 ? 0x68def1 : 0xf096cc, 6);
     }
-    button(root, 24, 349, 364, 49, "Device information", [] { go(Diagnostics); }, panel, Icon::monitor);
-    button(root, 402, 349, 374, 49, "Settings", [] { go(SettingsPage); }, soft, Icon::settings);
+    button(root, 24, 349, 370, 49, "Device information", [] { go(Diagnostics); }, panel, Icon::monitor);
+    button(root, 406, 349, 370, 49, "Settings", [] { go(SettingsPage); }, soft, Icon::settings);
 }
 void row(int i, string name, string value, Fn fn, Color color = violet) {
     auto o = rect(root, 24, 126 + 56 * i, 752, 50, panel, 12);
-    label(o, 18, 15, 202, name);
-    label(o, 224, 15, 468, value, 16, color, LV_TEXT_ALIGN_RIGHT);
-    icon(o, 709, 13, Icon::right, dim);
+    outline(o,stroke);
+    label(o, 20, 15, 246, name);
+    label(o, 280, 15, 408, value, 16, color, LV_TEXT_ALIGN_RIGHT);
+    icon(o, 708, 13, Icon::right, dim);
     bind(o, std::move(fn));
 }
 void settings() {
     title("Settings", Desk, true);
-    button(root,490,68,286,46,"Theme: "+string(themeName(cfg.theme)),[]{go(ThemePage);},soft,Icon::spark);
+    button(root,490,68,286,46,"Theme: "+string(themeName(cfg.theme)),[]{go(ThemePage);},soft,Icon::palette);
     const char* headings[]={"AI connections","Companions","Voice & PC link","Network","Display & clock","Diagnostics"};
     string values[]={cfg.demo?"Demo mode":ai.status,avatarName(cfg.character),
         cfg.voice?"Microphone enabled":"Microphone & wake word",
         cfg.ssid.empty()?"Wi-Fi and connection":cfg.ssid,
         to_string(cfg.brightness)+"% brightness","Device info & tests"};
-    Image icons[]={Icon::chat,Icon::spark,Icon::music,Icon::wifi,Icon::monitor,Icon::settings};
+    Image icons[]={Icon::chat,Icon::robot,Icon::mic,Icon::wifi,Icon::monitor,Icon::settings};
     Page pages[]={Server,Appearance,Companion,Wireless,Display,Diagnostics};
     for(int i=0;i<6;i++){
         auto tile=rect(root,24+(i%2)*382,124+(i/2)*93,370,83,panel,14);
         outline(tile,stroke);
-        auto chip=rect(tile,14,19,46,46,soft,12);
+        auto chip=rect(tile,16,19,46,46,soft,12);
         icon(chip,11,11,icons[i],violet);
-        label(tile,76,15,252,headings[i],20);
-        label(tile,76,47,252,values[i],14,dim);
-        icon(tile,337,30,Icon::right,dim);
+        label(tile,78,16,241,headings[i],20);
+        label(tile,78,47,241,values[i],14,dim);
+        icon(tile,332,30,Icon::right,dim);
         bind(tile,[page=pages[i]]{go(page);});
     }
 }
@@ -857,11 +862,11 @@ void deckPage(){
         int a=ai.deckManaged?ai.managedDeck[i]:cfg.deck[i],x=24+(i%4)*191,y=129+(i/4)*137;
         int tileColor=ai.deckManaged?ai.managedColors[i]:cfg.deckColors[i];string tileLabel=ai.deckManaged?ai.managedLabels[i]:cfg.deckLabels[i];
         auto tile=rect(root,x,y,179,123,0x1a1429,16);outline(tile,deckSlot==-2?violet:stroke);
-        auto badge=rect(tile,59,10,61,61,0x332348,14);outline(badge,0x4c3769);
-        icon(badge,18,18,deckIcons[a],violet);
+        auto badge=rect(tile,65,12,49,49,0x332348,12);outline(badge,0x4c3769);
+        icon(badge,12,12,deckIcons[a],violet);
         if(tileColor)lv_obj_set_style_bg_color(badge,lv_color_hex(themeSwatch(tileColor-1)),0);
-        label(tile,7,79,165,tileLabel.empty()?deckNames[a]:tileLabel,16,fg,LV_TEXT_ALIGN_CENTER);
-        label(tile,7,100,165,deckSlot==-2?"Tap to assign":a>=13?"OBS Studio":a<=4||a==8||a==9?"PC":"On device",14,dim,LV_TEXT_ALIGN_CENTER);
+        label(tile,7,70,165,tileLabel.empty()?deckNames[a]:tileLabel,16,fg,LV_TEXT_ALIGN_CENTER);
+        label(tile,7,98,165,deckSlot==-2?"Tap to assign":a>=13?"OBS Studio":a<=4||a==8||a==9?"PC":"On device",14,dim,LV_TEXT_ALIGN_CENTER);
         bind(tile,[i,a]{if(deckSlot==-2){deckSlot=i;deckActionPage=0;go(DeckEdit);}else deckAction(a,i);});
     }
 }
@@ -1273,22 +1278,22 @@ void voiceChoices() {
     button(root,590,68,186,46,"Refresh",[]{ai.loadVoicePreferences();},panel,Icon::right);
     const int chosen=voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected);
     string currentVoice=ai.voicePrefsReady?(ai.voiceSelected>=0?VoiceCatalog::names[ai.voiceSelected]:"Other PC voice"):"Not connected";
-    label(root,24,119,752,"Current voice: "+currentVoice,16,dim);
+    label(root,24,119,752,"Current voice: "+currentVoice,16,dim,LV_TEXT_ALIGN_CENTER);
     for(int i=0;i<VoiceCatalog::count;i++){
-        int x=24+(i%4)*190,y=150+(i/4)*68;
+        int x=(i<4?24:119)+(i%4)*190,y=150+(i/4)*68;
         bool available=ai.voicePrefsReady&&(ai.voiceChoiceMask&(1u<<i));
         bool on=i==chosen;
         auto card=rect(root,x,y,180,60,on&&available?accent:panel,12);
         outline(card,on&&available?violet:stroke);
-        label(card,11,7,158,VoiceCatalog::names[i],20,available?fg:dim);
+        label(card,11,7,158,VoiceCatalog::names[i],20,available?fg:dim,LV_TEXT_ALIGN_CENTER);
         string subtitle=!available?"Unavailable":i==ai.voiceSelected?"In use":i==0?"Recommended":"Conversational";
-        label(card,11,36,158,subtitle,14,available?(on?fg:dim):dim);
+        label(card,11,36,158,subtitle,14,available?(on?fg:dim):dim,LV_TEXT_ALIGN_CENTER);
         bind(card,[i]{if(!ai.voicePrefsPending&&(ai.voiceChoiceMask&(1u<<i))){voiceCandidate=i;refresh();}});
     }
-    label(root,24,292,752,ai.voicePrefsNote.empty()?"Connect the PC to check the included voices":ai.voicePrefsNote,16,dim,LV_TEXT_ALIGN_LEFT,true);
+    label(root,24,292,752,ai.voicePrefsNote.empty()?"Connect the PC to check the included voices":ai.voicePrefsNote,16,dim,LV_TEXT_ALIGN_CENTER,true);
     bool ready=ai.voicePrefsReady&&!ai.voicePrefsPending&&(ai.voiceChoiceMask&(1u<<chosen));
-    button(root,24,343,292,53,"Preview",[]{ai.chooseVoice(voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected),true);},ready?soft:panel,Icon::play,ready?fg:dim);
-    button(root,330,343,446,53,"Use selected voice",[]{ai.chooseVoice(voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected),false);},ready?accent:panel,Icon::right,ready?fg:dim);
+    button(root,24,343,370,53,"Preview",[]{ai.chooseVoice(voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected),true);},ready?soft:panel,Icon::play,ready?fg:dim);
+    button(root,406,343,370,53,"Use selected voice",[]{ai.chooseVoice(voiceCandidate>=0?voiceCandidate:std::max(0,ai.voiceSelected),false);},ready?accent:panel,Icon::right,ready?fg:dim);
 }
 void wireless() {
     title("Wi-Fi", SettingsPage, true);
@@ -1562,8 +1567,8 @@ void saverView(Obj cover){
         if(x>115&&x<685&&y>88&&y<364)continue;
         rect(cover,x,y,i%5==0?3:2,i%5==0?3:2,i%5==0?violet:0x4b3864,2);
     }
-    label(cover,100,64,600,"B O E R   B U D D Y",16,dim,LV_TEXT_ALIGN_CENTER);
-    auto clock=rect(cover,100,113,600,240,cfg.clockStyle==1?clear:0x151025,28);
+    label(cover,100,64,600,"BOER Buddy",20,dim,LV_TEXT_ALIGN_CENTER);
+    auto clock=rect(cover,100,113,600,240,cfg.clockStyle==1||cfg.clockStyle==3?clear:0x151025,28);
     if(cfg.clockStyle!=1&&cfg.clockStyle!=3)outline(clock,0x3d2858);
     if(cfg.clockStyle==0){
         // 4 equal digit boxes around a perfectly centered colon.
@@ -1575,7 +1580,7 @@ void saverView(Obj cover){
         rect(clock,295,66,10,10,violet,5);rect(clock,295,115,10,10,violet,5);
         saverDate=label(clock,0,190,600,"",20,dim,LV_TEXT_ALIGN_CENTER);
     }else if(cfg.clockStyle==1||cfg.clockStyle==3){
-        saverText=label(clock,0,55,600,"--:--",48,fg,LV_TEXT_ALIGN_CENTER);
+        saverText=label(clock,0,52,600,"--:--",48,fg,LV_TEXT_ALIGN_CENTER);
         if(cfg.clockStyle==3){
             // Centered high-contrast type with a restrained accent line.
             lv_obj_set_style_transform_scale_x(saverText,470,0);
@@ -1584,8 +1589,8 @@ void saverView(Obj cover){
             lv_obj_set_style_transform_pivot_y(saverText,27,0);
             lv_obj_set_style_clip_corner(clock,false,0);
         }
-        rect(clock,255,154,90,3,violet,2);
-        saverDate=label(clock,0,179,600,"",24,dim,LV_TEXT_ALIGN_CENTER);
+        rect(clock,264,151,72,3,violet,2);
+        saverDate=label(clock,0,177,600,"",24,dim,LV_TEXT_ALIGN_CENTER);
     }else{
         auto face=rect(clock,60,24,192,192,0x100c20,96);outline(face,violet);
         for(int i=0;i<60;i++){

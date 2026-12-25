@@ -50,10 +50,10 @@ jobs:
           set -euo pipefail
           mkdir -p site-dist/downloads release-files installer-artifact
           cp web/downloads/windows.html site-dist/downloads/
-          windows=release-files/BOER-Buddy-Setup-35.exe
-          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-35.zip
-          native=3951cedf4092893358d0cbb25dd6f8bda7a9e5ca
-          run=51451456602
+          windows=release-files/BOER-Buddy-Setup-38.exe
+          firmware=site-dist/downloads/BOER-Buddy-CrowPanel-38.zip
+          native=5bd9ca0640626126003e44e95a39de8c3c447829
+          run=51752697777
           for attempt in $(seq 1 60); do
             status="$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json status,conclusion,headSha)"
             test "$(jq -r .headSha <<< "$status")" = "$native"
@@ -64,25 +64,25 @@ jobs:
             sleep 10
           done
           test "$(jq -r .conclusion <<< "$status")" = success
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name BOER-Buddy-Direct-Installer-35 --dir installer-artifact
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name BOER-Buddy-Direct-Installer-38 --dir installer-artifact
           (cd installer-artifact; sha256sum --check SHA256SUMS.txt)
-          cp installer-artifact/BOER-Buddy-Setup-35.exe "$windows"
+          cp installer-artifact/BOER-Buddy-Setup-38.exe "$windows"
           gh attestation verify "$windows" --repo "$GITHUB_REPOSITORY"
-          curl --fail --location --retry 3 --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17703853501/zip" -o "$firmware"
+          curl --fail --location --retry 3 --silent --show-error -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17834944180/zip" -o "$firmware"
           cat installer-artifact/SHA256SUMS.txt | tr -d '\r' > site-dist/downloads/SHA256SUMS.txt
-          printf '%s\n' '0eaa01db3711de657522792749602d4e99e6ea1811eca9573076a5a3859e0d77  BOER-Buddy-CrowPanel-35.zip' >> site-dist/downloads/SHA256SUMS.txt
+          printf '%s\n' 'c7ae11c37bdd03e797c8db96dd44296b2fb212ae6c648bb84b6bb8b83fd409d1  BOER-Buddy-CrowPanel-38.zip' >> site-dist/downloads/SHA256SUMS.txt
           cp site-dist/downloads/SHA256SUMS.txt release-files/
           cp "$firmware" release-files/
           (cd release-files; sha256sum --check SHA256SUMS.txt)
-          rm release-files/BOER-Buddy-CrowPanel-35.zip
+          rm release-files/BOER-Buddy-CrowPanel-38.zip
           python - <<'PY'
           import zipfile
           from pathlib import Path
-          installer=Path("release-files/BOER-Buddy-Setup-35.exe")
+          installer=Path("release-files/BOER-Buddy-Setup-38.exe")
           with installer.open("rb") as f:
               assert f.read(2)==b"MZ"
           assert 0<installer.stat().st_size<800_000_000
-          with zipfile.ZipFile("site-dist/downloads/BOER-Buddy-CrowPanel-35.zip") as z:
+          with zipfile.ZipFile("site-dist/downloads/BOER-Buddy-CrowPanel-38.zip") as z:
               assert z.testzip() is None
               assert {"BOER-CrowPanel5-full.bin","BOER-CrowPanel5-app.bin","SHA256SUMS.txt"}.issubset({Path(n).name for n in z.namelist()})
           PY
@@ -141,9 +141,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=buddy-build-35
-          windows=BOER-Buddy-Setup-35.exe
-          native=3951cedf4092893358d0cbb25dd6f8bda7a9e5ca
+          tag=buddy-build-38
+          windows=BOER-Buddy-Setup-38.exe
+          native=5bd9ca0640626126003e44e95a39de8c3c447829
           expected="$(awk -v name="$windows" '$2==name {print $1}' release-stage/SHA256SUMS.txt)"
           test "${#expected}" = 64
           printf '%s  %s\n' "$expected" "release-stage/$windows" | sha256sum --check
@@ -158,7 +158,7 @@ jobs:
               gh release upload "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY"
             fi
           else
-            gh release create "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY" --target "$native" --prerelease --title "BOER Buddy Build 35 (development preview)" --notes "Single per-user Windows installer; fixed frameless 800 x 480 draggable window and in-app close. Includes all seven offline voices and Whisper. In-place updates preserve user settings. Windows Authenticode signature pending; the build provenance and checksum can be independently verified. Firmware and browser demo remain on the project website."
+            gh release create "$tag" "release-stage/$windows" --repo "$GITHUB_REPOSITORY" --target "$native" --prerelease --title "BOER Buddy Build 38 (development preview)" --notes "Single per-user Windows installer; fixed frameless 800 x 480 draggable window and in-app close. Includes all seven offline voices and Whisper. In-place updates preserve user settings. Windows Authenticode signature pending; the build provenance and checksum can be independently verified. Firmware and browser demo remain on the project website."
           fi
           curl --fail --location --retry 5 --retry-all-errors --silent --show-error "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$windows" -o public-windows.exe
           printf '%s  %s\n' "$expected" public-windows.exe | sha256sum --check

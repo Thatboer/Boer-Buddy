@@ -212,13 +212,17 @@ Obj button(Obj p, int x, int y, int w, int h, const std::string& s, Fn f, Color 
         bind(o, std::move(f));
     auto visible = displayText(s,size);
     int width = lv_text_get_width(visible.c_str(), visible.size(), font(size), 0);
-    if (i)
-        icon(o, s.empty() ? (w - 24) / 2 : std::max(6, (w - width - 33) / 2), (h - 24) / 2, i, text);
-    if (!s.empty()) {
-        int offset = i ? 33 : 0;
-        label(o, offset + 3, (h - font(size)->line_height) / 2, w - 6 - offset, s, size, text,
+    // Treat glyph and copy as one centered group. Reserve the icon gap only
+    // when needed and clamp long copy to the available button interior.
+    const int gap = 8, pad = 8, glyphWidth = i ? 24 : 0;
+    const int reserve = i && !s.empty() ? glyphWidth + gap : glyphWidth;
+    const int textWidth = s.empty() ? 0 : std::clamp(width, 1, std::max(1, w - 2 * pad - reserve));
+    const int groupWidth = reserve + textWidth;
+    const int left = std::max(0, (w - groupWidth) / 2);
+    if (i) icon(o, left, (h - 24) / 2, i, text);
+    if (!s.empty())
+        label(o, left + reserve, (h - font(size)->line_height) / 2, textWidth, s, size, text,
               LV_TEXT_ALIGN_CENTER);
-    }
     return o;
 }
 Obj list(Obj p, int x, int y, int w, int h) {
@@ -232,7 +236,7 @@ Obj list(Obj p, int x, int y, int w, int h) {
     return o;
 }
 void logo(Obj p) {
-    label(p,24,13,0,"BOER Buddy",24,fg);
+    label(p,24,15,0,"BOER Buddy",24,fg);
 }
 } // namespace UI
 

@@ -1101,6 +1101,9 @@ void setCharacter(int selected) {
 }
 bool setSkin(const uint8_t* rgba,int w,int h) {
     if (!rgba || w<64 || w>1024 || w%64 || h<=0 || h>w || (h!=w && h*2!=w)) return false;
+    // skinData() exposes canonical pixels; re-importing that exact atlas is a
+    // no-op. Reject a different shape before memset/copy can read cleared bytes.
+    if(rgba==skin)return w==64&&h==textureHeight;
     int scale=w/64;
 #ifdef ARDUINO
     if(!skin){skin=static_cast<uint8_t*>(ps_malloc(64*64*4));if(!skin)return false;}
