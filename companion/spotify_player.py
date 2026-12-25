@@ -236,7 +236,9 @@ class SpotifyVolume:
             self.refresh()
             state = request(PLAYER, access_token=self.data["access_token"])
         device = state.get("device")
-        if not isinstance(device, dict) or not device.get("id"):
+        device_id = device.get("id") if isinstance(device, dict) else None
+        if (not isinstance(device_id, str) or not 1 <= len(device_id) <= 512
+                or not device_id.strip() or not device_id.isprintable()):
             raise SpotifyError("No active Spotify playback device; open Spotify and start a track")
         volume = device.get("volume_percent")
         if (type(volume) is not int or not 0 <= volume <= 100 or
@@ -244,7 +246,7 @@ class SpotifyVolume:
             raise SpotifyError("Active Spotify device does not support volume control")
         name = device.get("name", "")
         self.device_name = "".join(c for c in name if c.isprintable())[:64] if isinstance(name, str) else ""
-        return device["id"], volume
+        return device_id, volume
 
     def volume(self, delta=0, *, absolute=None):
         if absolute is not None and (type(absolute) is not int or not 0 <= absolute <= 100):

@@ -43,6 +43,7 @@ jobs:
           cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-headless --parallel 4
           ctest --test-dir build-headless --output-on-failure
+          /usr/bin/python3 tests/pc_regression_matrix.py > build-headless/pc-regression-matrix.log 2>&1
           /usr/bin/python3 tests/fixture.py --test ./build-headless/BoerAI
           /usr/bin/python3 tests/bridge_test.py ./build-headless/BoerAI
           g++ -std=c++17 -DARDUINO -Itests/usb_stubs -Iinclude tests/usb_transport_test.cpp src/transport.cpp -o /tmp/boer-usb-transport
@@ -50,7 +51,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: boer-polish-lvgl-visuals
-          path: build-headless/*.ppm
+          path: |
+            build-headless/*.ppm
+            build-headless/ui-regression-cases.csv
+            build-headless/pc-regression-matrix.log
+            build-headless/renderer-qa/renderer-results.csv
+            build-headless/renderer-qa/renderer-summary.txt
           if-no-files-found: error
           retention-days: 7
       - name: Build simulator
@@ -124,6 +130,7 @@ jobs:
           Copy-Item docs/VIDEO-REVIEW.md package/
           Copy-Item docs/LOCAL-VOICE.md package/
           Copy-Item docs/VOICE-LICENSES.md package/
+          Copy-Item docs/QA-REVIEW.md package/
           python tests/local_voice_test.py --build-bundle package/voice-packs
           if ($LASTEXITCODE -ne 0) { throw "Bundled voice asset validation failed" }
           @'

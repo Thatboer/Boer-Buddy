@@ -349,6 +349,65 @@ void navTest() {
          << chrono::duration_cast<chrono::milliseconds>(chrono::steady_clock::now() - start).count()
          << " ms" << endl;
 }
+// Each matrix case validates one distinct combination against actual LVGL
+// geometry or the real Focus UI state. Never count setup steps or repeated runs.
+void uiRegressionMatrix() {
+    size_t cases=0;
+    std::ofstream csv("ui-regression-cases.csv");
+    csv<<"family,case,result\n";
+    auto passed=[&](const string& family,const string& id){
+        csv<<family<<","<<id<<",PASS\n";
+        ++cases;
+    };
+    // 2 modes x 9 meaningful starting values x 20 detents, including both
+    // boundaries, zero, multi-minute and saturating adjustments.
+    click(330,445,"Focus",false);
+    const int initialValues[]={10,20,60,300,600,1500,3000,5500,5700};
+    const int detents[]={-570,-300,-100,-60,-30,-10,-5,-2,-1,0,1,2,5,10,30,60,100,300,569,570};
+    for(int mode=0;mode<2;mode++){
+        click(mode?710:570,90,"Focus",false);
+        for(int initialValue:initialValues)for(int delta:detents){
+            App::rotateFocus(-570);run(20);
+            App::rotateFocus((initialValue-10)/10);run(20);
+            auto clock=[](int s){char b[16];snprintf(b,sizeof(b),"%02d:%02d",s/60,s%60);return string(b);};
+            string id=to_string(mode)+"-"+to_string(initialValue)+"-"+to_string(delta);
+            check(hasLabel(lv_screen_active(),clock(initialValue)),"focus matrix initial "+id);
+            App::rotateFocus(delta);run(850);
+            int expected=std::clamp(initialValue+delta*10,10,5700);
+            check(hasLabel(lv_screen_active(),clock(expected)),"focus matrix rendered countdown "+id);
+            Settings persisted;
+            check(decode(persisted,saved)&&persisted.focusSeconds[mode]==expected,"focus matrix persistence "+id);
+            passed("focus-detent",id);
+        }
+    }
+    // 12 themes x 10 actual control dimensions x 8 content forms x glyph/no glyph.
+    // Tests real object bounds, centered combined group, nonoverlap, and hit size.
+    const int widths[]={72,88,117,126,149,180,208,260,370,752};
+    const char* copy[]={"","OK","Back","Hold to talk","Previous track","Use selected voice","Settings: Electric Violet","A very long label that must elide when space is insufficient"};
+    for(int theme=0;theme<UI::themeCount;theme++)for(int wi=0;wi<10;wi++)for(int ci=0;ci<8;ci++)for(int icon=0;icon<2;icon++){
+        UI::setTheme(theme);auto root=UI::reset();
+        int w=widths[wi],h=44+2*(wi%5);
+        auto button=UI::button(root,12,20,w,h,copy[ci],[]{},UI::panel,icon?Icon::right:nullptr,UI::fg,wi%2?16:14);
+        lv_obj_update_layout(root);
+        lv_area_t parent{};lv_obj_get_coords(button,&parent);
+        string id=to_string(theme)+"-"+to_string(w)+"-"+to_string(ci)+"-"+to_string(icon);
+        check(lv_obj_get_width(button)==w&&lv_obj_get_height(button)==h&&lv_obj_has_flag(button,LV_OBJ_FLAG_CLICKABLE),"button clickable geometry "+id);
+        int left=parent.x2+1,right=parent.x1-1,prev=parent.x1-1;
+        auto children=lv_obj_get_child_count(button);
+        check(children==unsigned((icon?1:0)+(ci?1:0)),"button group child count "+id);
+        for(unsigned j=0;j<children;j++){
+            lv_area_t a{};lv_obj_get_coords(lv_obj_get_child(button,j),&a);
+            check(a.x1>=parent.x1&&a.x2<=parent.x2&&a.y1>=parent.y1&&a.y2<=parent.y2,"button child inside "+id);
+            check(a.x1>prev,"button glyph/copy nonoverlap "+id);
+            check(abs((a.y1+a.y2)-(parent.y1+parent.y2))<=2,"button child vertical centering "+id);
+            prev=a.x2;left=std::min(left,int(a.x1));right=std::max(right,int(a.x2));
+        }
+        if(children)check(abs((left+right)-(parent.x1+parent.x2))<=2,"button group true centering "+id);
+        passed("button-geometry",id);
+    }
+    check(cases==2280,"UI matrix exact distinct case count");
+    csv.close();cout<<"UI regression matrix: "<<cases<<" distinct PASS (360 focus detent + 1920 button geometry)"<<endl;
+}
 void connectionSafetyTest() {
     Assistant a;
     a.cfg.demo = false;
@@ -694,8 +753,10 @@ int main(int argc, char** argv) {
     Scene::setRoomStyle(0);Scene::setBackground(0);
     if (argc > 1)
         serverTest(argv[1]);
-    else
+    else {
         navTest();
+        uiRegressionMatrix();
+    }
     Net::shutdown();
     lv_deinit();
     cout << "PASS" << endl;

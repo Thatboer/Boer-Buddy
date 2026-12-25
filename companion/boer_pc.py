@@ -570,13 +570,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             doc = {}
             if self.command == "POST":
-                size = int(self.headers.get("Content-Length", 0))
-                if (
-                    not 0 < size <= 65536
-                    or self.headers.get_content_type() != "application/json"
-                ):
+                try:
+                    size = int(self.headers.get("Content-Length", 0))
+                    if (
+                        not 0 < size <= 65536
+                        or self.headers.get_content_type() != "application/json"
+                    ):
+                        return self.answer(400, {})
+                    raw = self.rfile.read(size)
+                    if len(raw) != size:
+                        return self.answer(400, {})
+                    doc = json.loads(raw)
+                except (ValueError, UnicodeError, RecursionError, OSError):
                     return self.answer(400, {})
-                doc = json.loads(self.rfile.read(size))
                 if not isinstance(doc, dict):
                     return self.answer(400, {})
             bridge = self.server.service.bridge

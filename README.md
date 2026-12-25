@@ -11,24 +11,20 @@
 
 ## Download
 
-> [!NOTE]
-> **Development preview** — this branch contains the latest test revision. Install only from a successful build run; the default branch remains the earlier application code.
-
-| Platform | Latest successful build |
-| :--- | :--- |
-| Windows desktop | [Test builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) → **BOER-Buddy-Control-Center-Windows** |
-| CrowPanel ESP32-S3 | [Test builds](https://github.com/Thatboer/Boer-Buddy/actions?query=branch%3Afeature%2Fboer-next-test-release) → **BOER-Buddy-Control-Center-Firmware** |
-| Previous tested build | [Build #9](https://github.com/Thatboer/Boer-Buddy/actions/runs/51206409683) |
-
-GitHub artifact downloads may require sign-in and expire. The older binaries in `release/` are not the current build.
+Use the [official BOER Buddy website](https://thatboer.github.io/Boer-Buddy/) for the current verified Windows installer and CrowPanel firmware. The website also includes the interactive demo, hardware instructions and setup guides. Earlier release assets remain available for their original versions.
 
 ### Get started on Windows
 
-1. Download and extract the **entire** Windows ZIP.
-2. Open **`BOER-AI.exe`**; keep the included helper executables alongside it.
-3. Explore in demo mode. Open **BOER-Integrations.exe** (PC Manager) to connect the CrowPanel, configure AI, Spotify, the Deck and optional screen awareness.
+1. Download and run the complete Windows installer for the latest verified release.
+2. Open BOER Buddy. The Windows desktop uses a fixed frameless 800×480 window with in-app close and a draggable header.
+3. Whisper recognition and all seven Pocket conversation voices are included. Alba is the default on a fresh profile; existing selections remain unchanged.
+4. Use BOER-Integrations (PC Manager) to connect the CrowPanel and configure optional AI, Spotify, OBS, Deck and screen awareness.
 
-Unsigned development software: review the source and SHA256 manifest. Keep Windows security enabled.
+Unsigned development software: verify the release checksum and keep Windows security enabled. The original submitted Build 35 installer is unchanged and under review separately.
+
+## Quality audit
+
+The new source candidate has 7,484 distinct passing automated matrix cases, 10 sequential native screenshot review cycles, and an [audit report](docs/QA-REVIEW.md). Physical panel and live account behavior require hardware verification.
 
 ## Features
 
