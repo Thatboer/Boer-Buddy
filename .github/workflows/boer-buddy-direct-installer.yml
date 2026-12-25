@@ -20,15 +20,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Download the exact tested Build 35 archive
+      - name: Download the exact tested Build 38 archive
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
-          curl.exe -fL --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" 'https://api.github.com/repos/Thatboer/Boer-Buddy/actions/artifacts/17706475446/zip' -o buddy35.zip
-          python tools/prepare_direct_installer.py buddy35.zip ce6760972c0a21c1992785a98f486f30f796c23a67c83a45d5925834cf49eeb3 installer-stage
+          curl.exe -fL --retry 3 -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" 'https://api.github.com/repos/Thatboer/Boer-Buddy/actions/artifacts/17834728970/zip' -o buddy38.zip
+          python tools/prepare_direct_installer.py buddy38.zip 40aefc0b61eeb553eae027142406ea72622c26edadb79ab92f3dc067dfdd9ff0 installer-stage
       - name: Compile installer and upgrade fixture
         shell: pwsh
         run: |
@@ -41,8 +41,10 @@ jobs:
           function Compile($version,$output,$name) {
             & $iscc "/DVersion=$version" "/DStage=$stage" "/DOutDir=$((Resolve-Path $output).Path)" "/DOutName=$name" tools/BOER-Buddy.iss
           }
-          Compile '1.0.34' fixture 'upgrade-test'
-          Compile '1.0.35' out 'BOER-Buddy-Setup-35'
+          # Upgrade from the exact older public installer, not a synthetic copy of the new payload.
+          curl.exe -fL --retry 3 'https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-35/BOER-Buddy-Setup-35.exe' -o fixture/upgrade-test.exe
+          if ((Get-FileHash fixture/upgrade-test.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'ac79bc5fad024868e09042060824057ae79be0429a6c9df6a49585816777d0e6') { throw 'Build 35 fixture hash mismatch' }
+          Compile '1.0.38' out 'BOER-Buddy-Setup-38'
       - name: Test clean installation, in-place upgrade, launch and uninstallation
         shell: pwsh
         run: |
@@ -61,10 +63,10 @@ jobs:
           New-Item -ItemType Directory -Force $state | Out-Null
           $sentinel = Join-Path $state 'installer-test-preserve.txt'
           [IO.File]::WriteAllText($sentinel,'retain user settings')
-          Install (Resolve-Path out/BOER-Buddy-Setup-35.exe)
+          Install (Resolve-Path out/BOER-Buddy-Setup-38.exe)
           if ((Get-Content -Raw $sentinel) -ne 'retain user settings') { throw "Upgrade lost settings" }
           $reg = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy_is1'
-          if ($reg.DisplayVersion -ne '1.0.35') { throw "Version registration failed" }
+          if ($reg.DisplayVersion -ne '1.0.38') { throw "Version registration failed" }
           $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($link)
           if ($shortcut.TargetPath -ne "$folder\BOER-AI.exe") { throw "Wrong shortcut target" }
           python tests/windows_direct_installer.py $folder
@@ -78,18 +80,18 @@ jobs:
       - name: Verify installer hash and provenance
         shell: pwsh
         run: |
-          $file='out/BOER-Buddy-Setup-35.exe'
+          $file='out/BOER-Buddy-Setup-38.exe'
           $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
           $sig = Get-AuthenticodeSignature $file
           if ($sig.Status -ne 'NotSigned') { throw "Unexpected signature state: $($sig.Status)" }
-          "$digest  BOER-Buddy-Setup-35.exe" | Set-Content -Encoding ascii out/SHA256SUMS.txt
+          "$digest  BOER-Buddy-Setup-38.exe" | Set-Content -Encoding ascii out/SHA256SUMS.txt
           Write-Host "Installer SHA256 $digest (unsigned)"
       - uses: actions/attest-build-provenance@v3
         with:
-          subject-path: out/BOER-Buddy-Setup-35.exe
+          subject-path: out/BOER-Buddy-Setup-38.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-Direct-Installer-35
+          name: BOER-Buddy-Direct-Installer-38
           path: out/
           compression-level: 0
           if-no-files-found: error
