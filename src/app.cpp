@@ -793,13 +793,13 @@ void row(int i, string name, string value, Fn fn, Color color = violet) {
 }
 void settings() {
     title("Settings", Desk, true);
-    button(root,490,68,286,46,"Theme: "+string(themeName(cfg.theme)),[]{go(ThemePage);},soft,Icon::spark);
+    button(root,490,68,286,46,"Theme: "+string(themeName(cfg.theme)),[]{go(ThemePage);},soft,Icon::palette);
     const char* headings[]={"AI connections","Companions","Voice & PC link","Network","Display & clock","Diagnostics"};
     string values[]={cfg.demo?"Demo mode":ai.status,avatarName(cfg.character),
         cfg.voice?"Microphone enabled":"Microphone & wake word",
         cfg.ssid.empty()?"Wi-Fi and connection":cfg.ssid,
         to_string(cfg.brightness)+"% brightness","Device info & tests"};
-    Image icons[]={Icon::chat,Icon::spark,Icon::mic,Icon::wifi,Icon::monitor,Icon::settings};
+    Image icons[]={Icon::chat,Icon::robot,Icon::mic,Icon::wifi,Icon::monitor,Icon::settings};
     Page pages[]={Server,Appearance,Companion,Wireless,Display,Diagnostics};
     for(int i=0;i<6;i++){
         auto tile=rect(root,24+(i%2)*382,124+(i/2)*93,370,83,panel,14);

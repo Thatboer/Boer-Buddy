@@ -24,7 +24,7 @@ Unsigned development software: verify the release checksum and keep Windows secu
 
 ## Quality audit
 
-The new source candidate has 7,484 distinct passing automated matrix cases, 10 sequential native screenshot review cycles, and an [audit report](docs/QA-REVIEW.md). Physical panel and live account behavior require hardware verification.
+The new source candidate has 7,484 distinct passing automated matrix cases, 11 sequential native screenshot review cycles, and an [audit report](docs/QA-REVIEW.md). Physical panel and live account behavior require hardware verification.
 
 ## Features
 

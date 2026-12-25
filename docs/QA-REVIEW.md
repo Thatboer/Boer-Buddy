@@ -1,7 +1,7 @@
 # BOER Buddy quality audit and visual refinement
 ## Scope and baseline
 Source baseline: feature/boer-next-test-release commit 2c10f72c30162d5802aa64246ab9c61bdea9577e (Build 35 source plus MIT licensing checkpoint). The previously submitted Windows binary is untouched. All screenshots below were rendered by the actual native LVGL application using its original 800×480 software framebuffer. Matched scenarios use the same test traversal and settings; live clock minute may differ naturally between runs. No screenshot was generated or retouched by an image model.
-## Ten sequential review cycles
+## Eleven sequential review cycles
 Each change was built and the native traversal reran with screenshot capture and visual review before the next change.
 1. Button group geometry: icon + copy centered together with safe width bound.
 2. Header and navigation: aligned clock/status text, larger 16px navigation copy and consistent active indicator.
@@ -13,6 +13,7 @@ Each change was built and the native traversal reran with screenshot capture and
 8. Settings: consistent row/card insets, border, alignment and chevron positioning.
 9. Keyboard/editor: contextual input guidance and accurate mic glyph.
 10. Screensaver: modern unboxed digital style, plain BOER Buddy heading, legible accent.
+11. Semantic settings icons: replaced sparkle symbols with original companion/robot and palette swatch pictograms; reviewed palette and settings at native resolution.
 ## Distinct automated cases (final integrated local run)
 - UI: 2,280 unique cases (360 distinct real Focus mode/duration/detent cases with persisted label/timer value; 1,920 actual LVGL button geometry cases spanning 12 themes, 10 dimensions, eight content forms and icon/no icon).
 - Renderer: 3,076 distinct cases (37,527 assertions), including room/weather/clock/cache, companion mood/presence, actual UV/alpha/arm skin imports, invalid skins, dirty geometry and wraparound.
