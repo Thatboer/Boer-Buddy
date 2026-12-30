@@ -1,0 +1,463 @@
+use serde_json::Value;
+use std::io::{self, BufReader, Read, Write};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const BAUD: u32 = 460800;
+pub const MAX_LINE: usize = 192;
+pub const MAX_REQUEST: usize = 65536;
+pub const MAX_FRAME: usize = 2048;
+pub const MAX_JSON: usize = 65536;
+pub const MAX_ARTWORK: usize = 220 * 220 * 2;
+pub const MAX_PREVIEW: usize = 54560;
+pub const MAX_ERROR: usize = 4096;
+pub const GET_ROUTES: &[&str] = &[
+    "/status",
+    "/pc/status",
+    "/media/status",
+    "/avatar/skin",
+    "/voice/status",
+    "/voice/preferences",
+    "/voice/wake",
+    "/deck/layout",
+    "/screen/status",
+    "/v1/models",
+    "/gemini/v1/models",
+    "/claude/v1/models",
+];
+pub const POST_ROUTES: &[&str] = &[
+    "/media/toggle",
+    "/media/next",
+    "/media/previous",
+    "/media/source",
+    "/media/volume",
+    "/media/louder",
+    "/media/quieter",
+    "/media/calculator",
+    "/media/notepad",
+    "/media/obs_open",
+    "/media/obs_start_stream",
+    "/media/obs_stop_stream",
+    "/media/obs_start_record",
+    "/media/obs_stop_record",
+    "/voice/start",
+    "/voice/stop",
+    "/voice/speak",
+    "/voice/preferences",
+    "/voice/wake",
+    "/weather/current",
+    "/focus/chime",
+    "/deck/launch",
+    "/v1/chat/completions",
+    "/gemini/v1/chat/completions",
+    "/claude/v1/chat/completions",
+    "/screen/capture",
+    "/screen/ask",
+    "/screen/discard",
+];
+pub const UART_IDS: &[(u16, u16)] = &[
+    (0x1a86, 0x7523),
+    (0x1a86, 0x5523),
+    (0x1a86, 0x55d4),
+    (0x1a86, 0x55d3),
+    (0x10c4, 0xea60),
+    (0x10c4, 0xea70),
+    (0x0403, 0x6001),
+    (0x0403, 0x6015),
+    (0x067b, 0x2303),
+];
+fn hex(s: &str, n: usize) -> bool {
+    s.len() == n
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+fn artwork(p: &str) -> bool {
+    p.strip_prefix("/media/artwork/")
+        .is_some_and(|s| hex(s, 64))
+}
+fn preview(p: &str) -> bool {
+    p.strip_prefix("/screen/preview/")
+        .is_some_and(|s| hex(s, 32))
+}
+pub fn allowed(m: &str, p: &str) -> bool {
+    match m {
+        "GET" => GET_ROUTES.contains(&p) || artwork(p) || preview(p),
+        "POST" => POST_ROUTES.contains(&p),
+        _ => false,
+    }
+}
+pub fn reply_limit(p: &str) -> usize {
+    if artwork(p) {
+        MAX_ARTWORK
+    } else if preview(p) {
+        MAX_PREVIEW
+    } else if p == "/avatar/skin" {
+        7 + 24 + 64 * 64 * 4
+    } else {
+        MAX_JSON
+    }
+}
+fn invalid() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "invalid wire frame")
+}
+fn timeout() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "wire timeout")
+}
+pub struct WireReader<R> {
+    inner: BufReader<R>,
+    partial: Vec<u8>,
+    discard: bool,
+}
+impl<R: Read> WireReader<R> {
+    pub fn new(input: R) -> Self {
+        Self {
+            inner: BufReader::with_capacity(4096, input),
+            partial: Vec::with_capacity(MAX_LINE + 1),
+            discard: false,
+        }
+    }
+    pub fn line(&mut self, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
+        let mut byte = [0u8; 1];
+        while Instant::now() < deadline {
+            match self.inner.read(&mut byte) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(_) => {
+                    if byte[0] == b'\n' {
+                        let mut line = std::mem::take(&mut self.partial);
+                        while line.last() == Some(&b'\r') {
+                            line.pop();
+                        }
+                        let discard = self.discard || line.len() > MAX_LINE;
+                        self.discard = false;
+                        if !discard {
+                            return Ok(Some(line));
+                        }
+                    } else if !self.discard {
+                        if self.partial.len() == MAX_LINE + 1 {
+                            self.partial.clear();
+                            self.discard = true;
+                        } else {
+                            self.partial.push(byte[0]);
+                        }
+                    }
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut
+                            | io::ErrorKind::WouldBlock
+                            | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(None)
+    }
+    pub fn exact(&mut self, n: usize, deadline: Instant) -> io::Result<Vec<u8>> {
+        if n > MAX_REQUEST {
+            return Err(invalid());
+        }
+        let mut data = vec![0; n];
+        let mut pos = 0;
+        while pos < n {
+            if Instant::now() >= deadline {
+                return Err(timeout());
+            }
+            match self.inner.read(&mut data[pos..]) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(k) => pos += k,
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut
+                            | io::ErrorKind::WouldBlock
+                            | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(data)
+    }
+}
+pub fn hello_nonce(line: &[u8]) -> Option<&str> {
+    let s = std::str::from_utf8(line)
+        .ok()?
+        .strip_prefix("BUSB1 HELLO CROW5 ")?;
+    hex(s, 16).then_some(s)
+}
+struct Request<'a> {
+    nonce: &'a str,
+    id: u64,
+    method: &'static str,
+    path: &'a str,
+    size: usize,
+}
+fn parse_request(line: &[u8]) -> Option<Request<'_>> {
+    let line = std::str::from_utf8(line).ok()?;
+    let mut p = line.split(' ');
+    if p.next()? != "BUSB1" || p.next()? != "REQ" {
+        return None;
+    }
+    let nonce = p.next()?;
+    let id = p.next()?;
+    let m = p.next()?;
+    let path = p.next()?;
+    let len = p.next()?;
+    if p.next().is_some()
+        || !hex(nonce, 16)
+        || id.is_empty()
+        || id.len() > 10
+        || !id.bytes().all(|b| b.is_ascii_digit())
+        || path.is_empty()
+        || path.len() > 110
+        || !path
+            .bytes()
+            .all(|b| matches!(b,b'a'..=b'z'|b'0'..=b'9'|b'_'|b'/'|b'-'))
+        || len.is_empty()
+        || len.len() > 5
+        || !len.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let method = match m {
+        "G" => "GET",
+        "P" => "POST",
+        _ => return None,
+    };
+    Some(Request {
+        nonce,
+        id: id.parse().ok()?,
+        method,
+        path,
+        size: len.parse().ok()?,
+    })
+}
+pub struct Reply<'a, W: Write> {
+    out: &'a mut W,
+    token: String,
+    limit: usize,
+    total: usize,
+    started: bool,
+    finished: bool,
+}
+impl<'a, W: Write> Reply<'a, W> {
+    fn new(out: &'a mut W, nonce: &str, id: u32, path: &str) -> Self {
+        Self {
+            out,
+            token: format!("{nonce} {id}"),
+            limit: reply_limit(path),
+            total: 0,
+            started: false,
+            finished: false,
+        }
+    }
+    pub fn head(&mut self, code: u16) -> io::Result<()> {
+        if self.started || !(100..=599).contains(&code) {
+            return Err(invalid());
+        }
+        if code != 200 {
+            self.limit = MAX_ERROR;
+        }
+        writeln!(self.out, "BUSB1 HEAD {} {code}", self.token)?;
+        self.out.flush()?;
+        self.started = true;
+        Ok(())
+    }
+    pub fn data(&mut self, data: &[u8]) -> io::Result<()> {
+        if !self.started || self.finished || data.len() > self.limit.saturating_sub(self.total) {
+            return Err(invalid());
+        }
+        self.total += data.len();
+        for chunk in data.chunks(MAX_FRAME) {
+            writeln!(self.out, "BUSB1 DATA {} {}", self.token, chunk.len())?;
+            self.out.write_all(chunk)?;
+            self.out.flush()?;
+        }
+        Ok(())
+    }
+    pub fn end(&mut self) -> io::Result<()> {
+        if !self.started || self.finished {
+            return Err(invalid());
+        }
+        writeln!(self.out, "BUSB1 END {}", self.token)?;
+        self.out.flush()?;
+        self.finished = true;
+        Ok(())
+    }
+    pub fn fail(&mut self, code: u16) -> io::Result<()> {
+        if !self.finished {
+            writeln!(self.out, "BUSB1 FAIL {} {code}", self.token)?;
+            self.out.flush()?;
+            self.finished = true;
+        }
+        Ok(())
+    }
+    pub fn answer(&mut self, mut code: u16, mut b: &[u8]) -> io::Result<()> {
+        if b.len() > if code == 200 { self.limit } else { MAX_ERROR } {
+            code = 413;
+            b = br#"{"error":"PC reply too large"}"#;
+        }
+        self.head(code)?;
+        self.data(b)?;
+        self.end()
+    }
+}
+pub trait Backend {
+    fn linked(&mut self, _linked: bool) {}
+    fn request<W: Write>(
+        &mut self,
+        method: &str,
+        path: &str,
+        body: &[u8],
+        reply: &mut Reply<'_, W>,
+    ) -> io::Result<()>;
+}
+#[derive(Default)]
+pub struct Session {
+    nonce: Option<String>,
+    last: Option<u32>,
+}
+impl Session {
+    pub fn hello<W: Write>(&mut self, nonce: &str, out: &mut W) -> io::Result<()> {
+        if self.nonce.as_deref() != Some(nonce) {
+            self.last = None;
+            self.nonce = Some(nonce.to_owned());
+        }
+        let epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        writeln!(out, "BUSB1 READY {nonce} {epoch}")?;
+        out.flush()
+    }
+    pub fn process<R: Read, W: Write, B: Backend>(
+        &mut self,
+        line: &[u8],
+        reader: &mut WireReader<R>,
+        out: &mut W,
+        backend: &mut B,
+    ) -> io::Result<bool> {
+        if let Some(nonce) = hello_nonce(line) {
+            self.hello(nonce, out)?;
+            return Ok(true);
+        }
+        let Some(req) = parse_request(line) else {
+            return Ok(false);
+        };
+        let raw = reader.exact(req.size, Instant::now() + Duration::from_secs(8))?;
+        if self.nonce.as_deref() != Some(req.nonce) || req.id == 0 || req.id > u32::MAX as u64 {
+            return Ok(false);
+        }
+        let id = req.id as u32;
+        let mut reply = Reply::new(out, req.nonce, id, req.path);
+        if let Some(last) = self.last {
+            let d = id.wrapping_sub(last);
+            if d == 0 || d >= 0x80000000 {
+                reply.answer(409, br#"{"error":"Stale USB request"}"#)?;
+                return Ok(true);
+            }
+        }
+        self.last = Some(id);
+        if !allowed(req.method, req.path) {
+            reply.answer(404, br#"{"error":"Unavailable USB route"}"#)?;
+            return Ok(true);
+        }
+        let valid = if req.method == "GET" {
+            raw.is_empty()
+        } else {
+            matches!(serde_json::from_slice::<Value>(&raw), Ok(Value::Object(_)))
+        };
+        if !valid {
+            reply.answer(400, br#"{"error":"Invalid USB request"}"#)?;
+            return Ok(true);
+        }
+        if backend
+            .request(req.method, req.path, &raw, &mut reply)
+            .is_err()
+        {
+            if reply.started {
+                reply.fail(502)?;
+            } else {
+                reply.answer(503, br#"{"error":"Check PC companion setup"}"#)?;
+            }
+        } else if !reply.finished {
+            reply.fail(502)?;
+        }
+        Ok(true)
+    }
+}
+pub struct Mock;
+impl Backend for Mock {
+    fn request<W: Write>(
+        &mut self,
+        _: &str,
+        path: &str,
+        _: &[u8],
+        r: &mut Reply<'_, W>,
+    ) -> io::Result<()> {
+        if artwork(path) || preview(path) {
+            static ART: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+            static PRE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+            let cell = if artwork(path) { &ART } else { &PRE };
+            let data = cell.get_or_init(|| {
+                (0..reply_limit(path))
+                    .map(|i| (i % 256) as u8)
+                    .collect::<Vec<_>>()
+            });
+            r.answer(200, data)
+        } else if path == "/screen/ask" {
+            r.answer(403, br#"{"error":"Review preview first"}"#)
+        } else {
+            r.answer(
+                200,
+                &serde_json::to_vec(&serde_json::json!({"ok":true,"route":path}))
+                    .map_err(|_| invalid())?,
+            )
+        }
+    }
+}
+
+pub mod http;
+
+pub mod monitor;
+
+/// Read-only metrics ABI for the existing manager. The caller provides a valid,
+/// writable buffer of `capacity` bytes. Returns bytes written, or 0 on failure.
+/// No credentials, filenames, inputs, or external network access are involved.
+///
+/// # Safety
+/// The pointer must be valid for writes of `capacity` bytes and not alias memory
+/// used by Rust. The ABI is intended only for the bundled trusted ctypes loader.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn boer_metrics_json(output: *mut u8, capacity: usize) -> usize {
+    if output.is_null() || !(32..=4096).contains(&capacity) {
+        return 0;
+    }
+    static STATE: std::sync::OnceLock<std::sync::Mutex<monitor::NativeMonitor>> =
+        std::sync::OnceLock::new();
+    let state = STATE.get_or_init(|| std::sync::Mutex::new(monitor::NativeMonitor::new()));
+    let Ok(mut monitor) = state.lock() else {
+        return 0;
+    };
+    let mut metrics = monitor.metrics();
+    metrics["pc_activity"] = serde_json::json!(presence::activity());
+    let Ok(bytes) = serde_json::to_vec(&metrics) else {
+        return 0;
+    };
+    if bytes.len() > capacity {
+        return 0;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len());
+    }
+    bytes.len()
+}
+
+pub mod media;
+
+pub mod presence;

@@ -94,6 +94,7 @@ class Media:
         self.playing = False
         self.source = ""
         self.backend = ""
+        self.native_media = None
         self.artwork_id = ""
         self.artwork_pixels = b""
         self.artwork_key = None
@@ -229,6 +230,13 @@ class Media:
         return state
 
     def windows_media(self, command):
+        if self.native_media is not None and command in ("toggle", "next", "previous", "source"):
+            from rust_media import control_then_refresh
+            def refresh(selected):
+                self.source = selected
+                return self.windows_media("")  # metadata/artwork only; no replay
+            state, self.source = control_then_refresh(self.native_media, command, self.source, refresh)
+            return state
         # In the event that the native projection cannot even enumerate sessions, try the OS bridge.
         # Never retry an uncertain playback action: a second skip could advance two tracks.
         try:
@@ -395,6 +403,7 @@ class Service:
         from screen_awareness import ScreenAwareness
         self.screen = ScreenAwareness()
         self.usb = None
+        self.native_metrics = None
         self.audio = audio
         self.audio_backend = audio_backend
         self.voice_error = voice_error
@@ -421,6 +430,21 @@ class Service:
         return dict(details, voice_backend=self.audio_backend if self.audio or self.voice_error else "",
                     wake_ready=bool(self.audio and self.audio.wake_enabled))
 
+    def metrics(self, include_activity=False):
+        native = {}
+        if self.native_metrics:
+            try: native = self.native_metrics.sample()
+            except Exception: pass
+        result = {
+            "cpu": native["cpu"] if "cpu" in native else round(psutil.cpu_percent(interval=0.12)),
+            "memory": native["memory"] if "memory" in native else round(psutil.virtual_memory().percent),
+            "disk": native["disk"] if "disk" in native else round(psutil.disk_usage(str(Path.home())).percent),
+        }
+
+        if include_activity:
+            result["pc_activity"] = native.get("pc_activity") if native.get("pc_activity") in ("active", "idle", "unknown") else pc_activity()
+        return result
+
     def status(self, cmd="", expected_source="", absolute_volume=None):
         with self.media_lock:
             try:
@@ -430,10 +454,7 @@ class Service:
                     raise
                 meta = {"track": "Player offline", "artist": "Media connection failed: " + type(error).__name__, "playing": False, "source": "", "sources": 0, "media_ready": False}
             return dict(
-                cpu=round(psutil.cpu_percent(interval=0.12)),
-                memory=round(psutil.virtual_memory().percent),
-                disk=round(psutil.disk_usage(str(Path.home())).percent),
-                pc_activity=pc_activity(),
+                **self.metrics(include_activity=True),
                 **self.pc_status(),
                 deck_layout=self.deck.public(),
                 screen_awareness=self.screen.status(),
@@ -637,6 +658,9 @@ if __name__ == "__main__":
     p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
     p.add_argument("--deck-apps", action="store_true", help="Allow local enrolled PC shortcuts and fixed OBS actions")
     p.add_argument("--usb-port", default="auto" if sys.platform == "win32" else "off", help="USB CrowPanel port: auto, off, or COMx")
+    p.add_argument("--rust-metrics", metavar="DLL", help="EXPERIMENTAL: explicit path to native Rust metrics library")
+    p.add_argument("--rust-media", metavar="DLL", help="EXPERIMENTAL: opt in to native Windows media transport controls")
+    p.add_argument("--rust-usb", metavar="EXE", help="EXPERIMENTAL: explicit path to the Rust USB worker; default uses stock Python transport")
     p.add_argument("--windows-voice", action="store_true", help="Use local selected voice backend and the default microphone")
     p.add_argument("--voice-self-test", action="store_true", help="Test explicitly preinstalled voice packs without microphone or network")
     p.add_argument("--voice-bundle-self-test", action="store_true", help="Test all shipped voices on a fresh profile, no model downloads")
@@ -697,6 +721,22 @@ if __name__ == "__main__":
         Media(args.vlc_port, args.deck_apps), audio, Bridge(args.boer_api) if args.boer_api else None,
         "windows" if args.windows_voice else "external", voice_error,
     )
+    if args.rust_media:
+        if sys.platform != "win32" or args.vlc_port:
+            p.error("Rust media requires Windows native sessions (not VLC web mode)")
+        from rust_media import RustMedia
+        try:
+            native = RustMedia(args.rust_media)
+            if not native.request()["available"]:
+                raise RuntimeError("Native media unavailable")
+            service.media.native_media = native
+        except Exception as error:
+            print("Rust media not enabled; original controls retained:", type(error).__name__, file=sys.stderr, flush=True)
+    if args.rust_metrics:
+        from rust_metrics import RustMetrics
+        try: service.native_metrics = RustMetrics(args.rust_metrics)
+        except Exception as error:
+            print("Rust metrics unavailable; original metrics retained:", type(error).__name__, file=sys.stderr, flush=True)
     with serve(str(host), args.port, allowed, service, panel_key) as server:
         if args.parent_pid:
             try:
@@ -713,8 +753,12 @@ if __name__ == "__main__":
             flush=True,
         )
         if args.usb_port != "off":
-            from usb_link import USBLink
-            service.usb = USBLink(service, port=args.usb_port)
+            if args.rust_usb:
+                from rust_link import RustLink
+                service.usb = RustLink(service, args.rust_usb, port=args.usb_port)
+            else:
+                from usb_link import USBLink
+                service.usb = USBLink(service, port=args.usb_port)
             service.usb.start()
         try:
             server.serve_forever()

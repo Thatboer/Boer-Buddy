@@ -1,0 +1,57 @@
+name: BOER Buddy Rust preview checks
+on:
+  push:
+    branches: [feature/buddy-rust-v0.39.0-preview.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Compile and run Rust tests three times
+        working-directory: rust-lab
+        shell: bash
+        run: |
+          set -e
+          cargo +1.101.0 build --locked --release
+          for round in 1 2 3; do cargo +1.101.0 test --locked; done
+      - name: Native Windows read-only executable check
+        if: runner.os == 'Windows'
+        working-directory: rust-lab
+        shell: pwsh
+        run: |
+          & .\target\release\boer-buddy-rust-link.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Hosted runners may lack an interactive Windows media session.
+          & .\target\release\boer-buddy-rust-link.exe --media-self-test
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::notice::Interactive WinRT media session unavailable on hosted runner; physical check remains pending"
+          }
+          exit 0
+      - name: Python companion fixture tests
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -e
+          python -m pip install -r companion/requirements.txt
+          mkdir -p rust-lab/legacy
+          cp -r companion rust-lab/legacy/
+          mkdir -p rust-lab/legacy/tests
+          cp tests/usb_link_test.py rust-lab/legacy/tests/
+          for round in 1 2 3; do
+            python tests/pc_regression_matrix.py
+            python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v
+            python -m unittest discover -s rust-lab/legacy/tests -p '*_test.py' -v
+          done
