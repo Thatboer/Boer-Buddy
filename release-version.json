@@ -1,0 +1,11 @@
+{
+  "version": "0.38.0",
+  "channel": "preview",
+  "releaseDate": "2026-12-25",
+  "releaseTag": "buddy-build-38",
+  "windowsInstaller": "https://github.com/Thatboer/Boer-Buddy/releases/download/buddy-build-38/BOER-Buddy-Setup-38.exe",
+  "firmwareArchive": "downloads/BOER-Buddy-CrowPanel-38.zip",
+  "checksums": "downloads/SHA256SUMS.txt",
+  "tutorialVersion": "0.35.0",
+  "versionPolicy": "Website and download presentation uses major.minor.patch; historical development build 38 is mapped to 0.38.0 and tutorial build 35 to 0.35.0. Preview status remains separate. Existing immutable artifact names and release tags retain their historical build identifiers; future releases increment versions independently of CI build numbers."
+}
