@@ -112,4 +112,22 @@ class RoomTest(unittest.TestCase):
      self.assertLessEqual(box["x"]+box["width"],w+1,selector)
     page.close()
    browser.close()
+ def test_layer_selection_scroll(self):
+  from playwright.sync_api import sync_playwright,expect
+  rich={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,0]+[[4,x,112,2,0] for x in (40,85,130,175,220,265,310,355)],[1,2],[3,4]]}
+  self.s=self.b.start(rich)
+  with sync_playwright() as p:
+   browser=p.chromium.launch()
+   page=browser.new_page(viewport={"width":1280,"height":800})
+   page.goto(self.s["url"]);expect(page.locator("#connection")).to_have_text("PC connected")
+   canvas=page.locator("#room");canvas.scroll_into_view_if_needed()
+   before=canvas.bounding_box()
+   page.mouse.click(before["x"]+before["width"]*355/400,before["y"]+before["height"]*100/140)
+   selected=page.locator("#objects button").nth(7)
+   expect(selected).to_have_attribute("aria-pressed","true")
+   pane=page.locator("#objects").bounding_box();row=selected.bounding_box()
+   self.assertGreaterEqual(row["y"],pane["y"]-1)
+   self.assertLessEqual(row["y"]+row["height"],pane["y"]+pane["height"]+1)
+   self.assertAlmostEqual(canvas.bounding_box()["y"],before["y"],delta=1)
+   browser.close()
 if __name__=="__main__":unittest.main()
