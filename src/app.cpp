@@ -2100,12 +2100,26 @@ void tick() {
         update();
     }
 }
-#ifdef _WIN32
+#ifndef ARDUINO
 void desktopShortcut(int action) {
-    wake();
+    if(action!=1&&action!=2)return;
+    activity();wake();
+    // Reentering the same room must not reset Undo, current selection, an
+    // in-progress placement or the layout preview. F2 and the sidebar share
+    // this path, so neither needs to rebuild the room editor.
+    if(action==2&&current==RoomEditorPage)return;
+    if(current==Editor){
+        // Keep the same in-memory draft lifecycle as an explicit chat Cancel.
+        // Do not auto-apply or silently discard other edits (including secrets).
+        if(fieldName!="Message"){ai.notify("Apply or cancel this edit first");return;}
+        if(ta)draft=lv_textarea_get_text(ta);
+        else if(!initial.empty())draft=initial;
+    }
     if(action==1)go(Desk);
-    else if(action==2)beginRoomEdit();
+    else beginRoomEdit();
 }
+#endif
+#ifdef _WIN32
 bool canCloseWindow(int x, int y) {
     return current != Editor && current != Asleep && current != Saver &&
         x >= 316 && x < 364 && y >= 4 && y < 52;

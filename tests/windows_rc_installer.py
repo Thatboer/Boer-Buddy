@@ -149,6 +149,28 @@ try:
     assert rgb(3,3)==(16,16,22),rgb(3,3)
     assert rgb(w-5,3)==(16,16,22),"Right edge must be fully rendered, not clipped"
     assert len(set(raw[0::32]))>15,"Native panel and chrome must contain actual content"
+    # Real Windows editor keyboard + F2 and sidebar navigation. Only synthetic
+    # unsent text; verify the actual framebuffer text region after each return.
+    text="Keep my unsent draft"
+    click(20+150,94+374)
+    blank,bw,bh=capture("RC6-Draft-Blank")
+    for char in text:assert u.PostMessageW(hwnd,0x0102,ord(char),0)
+    time.sleep(.35)
+    typed,tw,th=capture("RC6-Draft-Typed")
+    def draft_region(frame,width):
+        return b"".join(frame[(y*width+56)*4:(y*width+205)*4] for y in range(188,232))
+    assert draft_region(typed,tw)!=draft_region(blank,bw),"Actual editor shows typed draft"
+    assert u.PostMessageW(hwnd,0x0100,0x71,0) # F2
+    time.sleep(.4)
+    click(910,190);click(20+150,94+374)
+    restored,rw,rh=capture("RC6-Draft-Restored")
+    assert draft_region(restored,rw)==draft_region(typed,tw),"F2 preserves rendered unsent draft"
+    click(910,190);click(20+150,94+374)
+    restored,rw,rh=capture("RC6-Draft-Desk-Restored")
+    assert draft_region(restored,rw)==draft_region(typed,tw),"Desk shortcut preserves rendered unsent draft"
+    for char in text:assert u.PostMessageW(hwnd,0x0102,8,0)
+    assert u.PostMessageW(hwnd,0x0102,27,0)
+    time.sleep(.4)
     origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Window header drag target"
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+960,origin.y+28))==1,"Outer close hit"
@@ -181,6 +203,9 @@ try:
         after=json.loads(cfg.read_text())
         assert after["roomSlot"]==slot and after["rooms"][slot][:-1]==layouts[slot]
         assert len(after["rooms"][slot])==len(layouts[slot])+1,"Mapped Add must create exactly one native room object"
+        # Reenter through both actual shortcuts while Undo is populated.
+        assert u.PostMessageW(hwnd,0x0100,0x71,0);time.sleep(.3)
+        workspace_click(910,245,physical)
         workspace_click(20+616,94+369,physical)
         assert json.loads(cfg.read_text())["rooms"]==layouts,"Mapped Undo must restore all room layouts"
 
@@ -256,6 +281,7 @@ try:
     moved=json.loads(cfg.read_text())["rooms"][state["roomSlot"]][-1]
     assert abs(moved[1]-item[1]-dx*5//7)<=3,"Scaled real drag preserves pointer mapping"
     assert abs(moved[2]-item[2])<=2,"Horizontal drag should not change vertical position"
+    assert u.PostMessageW(hwnd,0x0100,0x71,0);time.sleep(.3)
     scaled_click(20+616,94+369)
     restored=json.loads(cfg.read_text())["rooms"][state["roomSlot"]]
     assert restored==room,"Undo restores exactly the saved pre-drag object layout"

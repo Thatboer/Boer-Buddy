@@ -157,6 +157,51 @@ bool hasLabelPrefix(lv_obj_t* o,const string& value){
         if(hasLabelPrefix(lv_obj_get_child(o,i),value))return true;
     return false;
 }
+lv_obj_t* findTextarea(lv_obj_t* o){
+    if(lv_obj_check_type(o,&lv_textarea_class))return o;
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);++i)
+        if(auto found=findTextarea(lv_obj_get_child(o,i)))return found;
+    return nullptr;
+}
+string editorText(){
+    auto area=findTextarea(lv_screen_active());
+    check(area!=nullptr,"editor textarea exists");
+    return lv_textarea_get_text(area);
+}
+void desktopDraftRegression(){
+    App::key(13);run(300);check(string(App::page())=="Editor","desktop chat draft begins in editor");
+    const string message="Unsaved message stays here";
+    type(message);check(editorText()==message,"message typed into actual editor");
+    App::desktopShortcut(2);run(300);check(string(App::page())=="Room creator","F2 navigates to room");
+    App::desktopShortcut(1);run(300);check(string(App::page())=="Desk","Desk shortcut returns");
+    App::key(13);run(300);check(editorText()==message,"F2 preserves unsent in-memory chat draft");
+    type(" plus Desk");App::desktopShortcut(1);run(300);App::key(13);run(300);
+    check(editorText()==message+" plus Desk","Desk shortcut also preserves unsent draft");
+    App::key(27);run(300);
+    click(754,28,"Settings",false);click(220,260,"Companion",false);click(400,319,"Editor",false);
+    const auto before=editorText();type(" draft");const auto changed=editorText();
+    const auto persisted=saved;const int writes=saveCalls;
+    App::desktopShortcut(2);run(300);
+    check(string(App::page())=="Editor"&&editorText()==changed,"room shortcut does not abandon an unapplied settings edit");
+    App::desktopShortcut(1);run(300);
+    check(string(App::page())=="Editor"&&editorText()==changed,"Desk shortcut does not abandon unapplied settings edit");
+    check(saved==persisted&&saveCalls==writes,"guard never applies pending settings implicitly");
+    App::key(27);run(300);check(string(App::page())=="Companion","explicit Cancel still exits settings edit");
+}
+void desktopRoomRegression(){
+    App::desktopShortcut(2);run(300);check(string(App::page())=="Room creator","F2 enters room creator");
+    click(684,219);Settings room;check(decode(room,saved)&&room.rooms[0].count==1,"added actual bed");
+    const int writes=saveCalls;
+    App::desktopShortcut(2);run(300);
+    check(string(App::page())=="Room creator"&&saveCalls==writes,"repeated F2/sidebar is non-mutating");
+    click(616,369);check(decode(room,saved)&&room.rooms[0].count==0,"repeated room shortcut preserves Undo");
+    click(684,219);App::desktopShortcut(2);run(300);
+    click(200,369);check(decode(room,saved)&&room.rooms[0].items[0].color==1,"repeated room shortcut preserves selection");
+    click(725,369);check(hasLabel(lv_screen_active(),"Room layouts"),"preset preview opens");
+    App::desktopShortcut(2);run(300);
+    check(hasLabel(lv_screen_active(),"Room layouts"),"repeated room shortcut preserves active preset preview");
+    click(110,369);check(!hasLabel(lv_screen_active(),"Room layouts"),"explicit Cancel closes preset preview");
+}
 void navTest() {
     click(150, 374, "Editor");
     click(117, 225);
@@ -598,6 +643,11 @@ string info() {
 }
 } // namespace Device
 int main(int argc, char** argv) {
+    if(argc==2&&(string(argv[1])=="--desktop-draft"||string(argv[1])=="--desktop-room")){
+        saved=encode(Settings{});init();
+        if(string(argv[1])=="--desktop-draft")desktopDraftRegression();else desktopRoomRegression();
+        Net::shutdown();lv_deinit();cout<<"PASS desktop shortcut regression"<<endl;return 0;
+    }
     check(!Net::validBase("http://user:key@127.0.0.1") && !Net::validBase("http://pc?token=key"),
           "reject embedded credentials");
     Settings oldZone,newZone;

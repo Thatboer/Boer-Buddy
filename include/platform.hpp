@@ -65,6 +65,10 @@ void key(uint32_t code);
 void activity();
 // Call from a debounced encoder on the UI thread; no board pin is assumed.
 void rotateFocus(int steps);
+#ifndef ARDUINO
+// Native desktop controls and the headless interaction test share this entry point.
+void desktopShortcut(int action);
+#endif
 const char* page();
 } // namespace App
 
