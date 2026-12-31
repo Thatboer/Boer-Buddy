@@ -8,6 +8,7 @@ on:
       - 'companion/room_bridge.py'
       - 'companion/room_editor/**'
       - 'tests/room_bridge_test.py'
+      - 'tests/room_art_parity_test.py'
       - '.github/workflows/buddy-room-studio-qa.yml'
 permissions:
   contents: read
@@ -22,5 +23,15 @@ jobs:
           python-version: '3.12'
       - run: pip install 'playwright>=1.51,<2'
       - run: python -m playwright install --with-deps chromium
+      - run: python tests/room_art_parity_test.py
       - run: python tests/room_bridge_test.py -v
+        env:
+          ROOM_QA_SCREENSHOTS: qa-room-screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-studio-review
+          path: qa-room-screenshots/
+          if-no-files-found: ignore
       - run: node --check companion/room_editor/studio.js
+      - run: node --check companion/room_editor/room-art.js

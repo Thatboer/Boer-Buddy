@@ -359,6 +359,11 @@ class Manager:
         self.text(f,"BOER STUDIO  /  YOUR WORKSPACE",style="Eyebrow.TLabel")
         self.title(f,"Everything in one place.")
         self.text(f,"Your PC link, media, integrations and local AI settings. Optional tools remain entirely under your control.",style="Muted.TLabel")
+        r=self.ttk.Frame(f)
+        r.pack(side="bottom", fill="x", pady=(3,6))
+        self.btn(r,"Minimize to tray",self.hide)
+        self.btn(r,"Exit manager",self.quit)
+        self.ttk.Label(r,text="Local settings and private credentials stay on this PC.",style="Muted.TLabel").pack(side="right")
         grid=self.tk.Frame(f,bg="#17171f");grid.pack(fill="both",expand=True,pady=(5,10))
         items=(
             ("spotify","Music & Spotify","Connect only for native Spotify volume."),
@@ -376,10 +381,6 @@ class Manager:
             self.tk.Label(card,text=description,bg="#1c1c26",fg="#acacbb",font=("Segoe UI",9),
                           anchor="w",justify="left",wraplength=205).pack(fill="x",pady=(7,1))
         for col in range(3):grid.grid_columnconfigure(col,weight=1,uniform="overview")
-        r=self.row(f)
-        self.btn(r,"Minimize to tray",self.hide)
-        self.btn(r,"Exit manager",self.quit)
-        self.ttk.Label(r,text="Local settings and private credentials stay on this PC.",style="Muted.TLabel").pack(side="right")
 
     def build_spotify(self):
         f = self.pages["spotify"]

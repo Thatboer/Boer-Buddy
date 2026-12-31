@@ -1,4 +1,4 @@
-BOER Buddy 0.39.0-rc.4 is a pre-release for real-device testing.
+BOER Buddy 0.39.0-rc.5 is a pre-release for real-device testing.
 
 It installs as a separate app alongside the stable BOER Buddy installation. Close other BOER Buddy and PC Manager windows before launching this candidate; they use the same local companion ports and user settings. Setup does not remove your stable installation or user settings.
 

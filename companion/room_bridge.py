@@ -10,7 +10,8 @@ PUBLIC = "https://thatboer.github.io"
 KEY = re.compile(r"[0-9a-f]{32}\Z")
 ASSETS = {"/": ("index.html", "text/html; charset=utf-8"),
           "/studio.css": ("studio.css", "text/css; charset=utf-8"),
-          "/studio.js": ("studio.js", "text/javascript; charset=utf-8")}
+          "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+          "/room-art.js": ("room-art.js", "text/javascript; charset=utf-8")}
 LIMIT = 8192
 TTL = 600
 

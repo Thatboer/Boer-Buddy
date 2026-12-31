@@ -1,5 +1,6 @@
-# BOER Buddy v0.39.0-rc.4 – production readiness
-Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2 and v0.39.0-rc.3 remain untouched.
+# BOER Buddy v0.39.0-rc.5 – production readiness
+Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2, v0.39.0-rc.3 and v0.39.0-rc.4 remain untouched.
+Desktop workspace follows the official website signature style while preserving the actual panel renderer; see DESKTOP-WORKSPACE.md.
 Room creator is independently saved, with room-only website handoff explicitly started by the user; see ROOM-CREATOR.md.
 Desk customizations are independent local settings; the default desk is unchanged. See DESK-CUSTOMIZATION.md.
 The frozen Windows companion embeds the Rust library and its build-time SHA-256

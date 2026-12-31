@@ -63,9 +63,44 @@ class RoomTest(unittest.TestCase):
     errors=[];page.on("pageerror",lambda error: errors.append(str(error)))
     page.goto(self.s["url"]);expect(page.locator("#connection")).to_have_text("PC connected")
     self.assertNotIn("#",page.url)
+    canvas=page.locator("#room")
+    def point(x,y):
+     canvas.scroll_into_view_if_needed()
+     b=canvas.bounding_box()
+     return b["x"]+b["width"]*x/400,b["y"]+b["height"]*y/140
+    # Selecting without moving does not create phantom undo entries.
+    expect(page.locator("#undo")).to_be_disabled()
+    page.mouse.click(*point(105,85))
+    expect(page.locator("#x")).to_have_value("100")
+    expect(page.locator("#undo")).to_be_disabled()
+    # Starting off-center must preserve the grab offset. One history entry per drag.
+    x,y=point(105,85);u,v=point(145,105)
+    page.mouse.move(x,y);page.mouse.down();page.mouse.move(u,v,steps=20);page.mouse.up()
+    expect(page.locator("#x")).to_have_value("140")
+    expect(page.locator("#y")).to_have_value("120")
+    page.locator("#undo").click();expect(page.locator("#undo")).to_be_disabled()
+    page.locator("#redo").click()
+    page.locator("#objects button").first.click();expect(page.locator("#x")).to_have_value("140")
+    page.locator("#undo").click()
+    # Catalog is a placement tool, not an automatic pile at the center.
     page.get_by_role("button",name="Plant").click()
+    expect(page.locator("#placement")).to_have_attribute("data-active","true")
+    expect(page.locator("#count")).to_have_text("1 / 10 objects")
+    page.locator("#cancelPlace").click();expect(page.locator("#count")).to_have_text("1 / 10 objects")
+    page.get_by_role("button",name="Plant").click()
+    page.mouse.click(*point(200,112))
+    expect(page.locator("#count")).to_have_text("2 / 10 objects")
+    expect(page.locator("#x")).to_have_value("200")
     page.locator("#paint").select_option("4")
     page.locator("#x").fill("145");page.locator("#x").press("Tab")
+    # Save/apply panel appears before the workspace; capture both reviewed sizes.
+    if w==1280:
+     page.locator(".save").scroll_into_view_if_needed()
+     box=page.locator("#apply").bounding_box();self.assertLess(box["y"]+box["height"],h+1)
+    import os
+    if os.environ.get("ROOM_QA_SCREENSHOTS"):
+     target=Path(os.environ["ROOM_QA_SCREENSHOTS"]);target.mkdir(parents=True,exist_ok=True)
+     page.screenshot(path=str(target/f"room-studio-{w}.png"),full_page=True)
     page.locator("#apply").click()
     expect(page.locator("#status")).to_contain_text("Sent to Buddy")
     result=self.b.poll({"session":self.s["session"]})

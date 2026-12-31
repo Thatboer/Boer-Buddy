@@ -20,7 +20,7 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler
 
-CURRENT_VERSION = "0.39.0-rc.4"
+CURRENT_VERSION = "0.39.0-rc.5"
 API = "https://api.github.com/repos/Thatboer/Boer-Buddy/releases?per_page=100"
 RELEASES = "https://github.com/Thatboer/Boer-Buddy/releases"
 MAX_METADATA = 8 * 1024 * 1024

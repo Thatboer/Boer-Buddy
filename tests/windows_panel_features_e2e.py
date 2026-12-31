@@ -113,6 +113,8 @@ with tempfile.TemporaryDirectory(prefix="BOER Panel E2E ") as directory:
                 assert b"Room Studio" in page.read()
             with opener.open(local+"/studio.js",timeout=5) as script:
                 assert script.headers.get_content_type()=="text/javascript" and len(script.read())>100
+            with opener.open(local+"/room-art.js",timeout=5) as script:
+                assert script.headers.get_content_type()=="text/javascript" and b"render" in script.read()
             room_headers={"X-Boer-Room-Key":key,"Origin":local,"Content-Type":"application/json"}
             with opener.open(Request(local+"/room/current",headers=room_headers),timeout=5) as reply:
                 assert json.load(reply)["layout"]==layout
