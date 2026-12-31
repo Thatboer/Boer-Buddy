@@ -39,3 +39,6 @@ Update CURRENT_VERSION in app_updates.py in lockstep with package version.
 Do not add any pin until the real production certificate and identity are
 validated by the release owner. Certificate rotation requires a vetted pin
 update. Keep prior release rollback instructions available.
+
+
+RC8 puts the update flow directly in Buddy Settings → Updates, replacing the separate updater popup. The desktop page is backed by the local companion only and will not accept a mismatched helper version. Preview checks are explicit; verification and installation remain separate user actions. An unsigned or wrong-publisher installer cannot launch, and no preview channel has a signing pin until a trusted identity is configured.

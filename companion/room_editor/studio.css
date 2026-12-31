@@ -5,3 +5,5 @@ main{max-width:1500px;padding-top:22px}.intro{align-items:center;margin-bottom:1
 .placement{display:grid;grid-template-columns:minmax(118px,1fr) minmax(110px,1.1fr) auto auto;min-height:52px}.placement[data-active=false]{background:#21212a;border-color:#3c3b4a}.placement[data-active=false] strong{color:#c3b7d6}.placement button{white-space:nowrap}@media(max-width:900px){.placement{grid-template-columns:1fr 1fr;min-height:103px}.placement strong,.placement span{grid-column:1/-1}.placement button{width:100%}}
 
 .preset-row{align-items:end;margin-top:4px}.preset-row button{min-height:40px}
+
+.weather-row{align-items:end}.weather-row p{margin:0 0 6px}

@@ -2,8 +2,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 namespace RoomEditor {
-constexpr int slots=3, capacity=10, types=10, colors=8, surfaces=6;
+constexpr int slots=3, capacity=10, types=10, colors=8, surfaces=6, weatherModes=6;
+constexpr const char* weatherNames[]={"Static","Rain","Snow","Fog","Storm","Clouds"};
 constexpr const char* furniture[]={"Bed","Desktop PC","Chair","Bookshelf","Plant","Floor lamp","Speaker","Poster","Window","Rug"};
 constexpr const char* palette[]={"Lavender","Ocean","Sage","Amber","Rose","Cream","Slate","Walnut"};
 constexpr const char* walls[]={"Twilight","Cloud","Forest","Peach","Ocean","Graphite"};
@@ -15,7 +17,8 @@ struct Item {
 struct Layout {
     int wall=0,floor=0,count=0;
     std::array<Item,capacity> items{};
-    bool operator==(const Layout& o) const {return wall==o.wall&&floor==o.floor&&count==o.count&&items==o.items;}
+    int weather=0;
+    bool operator==(const Layout& o) const {return wall==o.wall&&floor==o.floor&&count==o.count&&items==o.items&&weather==o.weather;}
     bool operator!=(const Layout& o) const {return !(*this==o);}
 };
 inline int span(const Item& o){return 24+o.size*8;}
@@ -26,7 +29,7 @@ inline Item sanitize(Item o) {
     return o;
 }
 inline Layout sanitize(Layout a) {
-    a.wall=std::clamp(a.wall,0,surfaces-1);a.floor=std::clamp(a.floor,0,surfaces-1);a.count=std::clamp(a.count,0,capacity);
+    a.wall=std::clamp(a.wall,0,surfaces-1);a.floor=std::clamp(a.floor,0,surfaces-1);a.count=std::clamp(a.count,0,capacity);a.weather=std::clamp(a.weather,0,weatherModes-1);
     for(int i=0;i<capacity;i++)a.items[i]=i<a.count?sanitize(a.items[i]):Item{};
     return a;
 }
@@ -77,6 +80,68 @@ struct Undo {
         return slot>=0&&slot==roomSlot&&current==expected;
     }
 };
+// Window-only effects use existing room objects and no additional buffers.
+inline bool movingWeather(const Layout& l){
+    if(!l.weather)return false;
+    for(int i=0;i<l.count;i++)if(l.items[i].type==8)return true;
+    return false;
+}
+inline uint32_t weatherHash(uint32_t v){
+    v^=v>>16;v*=0x7feb352du;v^=v>>15;v*=0x846ca68bu;v^=v>>16;return v;
+}
+template<class Paint> void windowWeather(const Layout& l,uint32_t time,Paint paint){
+    if(!movingWeather(l))return;
+    for(int i=0;i<l.count;i++){
+        const auto& o=l.items[i];if(o.type!=8)continue;
+        int scale=150+o.size*50;
+        auto X=[&](int a){return o.x+a*scale/200;};
+        auto Y=[&](int a){return o.y+a*scale/200;};
+        int left=X(-27),right=X(27),top=Y(-33),bottom=Y(-3);
+        int w=right-left,h=bottom-top;
+        if(w<=0||h<=0)continue;
+        auto point=[&](int x,int y,unsigned color,int alpha){
+            if(x<left||x>=right||y<top||y>=bottom||
+               (x>=X(-2)&&x<X(2))||(y>=Y(-19)&&y<Y(-16)))return;
+            // Any furniture in front of this window is a conservative,
+            // opaque occluder. A lamp's halo also stays untouched.
+            for(int j=i+1;j<l.count;j++){
+                auto b=footprint(l.items[j]);int pad=l.items[j].type==5?10:1;
+                if(x>=b.left-pad&&x<=b.right+pad&&y>=b.top-pad&&y<=b.bottom+pad)return;
+            }
+            paint(x,y,color,alpha);
+        };
+        const bool mist=l.weather==3||l.weather==5;
+        if(mist){
+            for(int k=0;k<5;k++){
+                uint32_t hash=weatherHash(uint32_t(i)*37u+k+911u);
+                int yy=top+int((hash>>8)%uint32_t(h));
+                int xx=left+int((time/(l.weather==3?110u:80u)+hash%uint32_t(w+18))%uint32_t(w+18))-18;
+                for(int n=0;n<18;n++){
+                    int a=(l.weather==3?60:90)*(9-std::abs(n-9))/9;
+                    point(xx+n,yy,0xe9f5ff,a);point(xx+n,yy+1,0xe9f5ff,a/2);
+                }
+            }
+        }else{
+            bool rain=l.weather==1||l.weather==4,storm=l.weather==4;
+            const int count=rain?(storm?27:19):17;
+            for(int k=0;k<count;k++){
+                uint32_t hash=weatherHash(uint32_t(i)*101u+k+313u);
+                uint32_t speed=rain?(storm?85u:55u)+hash%35u:10u+hash%15u;
+                uint32_t travel=uint32_t((uint64_t(time)*speed)/1000u)+(hash>>9)%uint32_t(h+8);
+                int yy=top+int(travel%uint32_t(h+8))-4;
+                int xx=left+int(weatherHash(hash^(travel/uint32_t(h+8))*0x9e3779b9u)%uint32_t(w));
+                if(rain){
+                    int len=storm?6:4;
+                    for(int n=0;n<len;n++)point(xx-n/3,yy+n,0xe4f5ff,65+n*95/len);
+                }else{
+                    int drift=int((time/260u+hash%8u)%8u);xx+=drift<4?drift:7-drift;
+                    point(xx,yy,0xf5fcff,180);
+                    if(hash%3u==0)point(xx+1,yy,0xecfaff,110);
+                }
+            }
+        }
+    }
+}
 inline int overlap(Footprint a,Footprint b){
     return std::max(0,std::min(a.right,b.right)-std::max(a.left,b.left))*
            std::max(0,std::min(a.bottom,b.bottom)-std::max(a.top,b.top));

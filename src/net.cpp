@@ -14,18 +14,25 @@
 #endif
 using std::string;
 string encodeRooms(const Settings& s) {
-    JsonDocument j; j["roomSchema"]=1;j["customRoom"]=s.customRoom;j["roomSlot"]=s.roomSlot;
+    JsonDocument j;bool weather=false;
+    for(const auto& r:s.rooms)weather|=r.weather!=0;
+    j["roomSchema"]=weather?2:1;j["customRoom"]=s.customRoom;j["roomSlot"]=s.roomSlot;
+    if(weather){auto w=j["roomWeather"].to<JsonArray>();for(const auto& r:s.rooms)w.add(std::clamp(r.weather,0,RoomEditor::weatherModes-1));}
     auto rooms=j["rooms"].to<JsonArray>();
     for(auto raw:s.rooms){auto room=RoomEditor::sanitize(raw);auto row=rooms.add<JsonArray>();row.add(room.wall);row.add(room.floor);for(int i=0;i<room.count;i++){auto o=room.items[i];auto obj=row.add<JsonArray>();obj.add(o.type);obj.add(o.x);obj.add(o.y);obj.add(o.color);obj.add(o.size);}}
     string out;serializeJson(j,out);return out;
 }
 bool applyRooms(Settings& s,const string& text) {
     if(text.size()>2048)return false;
-    JsonDocument j;if(deserializeJson(j,text)||!j.is<JsonObject>()||j.size()!=4||!j["roomSchema"].is<int>()||j["roomSchema"].as<int>()!=1||!j["customRoom"].is<bool>()||!j["roomSlot"].is<int>()||!j["rooms"].is<JsonArray>()||j["rooms"].size()!=RoomEditor::slots)return false;
+    JsonDocument j;if(deserializeJson(j,text)||!j.is<JsonObject>()||!j["roomSchema"].is<int>()||!j["customRoom"].is<bool>()||!j["roomSlot"].is<int>()||!j["rooms"].is<JsonArray>()||j["rooms"].size()!=RoomEditor::slots)return false;
+    const int schema=j["roomSchema"].as<int>();
+    if((schema!=1&&schema!=2)||j.size()!=(schema==2?5:4))return false;
+    if(schema==2&&(!j["roomWeather"].is<JsonArray>()||j["roomWeather"].size()!=RoomEditor::slots))return false;
     int slot=j["roomSlot"].as<int>();if(slot<0||slot>=RoomEditor::slots)return false;
     std::array<RoomEditor::Layout,RoomEditor::slots> layouts{};
     for(int k=0;k<RoomEditor::slots;k++){
         auto row=j["rooms"][k].as<JsonArray>();auto &l=layouts[k];
+        if(schema==2){auto w=j["roomWeather"][k];if(!w.is<int>()||w.as<int>()<0||w.as<int>()>=RoomEditor::weatherModes)return false;l.weather=w.as<int>();}
         if(row.size()<2||row.size()>2+RoomEditor::capacity||!row[0].is<int>()||!row[1].is<int>())return false;
         l.wall=row[0].as<int>();l.floor=row[1].as<int>();if(l.wall<0||l.wall>=RoomEditor::surfaces||l.floor<0||l.floor>=RoomEditor::surfaces)return false;
         for(size_t n=2;n<row.size();n++){auto a=row[n].as<JsonArray>();if(a.size()!=5)return false;for(auto x:a)if(!x.is<int>())return false;
@@ -57,6 +64,10 @@ string encode(const Settings& s) {
     auto decor=j["deskDecor"].to<JsonArray>();
     for(int option:s.deskDecor)decor.add(option);
     j["roomSchema"]=1;j["customRoom"]=s.customRoom;j["roomSlot"]=s.roomSlot;
+    // Keep persisted room geometry v1 for rollback to older versions; the
+    // optional independent weather field is ignored by older settings readers.
+    bool weather=false;for(const auto& r:s.rooms)weather|=r.weather!=0;
+    if(weather){auto w=j["roomWeather"].to<JsonArray>();for(const auto& r:s.rooms)w.add(std::clamp(r.weather,0,RoomEditor::weatherModes-1));}
     auto rooms=j["rooms"].to<JsonArray>();
     for(auto raw:s.rooms){auto room=RoomEditor::sanitize(raw);auto row=rooms.add<JsonArray>();row.add(room.wall);row.add(room.floor);for(int i=0;i<room.count;i++){auto o=room.items[i];auto obj=row.add<JsonArray>();obj.add(o.type);obj.add(o.x);obj.add(o.y);obj.add(o.color);obj.add(o.size);}}
     j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
@@ -127,6 +138,7 @@ bool decode(Settings& s, const string& text) {
     if(roomSchema&&j["rooms"].is<JsonArray>())for(int k=0;k<RoomEditor::slots;k++){
         auto arr=j["rooms"][k].as<JsonArray>();if(arr.isNull()||arr.size()<2)continue;
         auto& room=s.rooms[k];room.wall=arr[0]|0;room.floor=arr[1]|0;
+        if(j["roomWeather"].is<JsonArray>()&&j["roomWeather"].size()==RoomEditor::slots&&j["roomWeather"][k].is<int>())room.weather=std::clamp(j["roomWeather"][k].as<int>(),0,RoomEditor::weatherModes-1);
         for(size_t i=2;i<arr.size()&&room.count<RoomEditor::capacity;i++){auto obj=arr[i].as<JsonArray>();if(obj.size()!=5)continue;bool valid=true;for(auto v:obj)valid&=v.is<int>();if(!valid)continue;
             room.items[room.count++]={obj[0]|0,obj[1]|0,obj[2]|0,obj[3]|0,obj[4]|1};}
         room=RoomEditor::sanitize(room);
@@ -448,7 +460,7 @@ bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
     bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake||j.kind==VoicePrefs||j.kind==VoicePreview;
-    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness||j.kind==RoomEditorStart||j.kind==RoomEditorPoll)?mediaJobs:jobs;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness||j.kind==RoomEditorStart||j.kind==RoomEditorPoll||j.kind==Updates)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif

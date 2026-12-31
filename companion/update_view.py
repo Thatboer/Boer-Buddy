@@ -13,8 +13,8 @@ from app_updates import (CURRENT_VERSION, RELEASES, UpdateError, check_release,
 
 class UpdateView:
     def __init__(self, manager, frame):
-        from tkinter import messagebox
-        self.manager, self.frame, self.messagebox = manager, frame, messagebox
+        self.manager, self.frame = manager, frame
+        self.confirm_action = ""
         self.tk, self.ttk = manager.tk, manager.ttk
         self.events = queue.Queue()
         self.cancel = threading.Event()
@@ -59,6 +59,9 @@ class UpdateView:
     def reset(self, *_):
         if self.running:
             self.cancel.set()
+        self.confirm_action = ""
+        self.install_button.configure(text="Install verified update")
+        self.page_button.configure(text="Official release page")
         self.release = None
         if self.staged and self.staged.state == "Trusted" and not getattr(self, "opened", False):
             shutil.rmtree(self.staged.path.parent, ignore_errors=True)
@@ -107,9 +110,6 @@ class UpdateView:
         if self.running or not self.release or not self.release.url:
             return
         release = self.release
-        if not self.messagebox.askyesno("BOER Buddy Updates",
-                f"Download and verify Version {release.version}? Windows publisher trust is required before installation.", parent=self.manager.root):
-            return
         if self.staged and self.staged.state == "Trusted" and not getattr(self, "opened", False):
             shutil.rmtree(self.staged.path.parent, ignore_errors=True)
         self.staged = None
@@ -123,17 +123,26 @@ class UpdateView:
         if self.running or not self.staged or self.staged.state != "Trusted":
             return
         staged = self.staged
-        if not self.messagebox.askyesno("BOER Buddy Updates",
-                f"Open the trusted installer for Version {staged.release.version}? Close Buddy itself first, keep a backup, and follow the normal Windows installer prompts.", parent=self.manager.root):
+        if self.confirm_action != "install":
+            self.confirm_action = "install"
+            self.install_button.configure(text="Confirm trusted install")
+            self.status.set(f"Version {staged.release.version}: keep a backup. Click Confirm to open normal Windows installer.")
             return
+        self.confirm_action = ""
+        self.install_button.configure(text="Install verified update")
         self.status.set("Re-checking hash and Windows signing identity…")
         self.begin("install", lambda: launch_verified(staged, self.cancel))
 
     def open_page(self):
         url = self.release.page if self.release else RELEASES
-        if self.messagebox.askyesno("BOER Buddy Updates",
-                "Open the official BOER Buddy release page in your browser? An unsigned installer is not approved for installation.", parent=self.manager.root):
-            webbrowser.open(url)
+        if self.confirm_action != "page":
+            self.confirm_action = "page"
+            self.page_button.configure(text="Confirm open browser")
+            self.status.set("Unsigned installers are not approved for installation.")
+            return
+        self.confirm_action = ""
+        self.page_button.configure(text="Official release page")
+        webbrowser.open(url)
 
     def tick(self):
         if self.closed:

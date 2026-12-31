@@ -22,7 +22,7 @@ const uint8_t* skinData();
 const lv_image_dsc_t* render(uint32_t ms, Mood mood, int hour, int minute, bool showTime);
 const lv_image_dsc_t* portrait(int character);
 const lv_image_dsc_t* avatar(uint32_t ms, Mood mood);
-void animate(lv_obj_t* view, uint32_t ms, Mood mood);
+void animate(lv_obj_t* view, uint32_t ms, Mood mood,bool full=false);
 } // namespace Scene
 
 

@@ -142,6 +142,94 @@ class RoomTest(unittest.TestCase):
    expect(page.locator("#status")).to_contain_text("Sent to Buddy")
    self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"],stored)
    browser.close()
+ def test_weather_schema_and_downgrade(self):
+  wet=dict(layout,roomSchema=2,roomWeather=[2,0,5]);self.s=self.b.start(wet);self.key=self.s["url"].split("#")[1]
+  self.assertEqual(json.loads(self.req("/room/current",key=self.key)[2]),{"layout":wet,"roomWeatherSupported":True})
+  self.assertEqual(self.req("/room/apply","POST",layout,self.key,LOCAL)[0],400)
+  for bad in ([2,0,6],[2,0],[True,0,0],"rain"):
+   self.assertEqual(self.req("/room/apply","POST",dict(wet,roomWeather=bad),self.key,LOCAL)[0],400)
+  self.assertEqual(self.req("/room/apply","POST",dict(wet,roomWeather=[0,0,0]),self.key,LOCAL)[0],200)
+  self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"]["roomWeather"],[0,0,0])
+ def test_weather_browser_and_legacy_pc(self):
+  from playwright.sync_api import sync_playwright,expect
+  windowed=dict(layout,rooms=[[0,0,[8,100,75,1,2]],layout["rooms"][1],layout["rooms"][2]])
+  self.s=self.b.start(windowed)
+  with sync_playwright() as p:
+   browser=p.chromium.launch()
+   page=browser.new_page(viewport={"width":1280,"height":800})
+   page.goto(self.s["url"]);expect(page.locator("#connection")).to_have_text("PC connected")
+   page.locator("#roomWeather").select_option("2")
+   expect(page.locator("#weatherHint")).to_have_text("Weather is animated inside windows.")
+   canvas=page.locator("#room")
+   frame=canvas.evaluate("(canvas)=>canvas.toDataURL()")
+   page.wait_for_function("(before)=>document.querySelector('#room').toDataURL()!==before",arg=frame,timeout=2500)
+   page.locator("#undo").click();expect(page.locator("#roomWeather")).to_have_value("0")
+   page.locator("#redo").click();expect(page.locator("#roomWeather")).to_have_value("2")
+   page.locator("[data-slot='1']").click();expect(page.locator("#roomWeather")).to_have_value("0")
+   page.locator("[data-slot='0']").click();expect(page.locator("#roomWeather")).to_have_value("2")
+   page.evaluate("localStorage.setItem('boer-room-studio-v1',JSON.stringify("+json.dumps(windowed)+"))")
+   page.locator("#save").click()
+   self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v1'))"),windowed)
+   self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v2')).roomWeather"),[2,0,0])
+   import os
+   if os.environ.get("ROOM_QA_SCREENSHOTS"):
+    target=Path(os.environ["ROOM_QA_SCREENSHOTS"]);target.mkdir(parents=True,exist_ok=True)
+    page.screenshot(path=str(target/"room-weather-snow.png"),full_page=True)
+   page.locator("#apply").click()
+   expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+   result=self.b.poll({"session":self.s["session"]})["layout"]
+   self.assertEqual(result["rooms"],windowed["rooms"])
+   self.assertEqual(result["roomWeather"],[2,0,0])
+   page.close()
+   # Simulate RC7/RC4 bridge's exact response surface (no capability flag).
+   self.s=self.b.start(windowed)
+   current=self.b.current_layout
+   self.b.current_layout=lambda key:{"layout":current(key)["layout"]}
+   page=browser.new_page(viewport={"width":1280,"height":800})
+   page.goto(self.s["url"]);expect(page.locator("#connection")).to_have_text("PC connected")
+   expect(page.locator("#roomWeather")).to_be_disabled()
+   expect(page.locator("#weatherHint")).to_contain_text("static rooms only")
+   page.locator("#wall").select_option("3");page.locator("#apply").click()
+   expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+   self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"]["roomSchema"],1)
+   browser.close()
+ def test_weather_draft_pairing_protection(self):
+  from playwright.sync_api import sync_playwright,expect
+  with sync_playwright() as p:
+   browser=p.chromium.launch()
+   for keep in (True,False):
+    self.s=self.b.start(layout)
+    page=browser.new_page(viewport={"width":1280,"height":800})
+    page.goto(LOCAL+"/")
+    page.locator("#roomWeather").select_option("2")
+    page.locator("#wall").select_option("5")
+    page.locator("[data-slot='1']").click();page.locator("#floor").select_option("4")
+    page.locator("[data-slot='0']").click()
+    page.locator("#save").click()
+    draft=page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v2'))")
+    page.locator("#connect").click()
+    page.locator("#token").fill(self.s["url"].split("#")[1])
+    page.once("dialog",lambda dlg:dlg.dismiss() if keep else dlg.accept())
+    page.locator("#pairNow").click()
+    expect(page.locator("#connection")).to_have_text("PC connected")
+    if keep:
+     expect(page.locator("#status")).to_contain_text("Browser draft kept")
+     expect(page.locator("#roomWeather")).to_have_value("2")
+     expect(page.locator("#undo")).to_be_enabled()
+     page.locator("#undo").click();expect(page.locator("[data-slot='1']")).to_have_attribute("aria-pressed","true")
+     page.locator("#redo").click()
+     page.locator("#apply").click()
+     expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+     self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"],draft)
+    else:
+     expect(page.locator("#roomWeather")).to_have_value("0")
+     expect(page.locator("#undo")).to_be_disabled()
+     expect(page.locator("#redo")).to_be_disabled()
+     page.locator("#apply").click()
+     expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+     self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"],layout)
+    page.close()
+   browser.close()
  def test_layer_selection_scroll(self):
   from playwright.sync_api import sync_playwright,expect
   rich={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,0]+[[4,x,112,2,0] for x in (40,85,130,175,220,265,310,355)],[1,2],[3,4]]}

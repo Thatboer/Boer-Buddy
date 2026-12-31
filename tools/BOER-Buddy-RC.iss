@@ -2,17 +2,17 @@
 ; AppId, install path and start-menu entry. The existing settings are shared
 ; by the application, but neither setup nor uninstall touches them.
 [Setup]
-AppId=BOERStudio.BOERBuddy.RC03907
+AppId=BOERStudio.BOERBuddy.RC03908
 AppName=BOER Buddy (Release Candidate)
-AppVersion=0.39.0-rc.7
-AppVerName=BOER Buddy 0.39.0-rc.7
+AppVersion=0.39.0-rc.8
+AppVerName=BOER Buddy 0.39.0-rc.8
 AppPublisher=BOER Studio
 AppPublisherURL=https://thatboer.github.io/Boer-Buddy/
 AppSupportURL=https://thatboer.github.io/Boer-Buddy/
-DefaultDirName={localappdata}\Programs\BOER Buddy 0.39.0-rc.7
+DefaultDirName={localappdata}\Programs\BOER Buddy 0.39.0-rc.8
 DisableDirPage=yes
 DisableProgramGroupPage=yes
-DefaultGroupName=BOER Buddy 0.39.0-rc.7
+DefaultGroupName=BOER Buddy 0.39.0-rc.8
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -21,8 +21,8 @@ WizardStyle=modern
 Compression=lzma2/fast
 SolidCompression=yes
 OutputDir={#OutDir}
-OutputBaseFilename=BOER-Buddy-Setup-v0.39.0-rc.7
-UninstallDisplayName=BOER Buddy 0.39.0-rc.7
+OutputBaseFilename=BOER-Buddy-Setup-v0.39.0-rc.8
+UninstallDisplayName=BOER Buddy 0.39.0-rc.8
 UninstallDisplayIcon={app}\Buddy.ico
 ; Do not shut down or restart another installed BOER instance.
 CloseApplications=no
@@ -32,11 +32,11 @@ UsePreviousGroup=no
 SetupIconFile={#Icon}
 VersionInfoCompany=BOER Studio
 VersionInfoDescription=BOER Buddy release candidate installer
-VersionInfoVersion=0.39.0.7
+VersionInfoVersion=0.39.0.8
 VersionInfoProductName=BOER Buddy
-VersionInfoProductVersion=0.39.0.7
-VersionInfoProductTextVersion=0.39.0-rc.7
-VersionInfoTextVersion=0.39.0-rc.7
+VersionInfoProductVersion=0.39.0.8
+VersionInfoProductTextVersion=0.39.0-rc.8
+VersionInfoTextVersion=0.39.0-rc.8
 DisableWelcomePage=no
 InfoBeforeFile=BOER-Buddy-RC-notice.txt
 
@@ -45,7 +45,7 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 Source: "{#Icon}"; DestDir: "{app}"; DestName: "Buddy.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\BOER Buddy 0.39.0-rc.7"; Filename: "{app}\BOER-AI.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Buddy.ico"
+Name: "{userprograms}\BOER Buddy 0.39.0-rc.8"; Filename: "{app}\BOER-AI.exe"; WorkingDir: "{app}"; IconFilename: "{app}\Buddy.ico"
 
 [Run]
 Filename: "{app}\BOER-AI.exe"; Description: "Open BOER Buddy"; Flags: nowait postinstall skipifsilent runasoriginaluser

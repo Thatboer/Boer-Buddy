@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "companion"))
 from screen_awareness import (ScreenAwareness, ScreenError, DEFAULT_BASE, WIDTH, HEIGHT,
                               PREVIEW_BYTES, EXPIRES_IN, MAX_JPEG_BYTES, MAX_ANSWER,
                               load_config, save_config, normalize_base, local_vision_answer,
-                              local_vision_status, encode_frame, DetailedReview)
+                              local_vision_status, encode_frame, DetailedReview, LocalTextReview)
 
 
 class MemoryStore:
@@ -279,6 +279,36 @@ class Tests(unittest.TestCase):
         saved = save_config(False, "bad endpoint", "bad model name", self.store)
         self.assertFalse(saved["enabled"])
         self.assertFalse(load_config(self.store)["enabled"])
+
+
+class LocalTextReviewTests(unittest.TestCase):
+    def test_review_expiry_and_exact_image(self):
+        now=[100.]
+        seen=[]
+        review=LocalTextReview(grab=lambda _target: Image.new("RGB",(640,480),"white"),
+          recognize=lambda jpg: seen.append(jpg) or "Fixture text",
+          clock=lambda:now[0],timer_factory=FakeTimer)
+        self.addCleanup(review.clear)
+        review.capture("active")
+        with self.assertRaises(ScreenError): review.ask("",True)
+        exact=review.preview()
+        with self.assertRaises(ScreenError): review.ask("",False)
+        self.assertEqual(seen,[])
+        self.assertEqual(review.ask("",True),"Fixture text")
+        self.assertEqual(seen,[exact])
+        with self.assertRaises(ScreenError): review.ask("",True)
+        review.capture("primary");review.preview();now[0]+=EXPIRES_IN
+        with self.assertRaises(ScreenError): review.ask("",True)
+        self.assertEqual(seen,[exact])
+
+    def test_no_provider_or_screen_route(self):
+        with patch("screen_awareness.load_config",side_effect=AssertionError("No model config")), \
+             patch("screen_awareness.build_opener",side_effect=AssertionError("No network")):
+            review=LocalTextReview(grab=lambda _:Image.new("RGB",(500,200),"white"),
+                recognize=lambda _:"Fixture text",timer_factory=FakeTimer)
+            review.capture("all");review.preview()
+            self.assertEqual(review.ask("",True),"Fixture text")
+        self.assertIsNone(ScreenAwareness().handle("GET","/ocr",{}))
 
 
 class HTTPFixture(BaseHTTPRequestHandler):

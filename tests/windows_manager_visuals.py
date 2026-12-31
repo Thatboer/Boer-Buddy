@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="BOER-Manager-Visual-") as profile:
             w,h=root.winfo_width(),root.winfo_height()
             image=ImageGrab.grab(bbox=(x,y,x+w,y+h))
             assert image.size==(w,h) and len(image.getcolors(w*h))>100
-            image.save(out/("RC7-PC-Manager-"+key+".png"))
+            image.save(out/("RC8-PC-Manager-"+key+".png"))
             image.close()
         # At laptop/windowed sizes, every integration remains reachable through
         # the actual tab page's native scrollbars and keyboard focus.
@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix="BOER-Manager-Visual-") as profile:
         canvas.yview_moveto(0)
         manager.tabs.select(manager.pages["updates"]);root.update_idletasks();root.update();time.sleep(.2)
         x,y=root.winfo_rootx(),root.winfo_rooty();w,h=root.winfo_width(),root.winfo_height()
-        ImageGrab.grab(bbox=(x,y,x+w,y+h)).save(out/"RC7-PC-Manager-small.png")
+        ImageGrab.grab(bbox=(x,y,x+w,y+h)).save(out/"RC8-PC-Manager-small.png")
         manager.updates.close()
     finally:root.destroy()
 print("PASS PC Manager actual Overview, Screen, Updates views and rendered screenshots")

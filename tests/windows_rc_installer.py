@@ -143,7 +143,7 @@ try:
         if size()==(800,480):assert u.PostMessageW(hwnd,0x0100,0x78,0)
     wait_size((1000,628))
     time.sleep(.5)
-    raw,w,h=capture("RC7-Desktop-Workspace")
+    raw,w,h=capture("RC8-Desktop-Workspace")
     def rgb(x,y):
         p=(y*w+x)*4;return tuple(raw[p:p+3][::-1])
     assert rgb(3,3)==(16,16,22),rgb(3,3)
@@ -153,20 +153,20 @@ try:
     # unsent text; verify the actual framebuffer text region after each return.
     text="Keep my unsent draft"
     click(20+150,94+374)
-    blank,bw,bh=capture("RC7-Draft-Blank")
+    blank,bw,bh=capture("RC8-Draft-Blank")
     for char in text:assert u.PostMessageW(hwnd,0x0102,ord(char),0)
     time.sleep(.35)
-    typed,tw,th=capture("RC7-Draft-Typed")
+    typed,tw,th=capture("RC8-Draft-Typed")
     def draft_region(frame,width):
         return b"".join(frame[(y*width+56)*4:(y*width+205)*4] for y in range(188,232))
     assert draft_region(typed,tw)!=draft_region(blank,bw),"Actual editor shows typed draft"
     assert u.PostMessageW(hwnd,0x0100,0x71,0) # F2
     time.sleep(.4)
     click(910,190);click(20+150,94+374)
-    restored,rw,rh=capture("RC7-Draft-Restored")
+    restored,rw,rh=capture("RC8-Draft-Restored")
     assert draft_region(restored,rw)==draft_region(typed,tw),"F2 preserves rendered unsent draft"
     click(910,190);click(20+150,94+374)
-    restored,rw,rh=capture("RC7-Draft-Desk-Restored")
+    restored,rw,rh=capture("RC8-Draft-Desk-Restored")
     assert draft_region(restored,rw)==draft_region(typed,tw),"Desk shortcut preserves rendered unsent draft"
     print("PASS: actual Windows F2 and Desk sidebar preserve synthetic unsent chat draft",flush=True)
     for char in text:assert u.PostMessageW(hwnd,0x0102,8,0)
@@ -176,13 +176,13 @@ try:
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Window header drag target"
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+960,origin.y+28))==1,"Outer close hit"
     click(910,245) # actual Room creator shortcut, then ensure pixel content changed
-    room,_,_=capture("RC7-Desktop-Room-Creator")
+    room,_,_=capture("RC8-Desktop-Room-Creator")
     assert room!=raw,"Room creator shortcut redraws the real underlying panel"
     click(910,190) # Desk
     # Native Display menu changes real output size, persists its local preference,
     # and re-fits safely to the monitor instead of changing Windows resolution.
     click(910,400)
-    capture("RC7-Display-Settings")
+    capture("RC8-Display-Settings")
     click(959,187) # 125%
     time.sleep(.4)
     assert "Scale=125" in prefs_text(),"Selected output size persisted"
@@ -221,14 +221,14 @@ try:
     click(910,299) # Fullscreen button through actual native Display menu
     screen=(u.GetSystemMetrics(0),u.GetSystemMetrics(1))
     wait_size(screen)
-    full,fw,fh=capture("RC7-Fullscreen")
+    full,fw,fh=capture("RC8-Fullscreen")
     vx,vy,vw,vh=viewport(fw,fh)
     if vx:assert full[(fh//2*fw)*4:(fh//2*fw)*4+3]==b"\0\0\0","Fullscreen left letterbox should be black"
     if vy:assert full[(fw//2)*4:(fw//2)*4+3]==b"\0\0\0","Fullscreen top letterbox should be black"
     workspace_click(910,420) # Back from display menu
     workspace_click(910,245) # real Room entry at fullscreen scale
     verify_room_input()
-    capture("RC7-Fullscreen-Room")
+    capture("RC8-Fullscreen-Room")
     assert u.PostMessageW(hwnd,0x0100,0x1b,0) # Escape restores without canceling Room view
     assert u.PostMessageW(hwnd,0x0102,0x1b,0) # real TranslateMessage also sends WM_CHAR
     wait_size((1000,628))
@@ -240,7 +240,7 @@ try:
     for ww,hh in ((1920,1080),(2560,1440)):
         assert u.SetWindowPos(hwnd,0,0,0,ww,hh,0x0002|0x0004)
         wait_size((ww,hh))
-        large,_,_=capture(f"RC7-Desktop-{ww}x{hh}")
+        large,_,_=capture(f"RC8-Desktop-{ww}x{hh}")
         a,b,c,d=viewport(ww,hh)
         pixel=(b+10)*ww+a+10
         assert tuple(large[pixel*4:pixel*4+3][::-1])==(16,16,22),"Scaled chrome retains correct letterboxed viewport"
@@ -251,11 +251,11 @@ try:
     # User-accessible F10 sizes exercise the actual Windows scaled input surface.
     assert u.PostMessageW(hwnd,0x0100,0x79,0) # F10
     wait_size((850,533))
-    scaled,w,h=capture("RC7-Scaled-Workspace")
+    scaled,w,h=capture("RC8-Scaled-Workspace")
     assert tuple(scaled[((w-5)+3*w)*4:((w-5)+3*w)*4+3][::-1])==(16,16,22)
     def scaled_click(x,y):click(x*w//1000,y*h//628)
     scaled_click(910,245)
-    scaled_room,_,_=capture("RC7-Scaled-Room-Creator")
+    scaled_room,_,_=capture("RC8-Scaled-Room-Creator")
     assert scaled_room!=scaled
     # Native Add target is in panel-local coordinates, shifted by chrome offset.
     scaled_click(20+685,94+219)
@@ -265,7 +265,7 @@ try:
     assert room[:len(initial_room)]==initial_room,"Previously saved furniture must survive launch and real edit"
     assert len(room)==len(initial_room)+1,"Scaled Add must persist one actual furniture item"
     item=room[-1]
-    capture("RC7-Scaled-Room-Selected")
+    capture("RC8-Scaled-Room-Selected")
     # Test actual drag through scaled window coordinates; the new object is a bed.
     gx=20+24+item[1]*7//5
     gy=94+122+(item[2]-15)*7//5
@@ -294,13 +294,13 @@ try:
     click(910,190)
     click(910,442) # Compact view button
     wait_size((800,480))
-    capture("RC7-Compact-Panel")
+    capture("RC8-Compact-Panel")
     origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Compact header drag target"
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+340,origin.y+28))==1,"Compact close target"
     assert u.PostMessageW(hwnd,0x0100,0x79,0) # compact 85% persists on relaunch
     wait_size((680,408))
-    capture("RC7-Compact-Scaled")
+    capture("RC8-Compact-Scaled")
     click(340*680//800,28*408//480)
     proc.wait(timeout=20)
     assert "Workspace=0" in prefs_text() and "Scale=85" in prefs_text(),"Compact and output size persist for next launch"

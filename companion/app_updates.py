@@ -20,7 +20,7 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler
 
-CURRENT_VERSION = "0.39.0-rc.7"
+CURRENT_VERSION = "0.39.0-rc.8"
 API = "https://api.github.com/repos/Thatboer/Boer-Buddy/releases?per_page=100"
 RELEASES = "https://github.com/Thatboer/Boer-Buddy/releases"
 MAX_METADATA = 8 * 1024 * 1024
@@ -231,6 +231,28 @@ class Staged:
     state: str
 
 
+def _verify_release_identity(release):
+    """Reject forged, mismatched or downgraded records before any I/O."""
+    if not isinstance(release, Release):
+        raise UpdateError("No verifiable official installer is available.")
+    try:
+        key=version_key(release.version)
+        if key<=version_key(CURRENT_VERSION) or release.prerelease != (key[3]!=2):
+            raise UpdateError("No newer official installer is available.")
+        if not release.page.startswith(RELEASES+"/tag/"):
+            raise UpdateError("Untrusted release page")
+        tag=release.page[len(RELEASES+"/tag/"):]
+        if tag not in (release.version,"v"+release.version):
+            # Old build previews are never newer than the current RC.
+            raise UpdateError("Mismatched release tag")
+        expected_name=f"BOER-Buddy-Setup-v{release.version}.exe"
+        expected_url=f"{RELEASES}/download/{tag}/{expected_name}"
+        if release.name!=expected_name or release.url!=expected_url:
+            raise UpdateError("Mismatched official installer identity")
+    except (TypeError,AttributeError):
+        raise UpdateError("Invalid release identity") from None
+
+
 def stage_installer(release, folder, cancel, progress=lambda *_: None, *, opener=_open, verifier=signature_state):
     """Download into a unique private staging directory; never execute."""
     if (not isinstance(release, Release) or release.url is None or release.digest is None
@@ -239,6 +261,7 @@ def stage_installer(release, folder, cancel, progress=lambda *_: None, *, opener
             or not re.fullmatch(r"[0-9a-f]{64}", release.digest)
             or type(release.size) is not int or not 0 < release.size <= MAX_INSTALLER):
         raise UpdateError("No verifiable official installer is available.")
+    _verify_release_identity(release)
     deadline = time.monotonic() + DOWNLOAD_TIMEOUT
     _cancel(cancel, deadline)
     directory = Path(tempfile.mkdtemp(prefix="boer-buddy-", dir=folder))
@@ -286,6 +309,7 @@ def launch_verified(staged, cancel=None):
     """Revalidate on explicit click. Do not ask for elevation or bypass warnings."""
     if sys.platform != "win32" or store_install() or not isinstance(staged, Staged) or staged.state != "Trusted":
         raise UpdateError("This installer is not approved.")
+    _verify_release_identity(staged.release)
     path = staged.path
     if cancel is not None and cancel.is_set():
         raise Cancelled("Update cancelled.")
@@ -297,6 +321,9 @@ def launch_verified(staged, cancel=None):
         raise UpdateError("Staged installer changed.")
     if signature_state(path) != "Trusted":
         raise UpdateError("Windows publisher verification failed.")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream,"sha256").hexdigest()!=staged.release.digest:
+            raise UpdateError("Staged installer changed during verification.")
     # Windows' normal installer UI is still required, and SmartScreen remains active.
     if cancel is not None and cancel.is_set():
         raise Cancelled("Update cancelled.")

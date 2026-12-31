@@ -96,6 +96,7 @@ class Media:
         self.source = ""
         self.backend = ""
         self.native_media = None
+        self.native_artwork = None
         self.artwork_id = ""
         self.artwork_pixels = b""
         self.artwork_key = None
@@ -136,7 +137,7 @@ class Media:
             raw = bytes(actual)
             if len(raw) != size:
                 return
-            self.artwork_pixels = panel_artwork(raw)
+            self.artwork_pixels = panel_artwork(raw,self.native_artwork)
             self.artwork_id = hashlib.sha256(self.artwork_pixels).hexdigest()
         except Exception:
             # A broken, missing, or delayed thumbnail must never block media metadata or controls.
@@ -404,6 +405,8 @@ class Service:
         self.deck = DeckLayout()
         from room_bridge import RoomBridge
         self.room_editor = RoomBridge()
+        from embedded_updates import EmbeddedUpdates
+        self.updates = EmbeddedUpdates()
         from ai_providers import AIProviderBridge
         self.ai_providers = AIProviderBridge()
         from screen_awareness import ScreenAwareness
@@ -627,6 +630,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self.answer(400, {})
                 if not isinstance(doc, dict):
                     return self.answer(400, {})
+            if self.path.startswith("/updates/"):
+                # Desktop-only; never route update execution through paired LAN or USB.
+                if self.client_address[0] != "127.0.0.1" or self.server.server_address[0] != "127.0.0.1" or self.headers.get("Host") != f"127.0.0.1:{self.server.server_address[1]}":
+                    return self.answer(403,{})
+                if self.command=="GET" and self.path=="/updates/status":
+                    return self.answer(200,self.server.service.updates.snapshot())
+                if self.command=="POST" and self.path=="/updates/action":
+                    return self.answer(200,self.server.service.updates.action(doc))
+                return self.answer(404,{})
             bridge = self.server.service.bridge
             if bridge and (self.command, self.path) in bridge.routes:
                 return bridge.forward(self, doc)
@@ -727,6 +739,9 @@ if __name__ == "__main__":
         sample = warm_metrics(path).sample()
         if not {"cpu", "memory"} <= sample.keys():
             raise RuntimeError("Native core metrics incomplete")
+        from artwork import NativeArtwork,BYTE_COUNT
+        art=NativeArtwork(path)(bytes([255,0,0])*(220*220))
+        if art!=bytes([0,248])*(BYTE_COUNT//2):raise RuntimeError("Native artwork test failed")
         print("BOER Buddy native core: PASS; bundled integrity, ABI and metrics verified", flush=True)
         sys.exit(0)
     if args.voice_self_test or args.voice_bundle_self_test:
@@ -825,6 +840,7 @@ if __name__ == "__main__":
         except KeyboardInterrupt:
             pass
         finally:
+            service.updates.close()
             if service.usb:
                 service.usb.stop()
 

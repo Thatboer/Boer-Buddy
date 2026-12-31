@@ -622,7 +622,7 @@ class Manager:
     def build_screen(self):
         f = self.page_content["screen"]
         self.title(f, "Screen awareness")
-        self.text(f, "Off by default. Explicit captures require review and approval in Buddy. Only a locally hosted vision model may process the image.")
+        self.text(f, "Off by default. Explicit captures require review and approval in Buddy. Local vision needs a configured model. Offline text reading uses Windows itself, with no model or account.")
         from screen_awareness import load_config, save_config, local_vision_status
         try: cfg=load_config()
         except Exception: cfg={}
@@ -652,21 +652,22 @@ class Manager:
         row=self.row(f)
         self.ttk.Combobox(row,textvariable=target,values=("Primary","Active","All"),state="readonly",width=12).pack(side="left")
         self.btn(row,"Detailed review (3-sec capture)",lambda:self.detailed_screen_review(target.get().lower(),status))
+        self.btn(row,"Read text offline",lambda:self.detailed_screen_review(target.get().lower(),status,text_only=True))
 
-    def detailed_screen_review(self,target,status):
+    def detailed_screen_review(self,target,status,text_only=False):
         """Explicit, one-time reviewed desktop capture; no temporary files."""
-        from screen_awareness import DetailedReview, ScreenError, EXPIRES_IN, load_config
+        from screen_awareness import DetailedReview, LocalTextReview, ScreenError, EXPIRES_IN, load_config
         from io import BytesIO
         from PIL import Image, ImageTk
         if "screen-detail" in self.jobs or "screen-detail-answer" in self.jobs:
             return
-        if not load_config()["enabled"]:
+        if not text_only and not load_config()["enabled"]:
             status.set("Enable and save Screen awareness before capturing.")
             return
         if target not in ("primary","active","all"):
             return
         self.jobs.add("screen-detail")
-        review=DetailedReview()
+        review=LocalTextReview() if text_only else DetailedReview()
         status.set("Capturing the selected display in 3 seconds. Switch to the app you want to review.")
         self.root.withdraw()
         def begin():
@@ -686,8 +687,8 @@ class Manager:
             self.root.deiconify()
             window=self.tk.Toplevel(self.root)
             window.title("Review exact screen image • local only")
-            window.geometry("1050x720")
-            window.minsize(650,500)
+            window.geometry(f"{min(1050,max(1,window.winfo_screenwidth()-42))}x{min(720,max(1,window.winfo_screenheight()-64))}")
+            window.minsize(580,410)
             window.transient(self.root)
             self.text(window,"Selected display: "+target.capitalize()+". Scroll to review the exact image at native size. Nothing is sent until you approve; expires in 60 seconds.")
             frame=self.ttk.Frame(window);frame.pack(fill="both",expand=True)
@@ -703,11 +704,28 @@ class Manager:
             canvas.configure(scrollregion=(0,0,image.width,image.height))
             image.close()
             question=self.tk.StringVar(value="What is on my screen? Help me understand it.")
-            entry=self.ttk.Entry(window,textvariable=question);entry.pack(fill="x",padx=10,pady=6)
+            entry=self.ttk.Entry(window,textvariable=question)
+            if not text_only: entry.pack(fill="x",padx=10,pady=6)
             confirmed=self.tk.BooleanVar(value=False)
-            self.ttk.Checkbutton(window,text="I reviewed this exact image and approve sending it to my local model",variable=confirmed).pack(anchor="w",padx=10,pady=4)
+            self.ttk.Checkbutton(window,text=("I reviewed this image and approve local text recognition; no network or clipboard" if text_only else "I reviewed this exact image and approve sending it to my local model"),variable=confirmed).pack(anchor="w",padx=10,pady=4)
             result=self.tk.StringVar(value="Preview ready. No image sent.")
             self.ttk.Label(window,textvariable=result,wraplength=950).pack(fill="x",padx=10,pady=4)
+            # Keep text in the ephemeral review window; never put it in the
+            # assistant transcript, desktop status, clipboard or history.
+            if text_only:
+                text_view=self.tk.Text(frame,wrap="word",state="disabled",height=16)
+                text_scroll=self.ttk.Scrollbar(frame,orient="vertical",command=text_view.yview)
+                text_view.configure(yscrollcommand=text_scroll.set)
+                def show_text():
+                    if not active["value"]: return
+                    canvas.grid_remove();sx.grid_remove();sy.grid_remove()
+                    text_view.grid(row=0,column=0,sticky="nsew")
+                    text_scroll.grid(row=0,column=1,sticky="ns")
+                    text_view.configure(state="normal")
+                    text_view.delete("1.0","end")
+                    text_view.insert("1.0",result.get())
+                    text_view.configure(state="disabled")
+                    result.set("Local text recognition complete. Close to discard the result.")
             active={"value":True,"sent":False}
             def close():
                 if active["value"]:
@@ -716,6 +734,7 @@ class Manager:
                     review.clear()
                     canvas.delete("all")
                     canvas.photo=None
+                    result.set("")
                     window.destroy()
             def expire():
                 if active["value"] and not active["sent"]:
@@ -726,15 +745,15 @@ class Manager:
                     return
                 q=question.get().strip()
                 if not q or len(q)>1500 or not confirmed.get():
-                    result.set("Enter a question and explicitly approve the reviewed image.")
+                    result.set("Explicitly approve the reviewed image." if text_only else "Enter a question and explicitly approve the reviewed image.")
                     return
                 active["sent"]=True
                 # Remove the preview from the GUI immediately. DetailedReview
                 # consumes the JPEG before its one local model request.
                 canvas.delete("all");canvas.photo=None
                 entry.configure(state="disabled")
-                result.set("Asking your local model…")
-                status.set("Reviewed image submitted to the configured local model.")
+                result.set("Reading text on this PC…" if text_only else "Asking your local model…")
+                status.set("Reading reviewed text using Windows locally." if text_only else "Reviewed image submitted to the configured local model.")
                 def task():
                     try:
                         return review.ask(q,True)
@@ -742,14 +761,20 @@ class Manager:
                         return str(exc)
                     finally:
                         review.clear()
-                self.task("screen-detail-answer","Asking your local model…",task,result,lambda _ok:status.set("Detailed request finished; the preview was discarded."))
+                def finished(_ok):
+                    if not active["value"]:
+                        result.set("")
+                        return
+                    if text_only: show_text()
+                    status.set("Detailed request finished; the preview was discarded.")
+                self.task("screen-detail-answer","Reading text on this PC…" if text_only else "Asking your local model…",task,result,finished)
             controls=self.ttk.Frame(window);controls.pack(fill="x",padx=10,pady=6)
-            self.btn(controls,"Send reviewed image",send)
+            self.btn(controls,"Read reviewed text" if text_only else "Send reviewed image",send)
             self.btn(controls,"Discard / close",close)
             window.protocol("WM_DELETE_WINDOW",close)
             window.after(EXPIRES_IN*1000,expire)
             window.lift()
-            status.set("Detailed review opened. The local model has not received an image.")
+            status.set("Local text preview opened. Nothing has been recognized or sent." if text_only else "Detailed review opened. The local model has not received an image.")
         self.root.after(3000,begin)
 
 
@@ -872,7 +897,13 @@ def main():
         from PIL import Image
         from deck_layout import normalize
         from ai_providers import AIProviderBridge
-        from screen_awareness import ScreenAwareness
+        from screen_awareness import ScreenAwareness, local_screen_text, encode_detailed
+        from PIL import ImageDraw, ImageFont
+        import os
+        with Image.new("RGB",(1000,350),"white") as image:
+            font=ImageFont.truetype(os.path.join(os.environ["WINDIR"],"Fonts","arial.ttf"),64)
+            ImageDraw.Draw(image).text((30,80),"BOER BUDDY 2468",font=font,fill="black")
+            assert "BOER BUDDY 2468" in local_screen_text(encode_detailed(image)).upper()
         assert len(normalize(default_tiles()))==8 and Image.new("RGB",(8,8)).size==(8,8)
         assert tk.TkVersion>=8.6
         root=tk.Tk()

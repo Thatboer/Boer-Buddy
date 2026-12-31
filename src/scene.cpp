@@ -1181,13 +1181,30 @@ void animateWeather(uint32_t t,int atmosphere){
         }
     }
 }
+RoomEditor::Footprint animationBounds(bool wet,bool roomWet){
+    RoomEditor::Footprint b{wet?weatherX0:105,0,wet?weatherX1:270,132};
+    if(roomWet)for(int i=0;i<cachedLayout.count;i++){
+        if(cachedLayout.items[i].type!=8)continue;
+        auto pane=RoomEditor::footprint(cachedLayout.items[i]);
+        b.left=std::min(b.left,std::max(0,pane.left));
+        b.right=std::max(b.right,std::min(W,pane.right+1));
+        b.bottom=std::max(b.bottom,std::min(H,pane.bottom));
+    }
+    return b;
+}
 void live(uint32_t t, Mood state) {
     int ms=t%120000;
-    bool wet=!customRoom&&movingSky(roomBackground);
-    int left=wet?weatherX0:105,right=wet?weatherX1:270;
-    for(int y=0;y<132;y++)
+    bool wet=!customRoom&&movingSky(roomBackground),roomWet=customRoom&&RoomEditor::movingWeather(cachedLayout);
+    auto b=animationBounds(wet,roomWet);int left=b.left,right=b.right,height=b.bottom;
+    for(int y=0;y<height;y++)
         memcpy(work+y*W+left,base+y*W+left,(right-left)*sizeof(Pixel));
-    if(wet){animateWeather(t,roomBackground);if(clockVisible)digits(clockHour,clockMinute);}
+    if(wet)animateWeather(t,roomBackground);
+    if(roomWet)RoomEditor::windowWeather(cachedLayout,t,[](int x,int y,unsigned color,int alpha){
+        if(x<0||x>=W||y<0||y>=H)return;
+        Pixel p=work[y*W+x];C behind=((p&63488)<<8)|((p&2016)<<5)|((p&31)<<3);
+        dot(x,y,mix(behind,color,alpha));
+    });
+    if((wet||roomWet)&&clockVisible)digits(clockHour,clockMinute);
     // Auras occupy only the companion's bounded animated region. They're
     // behind the companion, preserving faces, skin UVs and mood indicators.
     switch(requestedDecor[DeskDecor::Aura]){
@@ -1210,9 +1227,9 @@ void live(uint32_t t, Mood state) {
         int u=ms/160%10;
         dot(115+k*6+int(1.7*sinf((i+u)*.7f)),103-i-u/3,0xd9b3ef);
     }
-    if(character==3&&textureHeight){skinMarks(ms,state);presenceMarks(ms,state);expand(left,0,right,132);paintSkin(screen,2,ms,state);return;}
+    if(character==3&&textureHeight){skinMarks(ms,state);presenceMarks(ms,state);expand(left,0,right,height);paintSkin(screen,2,ms,state);return;}
     assistant(ms,state);
-    expand(left,0,right,132);
+    expand(left,0,right,height);
 }
 } // namespace
 void setPresence(Presence::Frame frame){presence=frame;}
@@ -1330,16 +1347,17 @@ const lv_image_dsc_t* portrait(int selected) {
     lv_image_cache_drop(&card);
     return &card;
 }
-void animate(lv_obj_t* view, uint32_t ms, Mood state) {
+void animate(lv_obj_t* view, uint32_t ms, Mood state,bool full) {
     if (!screen || !view)
         return;
     live(ms, state);
     lv_area_t area;
     lv_obj_get_coords(view, &area);
-    bool wet=!customRoom&&movingSky(roomBackground);
-    area.x2=area.x1+(wet?weatherX1*2-1:539);
-    area.x1+=wet?weatherX0*2:210;
-    area.y2 = area.y1 + 263;
+    if(full){lv_obj_invalidate(view);return;}
+    auto b=animationBounds(!customRoom&&movingSky(roomBackground),customRoom&&RoomEditor::movingWeather(cachedLayout));
+    area.x2=area.x1+b.right*2-1;
+    area.x1+=b.left*2;
+    area.y2=area.y1+b.bottom*2-1;
     lv_obj_invalidate_area(view, &area);
 }
 } // namespace Scene

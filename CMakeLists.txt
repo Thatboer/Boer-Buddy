@@ -28,3 +28,12 @@ endif()
 target_link_libraries(BoerAI PRIVATE lvgl)
 target_include_directories(BoerAI PRIVATE vendor/ArduinoJson/src)
 
+
+# Version is shared with the packaged PC updater; refuse a stale helper rather
+# than mistake its version for the desktop installation.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/companion/app_updates.py" BOER_VERSION_LINE REGEX "^CURRENT_VERSION = ")
+string(REGEX MATCH "[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z]+\\.[0-9]+)?" BOER_APP_VERSION "${BOER_VERSION_LINE}")
+if(NOT BOER_APP_VERSION)
+    message(FATAL_ERROR "BOER Buddy version is missing")
+endif()
+target_compile_definitions(BoerAI PRIVATE BOER_APP_VERSION="${BOER_APP_VERSION}")

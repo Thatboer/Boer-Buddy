@@ -122,3 +122,7 @@ captures. A disabled or malformed configuration rejects capture by design.
   accepts local requests, not a cloud provider.
 
 The tests use synthetic images and loopback fake model responses, plus a generated test window on Windows runners. Actual local model recognition and physical CrowPanel review still require the user’s equipment.
+
+
+## Read text offline (Windows PC Manager)
+Choose Primary, Active or All, select **Read text offline**, then switch to the desired app during the three-second countdown. Review the exact high-detail image, approve local text recognition and click **Read reviewed text**. This uses the installed Windows OCR language, not a model server, account, network connection or cloud provider. The one-time action does not enable automatic capture or paired-panel screen awareness. Text appears in the review window only, is capped and discarded on close; no image or response is added to Buddy's conversation, saved or automatically copied. Capture expires after 60 seconds and is consumed on approval. OCR reads text and does not understand images or answer reasoning questions; keep using the existing explicitly reviewed local vision model for those.

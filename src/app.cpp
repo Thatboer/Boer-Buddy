@@ -36,11 +36,11 @@ enum Page {
     Saver,
     Appearance,
     Backends,
-    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices, DeskDecorPage, RoomEditorPage
+    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices, DeskDecorPage, RoomEditorPage, UpdatesPage
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices", "Desk details", "Room creator"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices", "Desk details", "Room creator","Updates"};
 const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog", "Honey Bear", "Night Owl", "Pearl Bunny", "Indigo Penguin", "Ember Red Panda", "Ocean Turtle"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
@@ -59,7 +59,7 @@ uint32_t roomDragPaint=0;
 RoomEditor::Layout roomDragExpected{},roomDragOriginal{};
 int roomDragSlot=-1;
 void finishRoomDrag(bool repaint);
-Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr;
+Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr,roomWeatherArt=nullptr;
 Obj dialTicks[64]{};bool dialHeld=false;int dialStartX=0,dialSteps=0,dialPhase=0,weatherScroll=0;
 Obj focusProgress=nullptr,focusDial=nullptr,focusMinutes=nullptr,focusStatus=nullptr;
 #ifndef ARDUINO
@@ -79,6 +79,7 @@ int skinAutoAttempts=0;
 bool skinAutoLinked=false;
 #endif
 int scrubStart=0;
+unsigned updatesPoll=0;bool updatesPreview=false,updatesConfirm=false;
 Obj deskClockHour=nullptr,deskClockMinute=nullptr,deskClockShadow=nullptr,deskDateShadow=nullptr,deskContextLabel=nullptr;
 Obj saverDigits[4][7]{}, saverDate=nullptr,saverInfo=nullptr,saverText=nullptr,saverHour=nullptr,saverMinute=nullptr;
 unsigned lastTouch = 0, lastFrame = 0, lastSec = 0, frames = 0, fps = 0;
@@ -173,6 +174,13 @@ void go(Page p) {
         else ai.notify("PC link missing: extract the full ZIP");
     }
 #endif
+    if(p==UpdatesPage){
+        updatesPreview=false;updatesConfirm=false;updatesPoll=lv_tick_get();
+#ifdef _WIN32
+        Device::startCompanion();
+#endif
+        ai.updateAction();
+    }
     if(p==VoiceChoices){voiceCandidate=-1;voiceRetries=3;voiceRetryAt=lv_tick_get()+1500u;ai.loadVoicePreferences();}
     dirty = true;
     lastTouch = lv_tick_get();
@@ -825,10 +833,50 @@ void row(int i, string name, string value, Fn fn, Color color = violet) {
     icon(o, 708, 13, Icon::right, dim);
     bind(o, std::move(fn));
 }
+void updatesPage(){
+    title("Updates",SettingsPage,true);
+    auto card=rect(root,24,65,752,100,panel,14);outline(card,stroke);
+    label(card,16,9,720,"Installed version: "+(ai.updatesCurrent.empty()?string("Connecting..."):ai.updatesCurrent),18);
+    label(card,16,34,720,"Latest: "+(ai.updatesLatest.empty()?string("Not checked"):ai.updatesLatest+" ("+ai.updatesChannel+")"),16,dim);
+    label(card,16,60,720,ai.updatesMessage.empty()?"Connecting to local PC helper...":ai.updatesMessage,14,fg,LV_TEXT_ALIGN_LEFT,true);
+    if(ai.updatesPhase=="mismatch"){
+        label(root,24,191,752,"Restart Buddy with its matching PC helper.",18);
+        return;
+    }
+    if(ai.updatesPhase=="store"){
+        label(root,24,191,752,"Open Microsoft Store > Library > Get updates.",18);
+        return;
+    }
+    button(root,24,176,236,44,updatesPreview?"Channel: Preview / RC":"Channel: Stable",[]{
+        if(ai.updatesPending||ai.updatesBusy)return;
+        updatesPreview=!updatesPreview;updatesConfirm=false;dirty=true;
+    },soft,Icon::settings);
+    button(root,272,176,244,44,"Check for updates",[]{
+        if(ai.updatesBusy||ai.updatesPending)return;updatesConfirm=false;
+        ai.updateAction("check",updatesPreview?"rc":"stable");
+    },ai.updatesBusy?soft:accent,Icon::right);
+    button(root,528,176,248,44,"Cancel operation",[]{
+        if(ai.updatesBusy&&!ai.updatesPending)ai.updateAction("cancel",ai.updatesChannel);
+        updatesConfirm=false;
+    },soft,Icon::close);
+    auto rail=rect(root,24,231,752,12,soft,6);
+    if(ai.updatesProgress>0)rect(rail,0,0,752*ai.updatesProgress/100,12,accent,6);
+    auto notes=rect(root,24,253,752,94,panel,12);
+    lv_obj_add_flag(notes,LV_OBJ_FLAG_SCROLLABLE);
+    label(notes,12,8,728,ai.updatesNotes.empty()?"Release notes appear here after checking.":ai.updatesNotes,14,dim,LV_TEXT_ALIGN_LEFT,true);
+    if(updatesConfirm&&ai.updatesInstall){
+        label(root,24,353,752,"Keep a backup. Windows installer prompts remain required.",14,dim);
+        button(root,24,378,370,42,"Confirm trusted install",[]{updatesConfirm=false;ai.updateAction("install",ai.updatesChannel);dirty=true;},accent,Icon::right);
+        button(root,406,378,370,42,"Go back",[]{updatesConfirm=false;dirty=true;},soft,Icon::close);
+    }else{
+        button(root,24,360,370,48,"Verify installer",[]{if(ai.updatesVerify&&!ai.updatesPending&&ai.updatesChannel==(updatesPreview?"rc":"stable"))ai.updateAction("verify",ai.updatesChannel);},ai.updatesVerify&&ai.updatesChannel==(updatesPreview?"rc":"stable")?accent:soft,Icon::monitor);
+        button(root,406,360,370,48,"Install verified update",[]{if(ai.updatesInstall&&!ai.updatesPending&&ai.updatesChannel==(updatesPreview?"rc":"stable")){updatesConfirm=true;dirty=true;}},ai.updatesInstall&&ai.updatesChannel==(updatesPreview?"rc":"stable")?accent:soft,Icon::right);
+    }
+}
 void settings() {
     title("Settings", Desk, true);
 #ifdef _WIN32
-    button(root,270,68,208,46,"Updates",[]{if(!Device::openIntegrations(false,true))ai.notify("PC manager missing");},panel,Icon::settings);
+    button(root,270,68,208,46,"Updates",[]{go(UpdatesPage);},panel,Icon::settings);
 #elif defined(ARDUINO)
     label(root,270,83,208,"Updates on paired PC",16,dim,LV_TEXT_ALIGN_CENTER);
 #endif
@@ -1505,11 +1553,12 @@ void roomEditor(){
     if(roomPresetOpen){
         button(root,22,67,48,48,"",[]{roomPresetOpen=false;refresh();},panel,Icon::back);
         label(root,86,76,370,"Room layouts",24);
-        auto candidate=RoomEditor::preset(roomPresetPick);
+        auto candidate=RoomEditor::preset(roomPresetPick);candidate.weather=activeRoom().weather;
         Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
         Scene::setCustomRoom(true,candidate);
         auto canvas=rect(root,24,122,560,196,0x1e1830,0);
-        auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(0,Mood::Idle,12,0,false));
+        auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(lv_tick_get(),Mood::Idle,12,0,false));
+        if(RoomEditor::movingWeather(candidate))roomWeatherArt=image;
         lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
         for(int i=0;i<RoomEditor::presetCount;i++)
             button(root,594,122+i*33,182,30,RoomEditor::presetNames[i],[i]{roomPresetPick=i;refresh();},roomPresetPick==i?accent:panel,nullptr,fg,14);
@@ -1520,7 +1569,7 @@ void roomEditor(){
             roomPresetOpen=false;roomSelected=-1;roomMoving=false;refresh();
         },panel);
         button(root,404,348,372,40,"Replace Room "+to_string(cfg.roomSlot+1),[]{
-            auto next=RoomEditor::preset(roomPresetPick);
+            auto next=RoomEditor::preset(roomPresetPick);next.weather=activeRoom().weather;
             if(activeRoom()!=next){roomChange();activeRoom()=next;roomSave();}
             roomPresetOpen=false;roomSelected=-1;roomMoving=false;refresh();
         },accent);
@@ -1548,7 +1597,8 @@ void roomEditor(){
     Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
     Scene::setCustomRoom(true,room);
     auto canvas=rect(root,24,122,560,196,0x1e1830,0);
-    auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(0,Mood::Idle,12,0,false));
+    auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(lv_tick_get(),Mood::Idle,12,0,false));
+    if(RoomEditor::movingWeather(room))roomWeatherArt=image;
     lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
     lv_obj_clear_flag(image,LV_OBJ_FLAG_CLICKABLE);
     if(roomSelected>=room.count)roomSelected=-1;
@@ -1593,7 +1643,7 @@ void roomEditor(){
         uint32_t now=lv_tick_get();
         if(!roomDragPaint||now-roomDragPaint>=34u){
             Scene::setCustomRoom(true,room);
-            const auto* scene=Scene::render(0,Mood::Idle,12,0,false);
+            const auto* scene=Scene::render(now,Mood::Idle,12,0,false);
             if(scene){lv_image_cache_drop(scene);lv_image_set_src(image,scene);}
             lv_obj_invalidate(image);selection();roomDragPaint=now;
         }
@@ -1620,7 +1670,11 @@ void roomEditor(){
     button(root,594,284,182,34,string("Floor: ")+RoomEditor::floors[room.floor],[]{roomChange();activeRoom().floor=(activeRoom().floor+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
     auto selected=roomSelected>=0;
     string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - drag to move, or tap Next":room.count?"Tap furniture to select, then drag or edit":"Choose furniture from the catalog, then tap Add";
-    label(root,24,323,752,status,14,roomMoving?0xf0cc87:dim);
+    label(root,24,323,560,status,14,roomMoving?0xf0cc87:dim);
+    button(root,594,320,182,27,string("Window: ")+RoomEditor::weatherNames[room.weather],[]{
+        roomChange();auto& r=activeRoom();r.weather=(r.weather+1)%RoomEditor::weatherModes;roomSave();
+        if(r.weather&&!RoomEditor::movingWeather(r))ai.notify("Add a Window to see weather");
+    },room.weather?soft:panel,nullptr,fg,14);
     const int y=348,h=40;
     auto change=[selected](int action){
         if(!selected||roomSelected<0||roomSelected>=activeRoom().count||(action==2&&roomSelected+1>=activeRoom().count))return;
@@ -1823,7 +1877,7 @@ void draw() {
     if(gallery&&current==Appearance) avatarScroll=lv_obj_get_scroll_y(gallery);
     if(weatherList&&current==RoomStyle)weatherScroll=lv_obj_get_scroll_y(weatherList);
     root = reset();
-    gallery=volumeSlider=weatherList=nullptr;
+    gallery=volumeSlider=weatherList=roomWeatherArt=nullptr;
     focusProgress=focusDial=focusMinutes=focusStatus=nullptr;dialHeld=false;
     deskClockHour=deskClockMinute=deskClockShadow=deskDateShadow=deskContextLabel=nullptr;
     dirty = false;
@@ -1900,6 +1954,7 @@ void draw() {
         case DeskClockStyle:deskClockStyle();break;
         case DeskDecorPage:deskDecor();break;
         case RoomEditorPage:roomEditor();break;
+        case UpdatesPage:updatesPage();break;
         case RoomStyle:roomStyle();break;
         case SaverStyle:saverStyle();break;
         case ChimeSettings:chimeSettings();break;
@@ -2015,6 +2070,9 @@ void tick() {
         ++skinAutoAttempts;skinAutoAt=now+10000u;ai.requestSkin();
     }
 #endif
+    if(current==UpdatesPage&&int32_t(now-updatesPoll)>=0&&!ai.updatesPending){
+        updatesPoll=now+1500u;ai.updateAction();
+    }
     if(current==VoiceChoices&&!ai.voicePrefsPending&&!ai.voicePrefsReady&&voiceRetries>0&&int32_t(now-voiceRetryAt)>=0){
         --voiceRetries;voiceRetryAt=now+1800u;ai.loadVoicePreferences();
     }
@@ -2100,6 +2158,9 @@ void tick() {
         lv_obj_invalidate(mini);
         lastFrame = now;
     }
+    if(roomWeatherArt&&!roomDragActive&&now-lastFrame>=100u){
+        Scene::animate(roomWeatherArt,now,Mood::Idle,true);lastFrame=now;
+    }
     if (art && now - lastFrame >= 50) {
         Scene::animate(art, now, sceneMood());
         lastFrame = now;
@@ -2125,7 +2186,7 @@ void roomFixtureApply(const std::string& layout){
 #endif
 #ifndef ARDUINO
 void desktopShortcut(int action) {
-    if(action!=1&&action!=2)return;
+    if(action!=1&&action!=2&&action!=3)return;
     activity();wake();
     // Reentering the same room must not reset Undo, current selection, an
     // in-progress placement or the layout preview. F2 and the sidebar share
@@ -2139,7 +2200,8 @@ void desktopShortcut(int action) {
         else if(!initial.empty())draft=initial;
     }
     if(action==1)go(Desk);
-    else beginRoomEdit();
+    else if(action==2)beginRoomEdit();
+    else go(UpdatesPage);
 }
 #endif
 #ifdef _WIN32

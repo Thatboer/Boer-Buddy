@@ -19,10 +19,16 @@ def integer(x, lo, hi):
     return type(x) is int and lo <= x <= hi
 
 def validate(layout):
-    if type(layout) is not dict or set(layout) != {"roomSchema","customRoom","roomSlot","rooms"}:
+    if type(layout) is not dict or not integer(layout.get("roomSchema"),1,2):
         raise ValueError("Room schema")
-    if not integer(layout["roomSchema"],1,1) or type(layout["customRoom"]) is not bool or not integer(layout["roomSlot"],0,2):
+    schema=layout["roomSchema"]
+    fields={"roomSchema","customRoom","roomSlot","rooms"}
+    if schema==2:
+        fields.add("roomWeather")
+    if set(layout)!=fields or type(layout["customRoom"]) is not bool or not integer(layout["roomSlot"],0,2):
         raise ValueError("Room fields")
+    if schema==2 and (type(layout["roomWeather"]) is not list or len(layout["roomWeather"])!=3 or not all(integer(w,0,5) for w in layout["roomWeather"])):
+        raise ValueError("Room weather")
     rooms = layout["rooms"]
     if type(rooms) is not list or len(rooms) != 3:
         raise ValueError("Three layouts required")
@@ -107,14 +113,18 @@ class RoomBridge:
         with self.lock:
             if not self.authorized(key):
                 raise PermissionError()
-            return {"layout":self.current}
+            return {"layout":self.current,"roomWeatherSupported":True}
     def authorized(self, key):
         return time.monotonic() < self.expiry and auth(key,self.browser_key)
     def queue(self, key, body):
         with self.lock:
             if not self.authorized(key) or self.pending is not None:
                 raise PermissionError()
-            self.pending = validate(body)
+            candidate=validate(body)
+            # Don't let an old website clear weather it cannot represent.
+            if self.current["roomSchema"]==2 and candidate["roomSchema"]==1:
+                raise ValueError("Use the updated Room Studio for weather-enabled rooms")
+            self.pending = candidate
             self.browser_key = ""  # one-shot, no second update/read after queue
             return {"queued":True}
 
