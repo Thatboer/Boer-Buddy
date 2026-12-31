@@ -28,7 +28,7 @@ class PackagedCoreTests(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.info), encoding="utf-8")
 
     def test_good(self):
-        self.assertEqual(verified_library(self.root), self.library)
+        self.assertEqual(verified_library(self.root), self.library.resolve(strict=True))
 
     def test_tampered(self):
         self.library.write_bytes(b"changed")
