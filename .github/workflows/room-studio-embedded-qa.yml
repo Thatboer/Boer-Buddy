@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install 'playwright>=1.51,<2'
+      - run: pip install 'playwright>=1.51,<2' Pillow
       - run: python -m playwright install --with-deps chromium
       - name: Repeated desktop homepage and direct editor regression
         run: |
@@ -80,10 +80,24 @@ jobs:
                           frame.locator('#objects button').nth(5).click()
                           expect(frame.locator('#object-title')).to_have_text('Desktop PC')
                           dimensions(page)
+                          assert page.locator('#roomStudioFrame').evaluate("""f=>{const d=f.contentDocument,p=d.querySelector('#objects').getBoundingClientRect(),r=d.querySelector('#objects button[aria-pressed=true]').getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1}"""), 'selected layer must remain visible'
                           frame.locator('#save').click();expect(frame.locator('#status')).to_contain_text('Saved in this browser')
                           exported(sample,page,frame)
                           if cycle==1:
-                              page.locator('#room-studio-editor').screenshot(path=str(out/f'embedded-{w}.png'))
+                              # Actual viewport at the homepage anchor, with normal sticky navigation.
+                              page.locator('#room-studio-editor').evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
+                              top=page.locator('header.topbar').bounding_box()
+                              section=page.locator('#room-studio-editor').bounding_box()
+                              assert section['y']>=top['y']+top['height']-1,(top,section)
+                              page.screenshot(path=str(out/f'embedded-viewport-{w}.png'))
+                              # Full editor crop from actual full-page render at top; avoids sticky
+                              # browser navigation overlays from element-screenshot auto scrolling.
+                              page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
+                              box=page.locator('#room-studio-editor').bounding_box()
+                              from PIL import Image
+                              import io
+                              im=Image.open(io.BytesIO(page.screenshot(full_page=True)))
+                              im.crop((round(box['x']),round(box['y']),round(box['x']+box['width']),round(box['y']+box['height']))).save(out/f'embedded-full-{w}.png')
                           # Dedicated full-window route retains the editor layout via same-origin storage.
                           frame.locator('#fullEditor').click();expect(page).to_have_url(base+'room-studio/')
                           expect(page.locator('#count')).to_have_text('9 / 10 objects')
