@@ -505,7 +505,7 @@ void Assistant::openRoomEditor(){
 }
 void Assistant::updateAction(const string& action,const string& channel){
 #ifdef _WIN32
-    if(updatesPending)return;
+    if(updatesPending){if(action=="cancel")updatesCancelQueued=true;return;}
     string body;
     if(!action.empty()){JsonDocument d;d["action"]=action;d["channel"]=channel;serializeJson(d,body);}
     updatesPending=submit({Updates,++updatesId,pcBase(cfg)+(action.empty()?"/updates/status":"/updates/action"),body});
@@ -519,10 +519,11 @@ void Assistant::handle(Event e) {
     if(e.kind==Updates){
         if(!updatesPending||e.id!=updatesId)return;
         updatesPending=false;
+        bool cancelQueued=updatesCancelQueued;updatesCancelQueued=false;
         JsonDocument d;
         if(e.status!=200||e.data.size()>12000||deserializeJson(d,e.data)){
             updatesMessage="PC helper unavailable or incompatible. Retry.";
-            updatesBusy=updatesVerify=updatesInstall=false;changed=true;return;
+            updatesBusy=updatesVerify=updatesInstall=false;changed=true;if(cancelQueued)updateAction("cancel",updatesChannel);return;
         }
         auto prev=updatesMessage, oldPhase=updatesPhase, oldLatest=updatesLatest,oldCurrent=updatesCurrent,oldNotes=updatesNotes,oldChannel=updatesChannel;
         auto oldProgress=updatesProgress;auto wasBusy=updatesBusy,wasVerify=updatesVerify,wasInstall=updatesInstall;
@@ -538,6 +539,7 @@ void Assistant::handle(Event e) {
         updatesPhase=d["phase"]|"";updatesChannel=d["channel"]|"stable";
         updatesProgress=std::clamp(d["progress"]|0,0,100);
         updatesBusy=d["busy"]|false;updatesVerify=d["verify"]|false;updatesInstall=d["install"]|false;
+        if(cancelQueued)updateAction("cancel",updatesChannel);
         if(prev!=updatesMessage||oldPhase!=updatesPhase||oldLatest!=updatesLatest||oldCurrent!=updatesCurrent||oldNotes!=updatesNotes||oldChannel!=updatesChannel||oldProgress!=updatesProgress||wasBusy!=updatesBusy||wasVerify!=updatesVerify||wasInstall!=updatesInstall)changed=true;
         return;
     }

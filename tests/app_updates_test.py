@@ -82,7 +82,7 @@ class Updates(unittest.TestCase):
     def test_hash_validation_and_unsigned_discard(self):
         release = u.select_release([item()])[1]
         ev = threading.Event()
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory() as root, patch.object(u,"PUBLISHER_CERT_SHA256",frozenset({"a"*64})):
             progress = []
             result = u.stage_installer(release, root, ev,
                         lambda *x:progress.append(x),
@@ -105,13 +105,38 @@ class Updates(unittest.TestCase):
     def test_mismatched_release_identity_blocked_before_download(self):
         from dataclasses import replace
         release=u.select_release([item()])[1]
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory() as root,patch.object(u,"PUBLISHER_CERT_SHA256",frozenset({"a"*64})):
             for bad in (replace(release,url=u.RELEASES+"/download/v0.40.0/other.exe"),
                         replace(release,version="0.38.0"),replace(release,prerelease=True),
                         replace(release,page=u.RELEASES+"/tag/v0.40.1")):
                 with self.assertRaises(u.UpdateError):
                     u.stage_installer(bad,root,threading.Event(),opener=lambda _:self.fail("Network attempted"))
             self.assertEqual(list(Path(root).iterdir()),[])
+    def test_no_publisher_policy_no_download(self):
+        release=u.select_release([item()])[1]
+        with tempfile.TemporaryDirectory() as root,patch.object(u,"PUBLISHER_CERT_SHA256",frozenset()):
+            with self.assertRaisesRegex(u.UpdateError,"Publisher signing"):
+                u.stage_installer(release,root,threading.Event(),opener=lambda _:self.fail("Network attempted"))
+            self.assertEqual(list(Path(root).iterdir()),[])
+    def test_stale_cleanup_only_dedicated_exact_single_files(self):
+        import os,time
+        with tempfile.TemporaryDirectory() as root:
+            folder=Path(root)
+            def stage(name,filename,old):
+                d=folder/name;d.mkdir();f=d/filename;f.write_bytes(DATA)
+                if old:
+                    timestamp=time.time()-90000
+                    os.utime(f,(timestamp,timestamp));os.utime(d,(timestamp,timestamp))
+                return d
+            old=stage("boer-buddy-aaaaaaaa","BOER-Buddy-Setup-v0.40.0.exe.partial",True)
+            new=stage("boer-buddy-bbbbbbbb","BOER-Buddy-Setup-v0.40.0.exe.partial",False)
+            unrelated=stage("boer-buddy-cccccccc","important.txt",True)
+            different=stage("unrelated-folder","BOER-Buddy-Setup-v0.40.0.exe.partial",True)
+            multifile=stage("boer-buddy-dddddddd","BOER-Buddy-Setup-v0.40.0.exe.partial",True)
+            (multifile/"keep.txt").write_text("keep")
+            with patch.object(u,"staging_folder",return_value=folder):u.cleanup_stale_staging()
+            self.assertFalse(old.exists())
+            for d in (new,unrelated,different,multifile):self.assertTrue(d.exists())
     def test_fail_closed_signing_policy_and_no_unsigned_launch(self):
         self.assertNotEqual(u.classify_signature({"status":"Valid","fingerprint":"a"*64}),"Trusted")
         with patch.object(u,"PUBLISHER_CERT_SHA256",frozenset({"a"*64})):

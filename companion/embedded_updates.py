@@ -3,7 +3,8 @@ import shutil
 import tempfile
 import threading
 from app_updates import (CURRENT_VERSION, UpdateError, Cancelled, check_release,
-                         stage_installer, launch_verified, store_install)
+                         stage_installer, launch_verified, store_install, publisher_ready,
+                         staging_folder, cleanup_stale_staging)
 
 class EmbeddedUpdates:
     def __init__(self):
@@ -17,6 +18,8 @@ class EmbeddedUpdates:
         self.message="Choose Check for updates. Nothing downloads automatically."
         self.progress=0
         self.closed=False
+        self.worker=None
+        cleanup_stale_staging()
 
     def _discard(self):
         if self.staged and self.staged.state=="Trusted" and not self.opened:
@@ -33,7 +36,7 @@ class EmbeddedUpdates:
                         latest=self.release.version if self.release else "",
                         notes=self.release.notes[:1600] if self.release else "",
                         progress=self.progress,busy=self.busy,
-                        verify=bool(not managed and not self.busy and self.phase in ("available","error-download") and self.release and self.release.url),
+                        verify=bool(not managed and not self.busy and self.phase in ("available","error-download") and self.release and self.release.url and publisher_ready()),
                         install=bool(not managed and not self.busy and self.staged and self.staged.state=="Trusted" and not self.opened))
 
     def action(self, body):
@@ -47,6 +50,8 @@ class EmbeddedUpdates:
                 return self.snapshot()
             if action=="cancel":
                 if self.busy:self.cancel.set()
+                elif self.staged and not self.opened:
+                    self._discard();self.phase="cancelled";self.message="Update cancelled."
                 return self.snapshot()
             if self.busy:return self.snapshot()
             if action=="check":
@@ -69,7 +74,8 @@ class EmbeddedUpdates:
             else: return self.snapshot()
             self.busy=True
             self.cancel=threading.Event()
-            threading.Thread(target=self._work,args=(action,self.cancel),daemon=True).start()
+            self.worker=threading.Thread(target=self._work,args=(action,self.cancel),daemon=True)
+            self.worker.start()
             return self.snapshot()
 
     def _progress(self, done, total):
@@ -85,9 +91,9 @@ class EmbeddedUpdates:
                     self.phase=phase
                     self.message={"not-published":"No final releases published in this channel yet.",
                         "up-to-date":"No newer release available.",
-                        "available":"New version available. Verify installer before installation." if release and release.url else "No verifiable Windows installer is available."}[phase]
+                        "available":("Publisher signing is not configured. No installer downloaded." if not publisher_ready() else "New version available. Verify installer before installation.") if release and release.url else "No verifiable Windows installer is available."}[phase]
             elif action=="verify":
-                staged=stage_installer(self.release,tempfile.gettempdir(),cancel,self._progress)
+                staged=stage_installer(self.release,staging_folder(),cancel,self._progress)
                 with self.lock:
                     self.staged=staged
                     self.phase="verified" if staged.state=="Trusted" else "blocked"
@@ -118,4 +124,7 @@ class EmbeddedUpdates:
         with self.lock:
             self.closed=True
             self.cancel.set()
+            worker=self.worker
             if not self.busy:self._discard()
+        if worker and worker is not threading.current_thread():
+            worker.join(timeout=2) # bounded; stale partials swept on next startup

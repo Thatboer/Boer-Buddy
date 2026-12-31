@@ -213,13 +213,17 @@ def signature_state(path):
     return classify_signature(record)
 
 
+def publisher_ready():
+    return bool(PUBLISHER_CERT_SHA256) and all(re.fullmatch(r"[0-9a-f]{64}",pin) for pin in PUBLISHER_CERT_SHA256)
+
+
 def classify_signature(record):
     if not isinstance(record, dict):
         return "Invalid Windows signature result."
     if record.get("status") != "Valid":
         return "Installer is unsigned or Windows does not trust its signature."
     fingerprint = str(record.get("fingerprint", "")).lower()
-    if not PUBLISHER_CERT_SHA256 or fingerprint not in PUBLISHER_CERT_SHA256:
+    if not publisher_ready() or fingerprint not in PUBLISHER_CERT_SHA256:
         return "Publisher is not approved for BOER Buddy updates."
     return "Trusted"
 
@@ -262,6 +266,8 @@ def stage_installer(release, folder, cancel, progress=lambda *_: None, *, opener
             or type(release.size) is not int or not 0 < release.size <= MAX_INSTALLER):
         raise UpdateError("No verifiable official installer is available.")
     _verify_release_identity(release)
+    if not publisher_ready():
+        raise UpdateError("Publisher signing is not configured. No installer downloaded.")
     deadline = time.monotonic() + DOWNLOAD_TIMEOUT
     _cancel(cancel, deadline)
     directory = Path(tempfile.mkdtemp(prefix="boer-buddy-", dir=folder))
@@ -285,6 +291,9 @@ def stage_installer(release, folder, cancel, progress=lambda *_: None, *, opener
         _cancel(cancel, deadline)
         if total != release.size or digest.hexdigest() != release.digest:
             raise UpdateError("Installer SHA-256 or size mismatch. Download discarded.")
+        if sys.platform == "win32":
+            with open(str(partial) + ":Zone.Identifier", "w", encoding="ascii") as zone:
+                zone.write("[ZoneTransfer]\r\nZoneId=3\r\n")
         os.replace(partial, final)
         state = verifier(final)
         _cancel(cancel, deadline)
@@ -293,10 +302,6 @@ def stage_installer(release, folder, cancel, progress=lambda *_: None, *, opener
             final.unlink()
             directory.rmdir()
             return Staged(release, final, state)
-        if sys.platform == "win32":
-            # Preserve the internet-zone mark for Windows attachment scanning.
-            with open(str(final) + ":Zone.Identifier", "w", encoding="ascii") as zone:
-                zone.write("[ZoneTransfer]\r\nZoneId=3\r\n")
         return Staged(release, final, state)
     except BaseException:
         partial.unlink(missing_ok=True)
@@ -328,3 +333,40 @@ def launch_verified(staged, cancel=None):
     if cancel is not None and cancel.is_set():
         raise Cancelled("Update cancelled.")
     return os.startfile(str(path))
+
+
+def staging_folder(create=True):
+    """Dedicated per-user temporary staging root. Never sweep the general temp directory."""
+    folder=Path(tempfile.gettempdir())/"BOER-Buddy-update-staging-v1"
+    if create:folder.mkdir(exist_ok=True)
+    if not folder.exists():return folder
+    info=folder.lstat()
+    if folder.is_symlink() or getattr(info,"st_file_attributes",0)&0x400 or not folder.is_dir():
+        raise UpdateError("Unsafe update staging folder.")
+    return folder
+
+
+def cleanup_stale_staging(now=None):
+    """Delete only old, isolated, single-file updater stages, never recurse."""
+    try:folder=staging_folder(create=False)
+    except (OSError,UpdateError):return
+    if not folder.exists():return
+    cutoff=(time.time() if now is None else now)-86400
+    try:
+        # Bound any traversal of even this dedicated temporary directory.
+        from itertools import islice
+        for directory in islice(folder.iterdir(),128):
+            try:
+                info=directory.lstat()
+                if not re.fullmatch(r"boer-buddy-[a-z0-9_]{8}",directory.name) or directory.is_symlink() or getattr(info,"st_file_attributes",0)&0x400 or not directory.is_dir() or info.st_mtime>cutoff:
+                    continue
+                files=list(islice(directory.iterdir(),2))
+                if len(files)>1:continue
+                if files:
+                    file=files[0];info=file.lstat()
+                    if not re.fullmatch(r"BOER-Buddy-Setup-v[0-9]+\.[0-9]+\.[0-9]+(?:-(?:rc|preview)\.[0-9]+)?\.exe(?:\.partial)?",file.name) or file.is_symlink() or getattr(info,"st_file_attributes",0)&0x400 or not file.is_file() or info.st_mtime>cutoff:
+                        continue
+                    file.unlink()
+                directory.rmdir()
+            except OSError:continue
+    except OSError:pass
