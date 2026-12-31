@@ -57,6 +57,26 @@ inline Footprint footprint(Item raw){
     int w=(half[o.type]*scale+199)/200,h=(high[o.type]*scale+199)/200;
     return {o.x-w,o.y-h,o.x+w,o.y+1};
 }
+// Tap-to-move targets the visible sprite centre, not the conservative
+// minimum anchor bounds used by schema validation.
+inline Item moveAtCenter(Item item,int x,int y){
+    auto o=sanitize(item);auto bounds=footprint(o);
+    o.x=x;o.y=y+(o.y-bounds.top)/2;
+    return sanitize(o);
+}
+// Local one-step undo is valid only for the exact post-edit room and slot.
+// A subsequently applied web layout must never be silently overwritten.
+struct Undo {
+    Layout before{},expected{};
+    int slot=-1;
+    void clear(){slot=-1;}
+    void remember(int roomSlot,const Layout& original,const Layout& edited){
+        before=original;expected=edited;slot=roomSlot;
+    }
+    bool available(int roomSlot,const Layout& current) const {
+        return slot>=0&&slot==roomSlot&&current==expected;
+    }
+};
 inline int overlap(Footprint a,Footprint b){
     return std::max(0,std::min(a.right,b.right)-std::max(a.left,b.left))*
            std::max(0,std::min(a.bottom,b.bottom)-std::max(a.top,b.top));

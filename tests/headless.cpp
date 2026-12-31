@@ -38,6 +38,7 @@ static_assert(!DesktopShell::validSize(77)&&DesktopShell::validSize(0)&&DesktopS
 
 
 using namespace std;
+namespace App { void roomFixtureApply(const std::string&); }
 namespace {
 int x, y, brightness, chimes=0, saveCalls=0;
 bool down;
@@ -345,6 +346,16 @@ void navTest() {
     selectionFixture.items[0]={0,110,130,0,1};selectionFixture.items[1]={6,155,130,1,1};
     check(RoomEditor::hit(selectionFixture,130,120)==0,"thin speaker no longer intercepts nearby bed clicks");
     check(RoomEditor::hit(selectionFixture,155,120)==1,"visible speaker selects normally");
+    // Old placement used height(40)/2, placing a medium rug 14 room
+    // pixels below its visual centre. Every type now centres on its footprint.
+    for(int type=0;type<RoomEditor::types;type++)for(int size=0;size<3;size++){
+        auto item=RoomEditor::moveAtCenter({type,100,110,0,size},100,80);
+        auto b=RoomEditor::footprint(item);
+        check(item.x==100&&std::abs((b.top+b.bottom)/2-80)<=1,"tap places visible sprite centre");
+        check(RoomEditor::moveAtCenter(item,-10,-10)==RoomEditor::sanitize(RoomEditor::Item{type,-10,-10,0,size}),"tap top left clamps to schema");
+        check(RoomEditor::moveAtCenter(item,410,145)==RoomEditor::sanitize(RoomEditor::Item{type,410,145,0,size}),"tap bottom right clamps to schema");
+    }
+    check(RoomEditor::moveAtCenter({9,100,110,0,1},100,80).y==86,"medium rug anchors six pixels below tap");
     auto dragOriginal=room.rooms[0].items[1];int dragWrites=saveCalls;
     int gx=24+(dragOriginal.x-9)*7/5, gy=122+(dragOriginal.y-12)*7/5;
     x=gx;y=gy;down=true;run(80);
@@ -376,7 +387,30 @@ void navTest() {
     click(725,369);click(680,170);click(580,369);
     check(decode(room,saved)&&room.rooms[1]==RoomEditor::preset(1)&&room.rooms[0]==roomBefore[0]&&room.rooms[2]==roomBefore[2],"preset replaces only selected room");
     click(616,369);check(decode(room,saved)&&room.rooms==roomBefore,"preset undo restores previous layout");
+    click(725,369);click(680,170);click(580,369); // City right has a large rug at index two
+    click(425,369);click(425,369);click(425,369); // select rug
+    click(265,369);click(265,369); // size 2 -> 0 -> 1
+    click(70,369);click(164,234); // logical (100,80) in room preview
+    check(decode(room,saved)&&room.rooms[1].items[2].type==9&&room.rooms[1].items[2].size==1&&room.rooms[1].items[2].x==100&&room.rooms[1].items[2].y==86,"actual tap centres medium rug");
+    snap("Room-Rug-Centered");
+    click(70,369);click(25,123);
+    check(decode(room,saved)&&room.rooms[1].items[2].x==32&&room.rooms[1].items[2].y==40,"actual tap clamps rug at top-left edge");
+
     click(725,369);click(300,369);check(decode(room,saved)&&room.rooms[1].count==0,"reset room");
+    // Real editor + real web response + real Undo click. A different slot
+    // must not block valid Undo, while a changed active room must block it.
+    Settings roomRestore=room;
+    click(680,261);check(decode(room,saved),"local wall edit before web");
+    auto webOtherRoom=room;webOtherRoom.rooms[0].wall=2;
+    App::roomFixtureApply(encodeRooms(webOtherRoom));run(120);
+    click(616,369);check(decode(room,saved)&&room.rooms[1]==roomRestore.rooms[1]&&room.rooms[0].wall==2,"actual Undo restores selected room without touching newer other-slot web edit");
+    click(680,301);check(decode(room,saved),"local floor edit before web");
+    auto webSameRoom=room;webSameRoom.rooms[1].floor=4;
+    App::roomFixtureApply(encodeRooms(webSameRoom));run(120);
+    int staleUndoWrites=saveCalls;click(616,369);
+    check(saveCalls==staleUndoWrites&&decode(room,saved)&&room.rooms==webSameRoom.rooms,"actual stale Undo cannot overwrite newer same-slot web layout");
+    App::roomFixtureApply(encodeRooms(roomRestore));run(120);
+
     click(456,91);click(456,91);click(591,91);
     check(decode(room,saved)&&room.roomSlot==0&&room.customRoom,"activate custom room");
     click(722,91,"Desk");snap("Custom-Room");
@@ -634,6 +668,22 @@ int main(int argc, char** argv) {
     roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+originalRooms+"}",false});
     Settings linkedRoomSettings;
     check(roomRelay.cfg.rooms==roomFull.rooms&&roomRelay.cfg.model=="unchanged"&&roomRelay.roomSession.empty()&&decode(linkedRoomSettings,saved)&&linkedRoomSettings.rooms==roomFull.rooms,"native web relay atomically saves room-only update");
+    // A real web relay can update the active room after a local edit.
+    // The undo record must preserve other slots and never replace changed active data.
+    RoomEditor::Undo undoFixture;
+    auto beforeEdit=roomRelay.cfg.rooms[2];beforeEdit.wall=(beforeEdit.wall+1)%6;
+    undoFixture.remember(2,beforeEdit,roomRelay.cfg.rooms[2]);
+    check(undoFixture.available(2,roomRelay.cfg.rooms[2]),"undo valid for exact post-edit room");
+    check(!undoFixture.available(1,roomRelay.cfg.rooms[2]),"undo rejects different slot even with identical layout");
+    Settings webOther=roomRelay.cfg;webOther.rooms[0].floor=(webOther.rooms[0].floor+1)%6;
+    roomRelay.roomSession=std::string(32,'d');roomRelay.roomPending=true;roomRelay.roomSnapshot=encodeRooms(roomRelay.cfg);
+    roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+encodeRooms(webOther)+"}",false});
+    check(roomRelay.cfg.rooms==webOther.rooms&&undoFixture.available(2,roomRelay.cfg.rooms[2]),"web edit of other room preserves valid local undo");
+    Settings webSame=roomRelay.cfg;webSame.rooms[2].floor=(webSame.rooms[2].floor+1)%6;
+    roomRelay.roomSession=std::string(32,'e');roomRelay.roomPending=true;roomRelay.roomSnapshot=encodeRooms(roomRelay.cfg);
+    roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+encodeRooms(webSame)+"}",false});
+    check(roomRelay.cfg.rooms==webSame.rooms&&!undoFixture.available(2,roomRelay.cfg.rooms[2]),"different web layout in same slot invalidates local undo");
+
     roomRelay.roomSession=std::string(32,'b');roomRelay.roomPending=true;roomRelay.roomSnapshot=encodeRooms(roomRelay.cfg);
     roomRelay.cfg.roomSlot=1;
     roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+originalRooms+"}",false});

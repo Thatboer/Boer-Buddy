@@ -60,6 +60,11 @@ for i in range(48):
  rng.shuffle(room[2:]) # order permutation below, retained explicitly
  if i%2:room=room[:2]+list(reversed(room[2:]))
  cases.append(room)
+# Rug artwork bounds on the native RGB565 canvas are 13 logical pixels
+# high at medium size. A centre anchor at y=86 places that sprite at y=80
+# (within one pixel), while the old y=100 places it far below the tap.
+rug_case=len(cases)
+cases.extend([[0,0],[0,0,[9,100,86,0,1]],[0,0,[9,100,100,0,1]]])
 data=[str(len(cases))]
 for r in cases:data.append(' '.join(map(str,[r[0],r[1],len(r)-2]))+' '+ ' '.join(' '.join(map(str,o)) for o in r[2:]))
 with TemporaryDirectory() as tmp:
@@ -72,4 +77,14 @@ with TemporaryDirectory() as tmp:
  for i in range(len(cases)):
   offset=i*400*140*2;end=offset+400*140*2
   assert native[offset:end]==web[offset:end],f'RGB565 mismatch for case {i}: {cases[i]}'
+ import struct
+ dims=400*140
+ def changed_rows(a,b):
+  a=struct.unpack_from('<'+str(dims)+'H',native,a*dims*2)
+  b=struct.unpack_from('<'+str(dims)+'H',native,b*dims*2)
+  return sorted({i//400 for i,(x,y) in enumerate(zip(a,b)) if x!=y})
+ centred=changed_rows(rug_case,rug_case+1);old=changed_rows(rug_case,rug_case+2)
+ assert centred and abs((centred[0]+centred[-1])/2-80)<=1,centred
+ assert old and (old[0]+old[-1])/2-80>=10,old
+ print('PASS: actual medium rug RGB565 bounds centre at tap; previous placement is displaced')
  print(f'PASS: {len(cases)} native/web RGB565 background, object, size and overlap cases byte-identical')
