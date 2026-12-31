@@ -30,8 +30,41 @@ inline Layout sanitize(Layout a) {
     for(int i=0;i<capacity;i++)a.items[i]=i<a.count?sanitize(a.items[i]):Item{};
     return a;
 }
+// Approximate each actual sprite's occupied bounds, rather than the
+// conservative placement clamp shared by the serial schema. This prevents
+// a tall lamp or thin plant from taking clicks far outside its artwork.
+struct Footprint {int left,top,right,bottom;};
+inline Footprint footprint(Item raw){
+    auto o=sanitize(raw);
+    constexpr std::array<int,types> half{{30,27,15,23,12,15,12,20,31,30}};
+    constexpr std::array<int,types> high{{36,38,35,38,38,39,32,34,36,13}};
+    int scale=150+o.size*50;
+    int w=(half[o.type]*scale+199)/200,h=(high[o.type]*scale+199)/200;
+    return {o.x-w,o.y-h,o.x+w,o.y+1};
+}
+inline int overlap(Footprint a,Footprint b){
+    return std::max(0,std::min(a.right,b.right)-std::max(a.left,b.left))*
+           std::max(0,std::min(a.bottom,b.bottom)-std::max(a.top,b.top));
+}
+inline Item spawn(const Layout& l,int type){
+    const bool wallItem=type==7||type==8;
+    const int rows[3]={wallItem?55:135,wallItem?85:116,wallItem?100:94};
+    const int cols[]={65,335,113,287,42,357,147,253,200};
+    Item best=sanitize(Item{type,cols[0],rows[0],0,1});int bestScore=0x7fffffff;
+    for(int yi=0;yi<3;yi++)for(int xi=0;xi<9;xi++){
+        Item candidate=sanitize(Item{type,cols[xi],rows[yi],0,1});auto b=footprint(candidate);
+        // Prefer floor/wall placement and space around the avatar; if all
+        // positions overlap in a full room, choose the least-bad one.
+        int score=yi*95+xi+overlap(b,{145,15,255,125})*2;
+        for(int i=0;i<l.count;i++){auto a=footprint(l.items[i]);a.left-=4;a.right+=4;a.top-=4;a.bottom+=4;score+=overlap(a,b)*8;}
+        if(score<bestScore){bestScore=score;best=candidate;}
+    }
+    return best;
+}
 inline int hit(const Layout& l,int x,int y){
-    for(int i=l.count-1;i>=0;i--){const auto& o=l.items[i];if(x>=o.x-span(o)&&x<=o.x+span(o)&&y>=o.y-height(o)&&y<=o.y)return i;}
+    constexpr int padding=3;
+    for(int i=l.count-1;i>=0;i--){auto b=footprint(l.items[i]);
+        if(x>=b.left-padding&&x<=b.right+padding&&y>=b.top-padding&&y<=b.bottom+padding)return i;}
     return -1;
 }
 }

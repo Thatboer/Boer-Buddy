@@ -51,6 +51,14 @@ Mood preview = Mood::Idle;
 Presence::Tracker presence;
 unsigned lastDeskPoll = 0;
 bool dirty = true;
+// Active direct drag owns the canvas until release; asynchronous PC status
+// refreshes must not rebuild the input object mid-gesture.
+bool roomDragActive=false,roomDragChanged=false;
+int roomDragIndex=-1,roomGrabX=0,roomGrabY=0,roomPointerX=0,roomPointerY=0;
+uint32_t roomDragPaint=0;
+RoomEditor::Layout roomDragExpected{},roomDragOriginal{};
+int roomDragSlot=-1;
+void finishRoomDrag(bool repaint);
 Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr;
 Obj dialTicks[64]{};bool dialHeld=false;int dialStartX=0,dialSteps=0,dialPhase=0,weatherScroll=0;
 Obj focusProgress=nullptr,focusDial=nullptr,focusMinutes=nullptr,focusStatus=nullptr;
@@ -139,6 +147,7 @@ void playFocusChime(){
 #endif
 }
 void go(Page p) {
+    if(current==RoomEditorPage&&p!=RoomEditorPage&&roomDragActive)finishRoomDrag(false);
 #if defined(_WIN32)||defined(ARDUINO)
     if((current==ScreenPreview&&p!=ScreenPreview&&p!=Editor)||(current==Editor&&back==ScreenPreview&&p!=ScreenPreview))ai.screenDiscard();
 #endif
@@ -1474,9 +1483,21 @@ bool roomMoving=false,roomUndoAvailable=false;
 RoomEditor::Layout roomUndo{};
 int undoRoomSlot=-1;
 RoomEditor::Layout& activeRoom(){return cfg.rooms[cfg.roomSlot];}
-void beginRoomEdit(){roomSelected=-1;roomMoving=false;roomUndoAvailable=false;go(RoomEditorPage);}
+void beginRoomEdit(){if(roomDragActive)finishRoomDrag(false);roomSelected=-1;roomMoving=false;roomUndoAvailable=false;go(RoomEditorPage);}
 void roomChange(){roomUndo=activeRoom();roomUndoAvailable=true;undoRoomSlot=cfg.roomSlot;}
 void roomSave(){activeRoom()=RoomEditor::sanitize(activeRoom());save();refresh();}
+void finishRoomDrag(bool repaint){
+    bool changed=roomDragChanged&&cfg.roomSlot==roomDragSlot&&activeRoom()==roomDragExpected&&activeRoom()!=roomDragOriginal;
+    roomDragActive=false;roomDragChanged=false;roomDragIndex=-1;
+    if(changed){roomUndo=roomDragOriginal;roomUndoAvailable=true;undoRoomSlot=roomDragSlot;activeRoom()=RoomEditor::sanitize(activeRoom());save();}
+    if(repaint)refresh();
+}
+bool roomPointer(int& x,int& y){
+    auto in=lv_indev_active();if(!in)return false;lv_point_t p{};lv_indev_get_point(in,&p);
+    // Pixel scene coordinates. Pointer remains clamped through a slide that
+    // leaves the canvas so a dragged item's grab offset stays stable.
+    x=std::clamp((p.x-24)*5/7,0,399);y=std::clamp((p.y-122)*5/7,0,139);return true;
+}
 void roomEditor(){
     title("Room creator",DeskStyle,true);
 #if defined(_WIN32)||defined(ARDUINO)
@@ -1496,34 +1517,78 @@ void roomEditor(){
     lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
     lv_obj_clear_flag(image,LV_OBJ_FLAG_CLICKABLE);
     if(roomSelected>=room.count)roomSelected=-1;
-    if(roomSelected>=0){auto o=room.items[roomSelected];auto marker=rect(canvas,(o.x-RoomEditor::span(o))*7/5,(o.y-RoomEditor::height(o))*7/5,RoomEditor::span(o)*14/5,RoomEditor::height(o)*7/5,clear,2);
-        lv_obj_set_style_bg_opa(marker,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(marker,2,0);
-        lv_obj_set_style_border_color(marker,col(0xe6d5ff),0);lv_obj_clear_flag(marker,LV_OBJ_FLAG_CLICKABLE);}
-    bind(canvas,[]{
-        auto in=lv_indev_active();if(!in)return;lv_point_t p{};lv_indev_get_point(in,&p);
-        int x=(p.x-24)*5/7,y=(p.y-122)*5/7;
-        auto& room=activeRoom();
-        if(roomMoving&&roomSelected>=0&&roomSelected<room.count){
-            roomChange();auto& o=room.items[roomSelected];o.x=x;o.y=y+RoomEditor::height(o)/2;roomMoving=false;roomSave();return;
+    auto marker=rect(canvas,0,0,1,1,clear,2);
+    lv_obj_set_style_bg_opa(marker,LV_OPA_TRANSP,0);
+    lv_obj_set_style_border_width(marker,2,0);
+    lv_obj_set_style_border_color(marker,col(0xe6d5ff),0);
+    lv_obj_clear_flag(marker,LV_OBJ_FLAG_CLICKABLE);
+    auto selection=[marker]{
+        auto& r=activeRoom();
+        if(roomSelected<0||roomSelected>=r.count){lv_obj_add_flag(marker,LV_OBJ_FLAG_HIDDEN);return;}
+        auto b=RoomEditor::footprint(r.items[roomSelected]);lv_obj_remove_flag(marker,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_pos(marker,(b.left-2)*7/5,(b.top-2)*7/5);
+        lv_obj_set_size(marker,(b.right-b.left+4)*7/5,(b.bottom-b.top+4)*7/5);
+    };
+    selection();
+    lv_obj_add_flag(canvas,LV_OBJ_FLAG_PRESS_LOCK);
+    bind(canvas,[selection]{
+        if(roomMoving)return;
+        int x,y;if(!roomPointer(x,y))return;
+        auto& r=activeRoom();
+        roomSelected=RoomEditor::hit(r,x,y);roomDragIndex=roomSelected;
+        roomDragActive=true;roomDragChanged=false;roomPointerX=x;roomPointerY=y;roomDragPaint=0;
+        roomDragExpected=roomDragOriginal=r;roomDragSlot=cfg.roomSlot;
+        if(roomDragIndex>=0){
+            auto o=r.items[roomDragIndex];roomGrabX=x-o.x;roomGrabY=y-o.y;
         }
-        roomSelected=RoomEditor::hit(room,x,y);roomMoving=false;refresh();
-    });
+        selection();
+    },LV_EVENT_PRESSED);
+    bind(canvas,[image,selection]{
+        if(!roomDragActive||roomMoving||roomDragIndex<0||roomDragIndex>=activeRoom().count)return;
+        if(cfg.roomSlot!=roomDragSlot||activeRoom()!=roomDragExpected){finishRoomDrag(true);return;}
+        int x,y;if(!roomPointer(x,y))return;
+        if(!roomDragChanged&&std::abs(x-roomPointerX)+std::abs(y-roomPointerY)<4)return;
+        auto& room=activeRoom();auto& o=room.items[roomDragIndex];auto next=o;
+        next.x=x-roomGrabX;next.y=y-roomGrabY;next=RoomEditor::sanitize(next);
+        if(next==o)return;
+        if(!roomDragChanged)roomDragChanged=true;
+        o=next;roomDragExpected=room;
+        // One shared framebuffer and existing cache, no extra image allocations
+        // or flash writes during drag. Limit live preview paint to ~30 Hz.
+        uint32_t now=lv_tick_get();
+        if(!roomDragPaint||now-roomDragPaint>=34u){
+            Scene::setCustomRoom(true,room);
+            const auto* scene=Scene::render(0,Mood::Idle,12,0,false);
+            if(scene){lv_image_cache_drop(scene);lv_image_set_src(image,scene);}
+            lv_obj_invalidate(image);selection();roomDragPaint=now;
+        }
+    },LV_EVENT_PRESSING);
+    bind(canvas,[]{
+        if(roomMoving&&roomSelected>=0&&roomSelected<activeRoom().count){
+            int x,y;if(roomPointer(x,y)){
+                auto& o=activeRoom().items[roomSelected];auto next=o;next.x=x;next.y=y+RoomEditor::height(o)/2;next=RoomEditor::sanitize(next);
+                roomMoving=false;if(next==o){refresh();return;}roomChange();o=next;roomSave();return;
+            }
+        }
+        if(roomDragActive)finishRoomDrag(true);
+    },LV_EVENT_RELEASED);
+    bind(canvas,[]{if(roomDragActive)finishRoomDrag(true);},LV_EVENT_PRESS_LOST);
     label(root,594,124,180,"Furniture catalog",16,fg);
     button(root,594,148,49,43,"<",[]{roomCatalog=(roomCatalog+RoomEditor::types-1)%RoomEditor::types;refresh();},panel);
     button(root,727,148,49,43,">",[]{roomCatalog=(roomCatalog+1)%RoomEditor::types;refresh();},panel);
     label(root,645,152,80,RoomEditor::furniture[roomCatalog],14,violet,LV_TEXT_ALIGN_CENTER,true);
     button(root,594,199,182,42,"+ Add ("+to_string(room.count)+"/10)",[]{
         auto& r=activeRoom();if(r.count>=RoomEditor::capacity){ai.notify("Room is full. Remove an object first.");return;}
-        roomChange();roomSelected=r.count++;r.items[roomSelected]={roomCatalog,65+(roomSelected%5)*68,roomCatalog==7||roomCatalog==8?72:135,0,1};roomMoving=false;roomSave();
+        roomChange();auto item=RoomEditor::spawn(r,roomCatalog);roomSelected=r.count++;r.items[roomSelected]=item;roomMoving=false;roomSave();
     },accent,nullptr,fg,16);
     button(root,594,247,182,32,string("Wall: ")+RoomEditor::walls[room.wall],[]{roomChange();activeRoom().wall=(activeRoom().wall+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
     button(root,594,284,182,34,string("Floor: ")+RoomEditor::floors[room.floor],[]{roomChange();activeRoom().floor=(activeRoom().floor+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
     auto selected=roomSelected>=0;
-    string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - use Move or Sel for next item":"Tap furniture or Sel to cycle - Add from catalog";
+    string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - drag to move or Sel for next item":"Drag furniture to move - or tap to select";
     label(root,24,323,752,status,14,roomMoving?0xf0cc87:dim);
     const int y=348,h=40;
     auto change=[selected](int action){
-        if(!selected||roomSelected<0||roomSelected>=activeRoom().count)return;
+        if(!selected||roomSelected<0||roomSelected>=activeRoom().count||(action==2&&roomSelected+1>=activeRoom().count))return;
         roomChange();auto& r=activeRoom();auto& o=r.items[roomSelected];
         if(action==0)o.color=(o.color+1)%RoomEditor::colors;
         if(action==1)o.size=(o.size+1)%3;
@@ -1538,7 +1603,7 @@ void roomEditor(){
     button(root,406,y,48,h,"Sel",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
     button(root,460,y,100,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
     button(root,566,y,100,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
-    button(root,672,y,104,h,"Reset room",[]{roomChange();activeRoom()={};roomSelected=-1;roomMoving=false;roomSave();},panel,nullptr,dim,14);
+    button(root,672,y,104,h,"Reset room",[]{if(activeRoom()==RoomEditor::Layout{})return;roomChange();activeRoom()={};roomSelected=-1;roomMoving=false;roomSave();},panel,nullptr,dim,14);
     label(root,24,393,752,"Saved locally per room  |  Custom room keeps original presets intact",12,dim);
 }
 
@@ -1973,7 +2038,7 @@ void tick() {
         active
     });
     Scene::setPresence(current == States ? Presence::Frame{} : presenceFrame);
-    if (dirty)
+    if (dirty && !roomDragActive)
         draw();
     if (ai.textChanged && current == Chat && reply && chatList && !ai.chat().empty()) {
         lv_label_set_text(reply, displayText(ai.chat().back().text).c_str());

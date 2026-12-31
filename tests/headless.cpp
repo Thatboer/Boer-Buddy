@@ -323,6 +323,32 @@ void navTest() {
     check(decode(room,saved)&&room.rooms[0].items[1].color==1&&room.rooms[0].items[1].size==2,"object color and size");
     click(80,369);click(472,269); // move to new anchored location
     check(decode(room,saved)&&room.rooms[0].items[1].x>300,"touch placement");
+    // Direct drag a PC using a non-center grab, move continuously, then
+    // require one persistent write on release and exact one-step Undo.
+    RoomEditor::Layout spawnFixture;spawnFixture.items[0]=RoomEditor::spawn(spawnFixture,0);spawnFixture.count=1;
+    spawnFixture.items[1]=RoomEditor::spawn(spawnFixture,1);spawnFixture.count=2;
+    check(RoomEditor::overlap(RoomEditor::footprint(spawnFixture.items[0]),RoomEditor::footprint(spawnFixture.items[1]))==0,"new PC avoids stacking on bed");
+    RoomEditor::Layout selectionFixture;selectionFixture.count=2;
+    selectionFixture.items[0]={0,110,130,0,1};selectionFixture.items[1]={6,155,130,1,1};
+    check(RoomEditor::hit(selectionFixture,130,120)==0,"thin speaker no longer intercepts nearby bed clicks");
+    check(RoomEditor::hit(selectionFixture,155,120)==1,"visible speaker selects normally");
+    auto dragOriginal=room.rooms[0].items[1];int dragWrites=saveCalls;
+    int gx=24+(dragOriginal.x-9)*7/5, gy=122+(dragOriginal.y-12)*7/5;
+    x=gx;y=gy;down=true;run(80);
+    x=gx-28;y=gy-21;run(100);
+    x=gx-56;y=gy-42;run(100);
+    check(saveCalls==dragWrites,"direct room drag does not flash-write intermediate positions");
+    down=false;run(100);
+    check(saveCalls==dragWrites+1&&decode(room,saved),"direct room drag persists once on release");
+    auto moved=room.rooms[0].items[1];
+    check(std::abs(moved.x-(dragOriginal.x-40))<=1&&std::abs(moved.y-(dragOriginal.y-30))<=1,"direct drag preserves non-center grab offset");
+    int beforeNoop=saveCalls;
+    click(378,369);check(saveCalls==beforeNoop,"raise already-top furniture is a no-op");
+    click(616,369);check(decode(room,saved)&&room.rooms[0].items[1]==dragOriginal,"undo restores exact pre-drag item even after no-op layer action");
+    auto unchanged=room.rooms[0].items[1];beforeNoop=saveCalls;
+    gx=24+(unchanged.x-4)*7/5;gy=122+(unchanged.y-12)*7/5;
+    x=gx;y=gy;down=true;run(80);x=gx-28;run(100);x=gx;run(100);down=false;run(100);
+    check(saveCalls==beforeNoop&&decode(room,saved)&&room.rooms[0].items[1]==unchanged,"drag returned to exact start is not written");
     snap("Room-Creator");
     click(680,261);click(680,301); // wall floor
     check(decode(room,saved)&&room.rooms[0].wall==1&&room.rooms[0].floor==1,"wall and floor choices");
