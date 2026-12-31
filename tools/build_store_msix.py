@@ -110,7 +110,9 @@ def archive_entries(archive):
     nodes, explicit = {}, set()
     files = []
     for item in entries:
-        parts = safe_path(item.filename, directory=item.is_dir())
+        parts = safe_path(item.orig_filename, directory=item.is_dir())
+        if item.orig_filename != item.filename:
+            raise ValueError("ZIP filename was normalized by the platform")
         if parts[0].casefold() in STAGE_OWNED:
             raise ValueError("Input ZIP contains a package-owned path")
         kind = stat.S_IFMT(item.external_attr >> 16)

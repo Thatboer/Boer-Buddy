@@ -134,7 +134,11 @@ class StoreMSIXTests(TestCase):
             with self.subTest(path=bad):
                 buf = io.BytesIO()
                 with zipfile.ZipFile(buf, "w") as archive:
-                    archive.writestr(bad, b"x")
+                    archive.writestr(bad.replace(chr(92), "/"), b"x")
+                if chr(92) in bad:
+                    # Write raw name bytes so Windows ZipInfo cannot normalize
+                    # the malformed fixture before the archive is created.
+                    buf = io.BytesIO(buf.getvalue().replace(b"a/b", b"a" + bytes([92]) + b"b"))
                 with zipfile.ZipFile(buf) as archive, self.assertRaises(ValueError):
                     m.archive_entries(archive)
 
