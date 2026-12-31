@@ -19,6 +19,13 @@ static_assert(DesktopShell::hit(910,421)==DesktopShell::Compact);
 static_assert(DesktopShell::hit(960,28)==DesktopShell::Close);
 static_assert(DesktopShell::hit(DesktopShell::PanelX+400,DesktopShell::PanelY+240)==DesktopShell::None);
 static_assert(DesktopShell::drag(100,28)&&!DesktopShell::drag(960,28));
+static_assert(DesktopShell::fitted(true,1024,648).w==1000);
+static_assert(DesktopShell::fitted(true,800,600).w==800);
+static_assert(DesktopShell::fitted(true,1000,480).h==480);
+static_assert(DesktopShell::fitted(false,640,440).w==640);
+static_assert(DesktopShell::fitted(true,1024,648,85).w==850);
+static_assert(DesktopShell::hit(DesktopShell::logical(773,850,1000),DesktopShell::logical(208,533,628))==DesktopShell::Room);
+
 using namespace std;
 namespace {
 int x, y, brightness, chimes=0, saveCalls=0;

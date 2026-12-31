@@ -30,18 +30,41 @@ constexpr DWORD panelWindowStyle = WS_POPUP | WS_SYSMENU;
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false, closeHeld = false;
 bool desktopShell=true;
+int workspaceScale=100;
 DesktopShell::Action shellPressed=DesktopShell::None,shellHover=DesktopShell::None;
 HWND window;
 HANDLE companionProcess=nullptr, companionJob=nullptr, authProcess=nullptr;
 RECT contentRect(HWND hwnd) {
     RECT r{};
     GetClientRect(hwnd, &r);
-    if(desktopShell)return RECT{DesktopShell::PanelX,DesktopShell::PanelY,DesktopShell::PanelX+800,DesktopShell::PanelY+480};
+    if(desktopShell)return RECT{
+        DesktopShell::physical(DesktopShell::PanelX,r.right,DesktopShell::Width),DesktopShell::physical(DesktopShell::PanelY,r.bottom,DesktopShell::Height),
+        DesktopShell::physical(DesktopShell::PanelX+800,r.right,DesktopShell::Width),DesktopShell::physical(DesktopShell::PanelY+480,r.bottom,DesktopShell::Height)};
     int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return RECT{0, 0, 0, 0};
     int dw = w, dh = w * 480 / 800;
     if (dh > h) { dh = h; dw = h * 800 / 480; }
     return RECT{(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
+}
+POINT shellPoint(HWND hwnd,int x,int y) {
+    RECT r{};GetClientRect(hwnd,&r);
+    return POINT{DesktopShell::logical(x,r.right,DesktopShell::Width),DesktopShell::logical(y,r.bottom,DesktopShell::Height)};
+}
+DesktopShell::Action shellHit(HWND hwnd,LPARAM lp){
+    auto p=shellPoint(hwnd,(short)LOWORD(lp),(short)HIWORD(lp));
+    return DesktopShell::hit(p.x,p.y);
+}
+RECT workArea(HWND hwnd=nullptr){
+    MONITORINFO info{sizeof(MONITORINFO)};
+    auto mon=hwnd?MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST):MonitorFromPoint(POINT{0,0},MONITOR_DEFAULTTOPRIMARY);
+    if(GetMonitorInfoW(mon,&info))return info.rcWork;
+    RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);return work;
+}
+RECT fittedWindow(const RECT& work){
+    RECT border{};AdjustWindowRect(&border,panelWindowStyle,FALSE);
+    int bw=border.right-border.left,bh=border.bottom-border.top;
+    auto fit=DesktopShell::fitted(desktopShell,work.right-work.left-bw,work.bottom-work.top-bh,workspaceScale);
+    RECT next{0,0,fit.w,fit.h};AdjustWindowRect(&next,panelWindowStyle,FALSE);return next;
 }
 bool pointerPosition(HWND hwnd, LPARAM lp) {
     RECT r = contentRect(hwnd);
@@ -122,21 +145,22 @@ void drawDesktopShell(HDC dc,const RECT& client){
     }
     shellLine(dc,842,460,978,460,0x33333e);
     shellText(dc,842,471,136,20,L"LOCAL BY DESIGN",12,accent,FW_SEMIBOLD);
-    shellText(dc,842,496,136,22,L"Private PC workspace",12,muted);
-    shellText(dc,842,525,136,22,L"F11  /  Compact",12,muted);
+    shellText(dc,842,496,136,22,L"F2 Room  /  F3 PC",12,muted);
+    shellText(dc,842,525,136,22,L"F10 size / F11 view",12,muted);
     shellText(dc,26,591,650,27,L"Interactive native 800 x 480 panel  /  Desktop preview",13,muted);
     shellText(dc,710,591,266,27,L"BOER Studio  /  RC",13,muted,FW_NORMAL,DT_RIGHT);
 }
-void toggleDesktopShell(HWND w){
-    desktopShell=!desktopShell;shellPressed=shellHover=DesktopShell::None;
+void fitWorkspace(HWND w) {
     RECT old{};GetWindowRect(w,&old);
-    RECT next{0,0,desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
-    AdjustWindowRect(&next,panelWindowStyle,FALSE);
+    RECT work=workArea(w),next=fittedWindow(work);
     int ww=next.right-next.left,hh=next.bottom-next.top;
-    RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
     int x=std::max(work.left,std::min(old.left,work.right-ww)),y=std::max(work.top,std::min(old.top,work.bottom-hh));
     SetWindowPos(w,nullptr,x,y,ww,hh,SWP_NOZORDER|SWP_NOACTIVATE);
     InvalidateRect(w,nullptr,FALSE);
+}
+void toggleDesktopShell(HWND w){
+    desktopShell=!desktopShell;shellPressed=shellHover=DesktopShell::None;
+    fitWorkspace(w);
 }
 void shellAction(HWND w,DesktopShell::Action action){
     switch(action){
@@ -156,13 +180,17 @@ void paintClient(HWND w,HDC dc){
     RECT client{};GetClientRect(w,&client);
     int width=client.right,height=client.bottom;
     if(width<=0||height<=0)return;
+    // Paint desktop chrome at one logical size, then fit the completed frame.
+    // This retains the exact 800×480 LVGL framebuffer and matching pointer geometry.
+    int drawW=desktopShell?DesktopShell::Width:width,drawH=desktopShell?DesktopShell::Height:height;
+    RECT logical{0,0,drawW,drawH};
     HDC mem=CreateCompatibleDC(dc);if(!mem)return;
-    HBITMAP frame=CreateCompatibleBitmap(dc,width,height);
+    HBITMAP frame=CreateCompatibleBitmap(dc,drawW,drawH);
     if(!frame){DeleteDC(mem);return;}
     HGDIOBJ old=SelectObject(mem,frame);
-    if(desktopShell)drawDesktopShell(mem,client);
+    if(desktopShell)drawDesktopShell(mem,logical);
     else FillRect(mem,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-    auto c=contentRect(w);int dw=c.right-c.left,dh=c.bottom-c.top;
+    auto c=desktopShell?RECT{DesktopShell::PanelX,DesktopShell::PanelY,DesktopShell::PanelX+800,DesktopShell::PanelY+480}:contentRect(w);int dw=c.right-c.left,dh=c.bottom-c.top;
     SetStretchBltMode(mem,COLORONCOLOR);
     if(dw>0&&dh>0)StretchDIBits(mem,c.left,c.top,dw,dh,0,0,800,480,pixels,
         reinterpret_cast<BITMAPINFO*>(&bitmap),DIB_RGB_COLORS,SRCCOPY);
@@ -174,7 +202,8 @@ void paintClient(HWND w,HDC dc){
             AlphaBlend(mem,c.left,c.top,dw,dh,dim,0,0,1,1,f);SelectObject(dim,prev);}
         if(b)DeleteObject(b);if(dim)DeleteDC(dim);
     }
-    BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
+    if(drawW==width&&drawH==height)BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
+    else {SetStretchBltMode(dc,COLORONCOLOR);StretchBlt(dc,0,0,width,height,mem,0,0,drawW,drawH,SRCCOPY);}
     SelectObject(mem,old);DeleteObject(frame);DeleteDC(mem);
 }
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -182,11 +211,12 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NCHITTEST: {
         POINT point{(short)LOWORD(lp), (short)HIWORD(lp)};
         ScreenToClient(w, &point);
-        if(desktopShell?DesktopShell::drag(point.x,point.y):App::canDragWindow(point.x,point.y))return HTCAPTION;
+        if(desktopShell){auto p=shellPoint(w,point.x,point.y);if(DesktopShell::drag(p.x,p.y))return HTCAPTION;}
+        else {RECT r=contentRect(w);if(point.x>=r.left&&point.x<r.right&&point.y>=r.top&&point.y<r.bottom&&r.right>r.left&&r.bottom>r.top&&App::canDragWindow(DesktopShell::logical(point.x-r.left,r.right-r.left,800),DesktopShell::logical(point.y-r.top,r.bottom-r.top,480)))return HTCAPTION;}
         return DefWindowProcW(w, msg, wp, lp);
     }
     case WM_LBUTTONDOWN:
-        if(desktopShell&&(shellPressed=DesktopShell::hit((short)LOWORD(lp),(short)HIWORD(lp)))!=DesktopShell::None){
+        if(desktopShell&&(shellPressed=shellHit(w,lp))!=DesktopShell::None){
             SetCapture(w);InvalidateRect(w,nullptr,FALSE);return 0;
         }
         if (!pointerPosition(w, lp)) return 0;
@@ -203,7 +233,7 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_LBUTTONUP:
         if(shellPressed!=DesktopShell::None){
             auto pressed=shellPressed;shellPressed=DesktopShell::None;ReleaseCapture();InvalidateRect(w,nullptr,FALSE);
-            if(pressed==DesktopShell::hit((short)LOWORD(lp),(short)HIWORD(lp)))shellAction(w,pressed);
+            if(pressed==shellHit(w,lp))shellAction(w,pressed);
             return 0;
         }
         if (closeHeld) {
@@ -223,7 +253,7 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         down = false;
         return 0;
     case WM_MOUSEMOVE:
-        if(desktopShell&&!down){auto hit=DesktopShell::hit((short)LOWORD(lp),(short)HIWORD(lp));if(hit!=shellHover){shellHover=hit;InvalidateRect(w,nullptr,FALSE);}return 0;}
+        if(desktopShell&&!down){auto hit=shellHit(w,lp);if(hit!=shellHover){shellHover=hit;InvalidateRect(w,nullptr,FALSE);}return 0;}
         if (!down)
             return 0;
         pointerPosition(w, lp);
@@ -241,13 +271,26 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto info = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT frame{0, 0, desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
-        AdjustWindowRect(&frame, panelWindowStyle, FALSE);
+        RECT frame=fittedWindow(workArea(w));
         info->ptMinTrackSize = info->ptMaxTrackSize = {frame.right - frame.left, frame.bottom - frame.top};
         return 0;
     }
+    case WM_EXITSIZEMOVE:
+        fitWorkspace(w);return 0;
+    case WM_DISPLAYCHANGE:
+        fitWorkspace(w);return 0;
+    case WM_SYSKEYDOWN:
+        if(wp==VK_F10){if(!(lp&(1L<<30))){workspaceScale=workspaceScale==100?85:workspaceScale==85?70:100;fitWorkspace(w);}return 0;}
+        return DefWindowProcW(w,msg,wp,lp);
+    case WM_SYSKEYUP:
+        if(wp==VK_F10)return 0;
+        return DefWindowProcW(w,msg,wp,lp);
     case WM_KEYDOWN:
-        if(wp==VK_F11){toggleDesktopShell(w);return 0;}
+        if(wp==VK_F11){if(!(lp&(1L<<30)))toggleDesktopShell(w);return 0;}
+        if(wp==VK_F10){if(!(lp&(1L<<30))){workspaceScale=workspaceScale==100?85:workspaceScale==85?70:100;fitWorkspace(w);}return 0;}
+        if(wp==VK_F2){if(!(lp&(1L<<30)))shellAction(w,DesktopShell::Room);return 0;}
+        if(wp==VK_F3){if(!(lp&(1L<<30)))shellAction(w,DesktopShell::Manager);return 0;}
+        if(wp==VK_F4){if(!(lp&(1L<<30)))shellAction(w,DesktopShell::Desk);return 0;}
         break;
     case WM_CHAR:
         if (wp == 22 && OpenClipboard(w)) {
@@ -574,12 +617,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR cmd, int) {
     w.lpszClassName = L"BoerPanel";
     RegisterClassW(&w);
     DWORD style = panelWindowStyle;
-    RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
-    desktopShell=std::string(cmd?cmd:"").find("--panel")==std::string::npos&&
-        (work.right-work.left>=DesktopShell::Width&&work.bottom-work.top>=DesktopShell::Height);
+    RECT work=workArea();
+    desktopShell=std::string(cmd?cmd:"").find("--panel")==std::string::npos;
     if(std::string(cmd?cmd:"").find("--desktop")!=std::string::npos)desktopShell=true;
-    RECT r{0,0,desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
-    AdjustWindowRect(&r,style,FALSE);
+    RECT r=fittedWindow(work);
     int ww=r.right-r.left,hh=r.bottom-r.top;
     int sx=std::max<long>(work.left,work.left+(work.right-work.left-ww)/2);
     int sy=std::max<long>(work.top,work.top+(work.bottom-work.top-hh)/2);

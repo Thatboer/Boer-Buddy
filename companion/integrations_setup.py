@@ -127,8 +127,22 @@ class Manager:
         root.title(TITLE)
         # Signature website design tokens. Keep native controls and all command
         # callbacks; only their presentation and desktop navigation change.
-        root.geometry("980x720")
-        root.minsize(880, 640)
+        # Use the visible work area instead of assuming 720 px of desktop height.
+        screen_w, screen_h = root.winfo_screenwidth(), root.winfo_screenheight()
+        left, top = 0, 0
+        if os.name == "nt":
+            try:
+                import ctypes
+                from ctypes import wintypes
+                area = wintypes.RECT()
+                if ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0):
+                    left, top = area.left, area.top
+                    screen_w, screen_h = area.right-area.left, area.bottom-area.top
+            except (OSError, AttributeError):
+                pass
+        width, height = min(980, max(1,screen_w-24)), min(720, max(1,screen_h-56))
+        root.geometry(f"{width}x{height}+{left+max(0,(screen_w-width-16)//2)}+{top+max(0,(screen_h-height-40)//2)}")
+        root.minsize(min(650,width), min(440,height))
         root.configure(bg="#101016")
         root.protocol("WM_DELETE_WINDOW", self.hide)
         style = ttk.Style(root)
@@ -164,7 +178,7 @@ class Manager:
         style.map("TCheckbutton",background=[("active","#17171f")],indicatorcolor=[("selected","#8a4ff0")])
         style.configure("TNotebook",background="#101016",bordercolor="#33333e",lightcolor="#33333e",darkcolor="#33333e",borderwidth=1)
         style.configure("TSeparator", background="#33333e")
-        style.configure("TNotebook.Tab",padding=(15,9),font=("Segoe UI",10,"bold"),
+        style.configure("TNotebook.Tab",padding=(10,8),font=("Segoe UI",10,"bold"),
                         background="#17171f",foreground="#acacbb",bordercolor="#33333e",
                         lightcolor="#33333e", darkcolor="#33333e")
         style.map("TNotebook.Tab",background=[("selected","#282133"),("active","#1c1c26")],
@@ -189,11 +203,16 @@ class Manager:
         self.tabs=ttk.Notebook(root)
         self.tabs.pack(fill="both",expand=True,padx=24,pady=(17,24))
         self.pages = {}
+        self.page_content = {}
+        self.page_scroll = {}
         for key, title in (("home","Overview"), ("spotify","Spotify"), ("deck","Quick Deck"),
                            ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen"), ("voice","Voice"), ("updates","Updates")):
-            f = ttk.Frame(self.tabs, padding=20)
+            f = ttk.Frame(self.tabs)
             self.tabs.add(f, text=title)
             self.pages[key] = f
+            self.page_content[key] = self.scroll_page(f,key)
+        root.bind("<FocusIn>",self.reveal_focused,add="+")
+        root.bind("<MouseWheel>",self.scroll_wheel,add="+")
         self.build_home()
         self.build_spotify()
         self.build_deck()
@@ -201,7 +220,7 @@ class Manager:
         self.build_ai()
         self.build_screen()
         self.build_voice()
-        self.updates = UpdateView(self, self.pages["updates"])
+        self.updates = UpdateView(self, self.page_content["updates"])
         self.tabs.select(self.pages.get(initial, self.pages["home"]))
         if not test:
             root.after(100, self.events_tick)
@@ -354,8 +373,76 @@ class Manager:
         except Exception:
             status.set("Unable to remove local settings.")
 
+    def scroll_page(self, page, key):
+        """All existing controls stay in their original tab and can scroll into view."""
+        tk,ttk=self.tk,self.ttk
+        canvas=tk.Canvas(page,bg="#17171f",highlightthickness=0)
+        vertical=ttk.Scrollbar(page,orient="vertical",command=canvas.yview)
+        horizontal=ttk.Scrollbar(page,orient="horizontal",command=canvas.xview)
+        canvas.configure(yscrollcommand=vertical.set,xscrollcommand=horizontal.set)
+        canvas.grid(row=0,column=0,sticky="nsew");vertical.grid(row=0,column=1,sticky="ns")
+        horizontal.grid(row=1,column=0,sticky="ew")
+        page.grid_rowconfigure(0,weight=1);page.grid_columnconfigure(0,weight=1)
+        content=ttk.Frame(canvas,padding=20)
+        item=canvas.create_window(0,0,anchor="nw",window=content)
+        def layout(_=None):
+            natural_w,natural_h=content.winfo_reqwidth(),content.winfo_reqheight()
+            w,h=canvas.winfo_width(),canvas.winfo_height()
+            if w<=1 or h<=1:return
+            target_w,target_h=max(w,natural_w),max(h,natural_h)
+            if int(float(canvas.itemcget(item,"width")))!=target_w:canvas.itemconfigure(item,width=target_w)
+            if int(float(canvas.itemcget(item,"height")))!=target_h:canvas.itemconfigure(item,height=target_h)
+            canvas.configure(scrollregion=(0,0,target_w,target_h))
+            if target_h>h:vertical.grid()
+            else:vertical.grid_remove()
+            if target_w>w:horizontal.grid()
+            else:horizontal.grid_remove()
+        canvas.bind("<Configure>",layout)
+        content.bind("<Configure>",layout,add="+")
+        def wheel(event):
+            if canvas.yview()!=(0.0,1.0):
+                canvas.yview_scroll(-1 if event.delta>0 else 1,"units");return "break"
+        canvas.bind("<MouseWheel>",wheel);content.bind("<MouseWheel>",wheel,add="+")
+        self.page_scroll[key]=(canvas,content)
+        return content
+
+    def scroll_wheel(self,event):
+        widget=event.widget
+        # Let native fields, drop-downs and the Screen review canvas keep their
+        # own scroll semantics instead of unexpectedly moving the whole page.
+        if widget.winfo_class() in ("TCombobox","Listbox","Text","Canvas","Entry","TEntry"):return
+        for canvas,content in self.page_scroll.values():
+            ancestor=widget
+            while ancestor is not None and ancestor!=content:ancestor=getattr(ancestor,"master",None)
+            if ancestor==content and canvas.winfo_ismapped() and canvas.yview()!=(0.0,1.0):
+                canvas.yview_scroll(-1 if event.delta>0 else 1,"units");return "break"
+
+    def reveal_focused(self,event):
+        # Keyboard traversal remains usable even when a compact display hides a control.
+        widget=event.widget
+        for canvas,content in self.page_scroll.values():
+            ancestor=widget
+            while ancestor is not None and ancestor!=content:ancestor=getattr(ancestor,"master",None)
+            if ancestor!=content or not canvas.winfo_ismapped():continue
+            def reveal(w=widget,c=canvas):
+                if not w.winfo_exists() or not c.winfo_exists():return
+                rx=w.winfo_rootx()-c.winfo_rootx()+c.canvasx(0)
+                ry=w.winfo_rooty()-c.winfo_rooty()+c.canvasy(0)
+                region=c.cget("scrollregion").split()
+                if len(region)!=4:return
+                rw,rh=float(region[2]),float(region[3])
+                xx,yy=c.canvasx(0),c.canvasy(0)
+                if rw:
+                    if rx<xx:c.xview_moveto(max(0,rx-6)/rw)
+                    elif rx+w.winfo_width()>xx+c.winfo_width():c.xview_moveto(max(0,rx+w.winfo_width()-c.winfo_width()+6)/rw)
+                if rh:
+                    if ry<yy:c.yview_moveto(max(0,ry-6)/rh)
+                    elif ry+w.winfo_height()>yy+c.winfo_height():c.yview_moveto(max(0,ry+w.winfo_height()-c.winfo_height()+6)/rh)
+            self.root.after_idle(reveal)
+            return
+
     def build_home(self):
-        f=self.pages["home"]
+        f=self.page_content["home"]
         self.text(f,"BOER STUDIO  /  YOUR WORKSPACE",style="Eyebrow.TLabel")
         self.title(f,"Everything in one place.")
         self.text(f,"Your PC link, media, integrations and local AI settings. Optional tools remain entirely under your control.",style="Muted.TLabel")
@@ -383,7 +470,7 @@ class Manager:
         for col in range(3):grid.grid_columnconfigure(col,weight=1,uniform="overview")
 
     def build_spotify(self):
-        f = self.pages["spotify"]
+        f = self.page_content["spotify"]
         self.title(f, "Spotify")
         self.text(f, "Free play/pause, next/previous and track information work through Windows without Spotify setup. Direct Spotify volume is a Spotify Premium feature, not a BOER subscription. Buddy never changes Spotify through the Windows mixer.")
         self.text(f, "1. Create or open your own Personal Web API app in the Spotify Developer Dashboard. Sign in as the app owner (Premium), or add your Spotify login under User Management.")
@@ -430,7 +517,7 @@ class Manager:
         self.task("spotify", "Checking your current Spotify playback device…", self.spotify_report, self.spotify_status)
 
     def build_obs(self):
-        f = self.pages["obs"]
+        f = self.page_content["obs"]
         self.title(f, "OBS Studio")
         self.text(f, "In OBS Studio, open Tools → WebSocket Server Settings. Enable the WebSocket server and keep password authentication enabled.")
         self.text(f, "Buddy only connects to OBS on this PC. Testing the connection does not begin recording or streaming.")
@@ -462,7 +549,7 @@ class Manager:
         self.text(f, "Assign Start/Stop recording or Start/Stop stream from Quick Deck. Those commands run only when you explicitly press the assigned tile.",style="Muted.TLabel")
 
     def build_deck(self):
-        f = self.pages["deck"]
+        f = self.page_content["deck"]
         self.title(f, "Quick Deck")
         self.text(f, "Select actions, names, colors and local apps for all eight tiles. Save once and your connected Buddy uses this PC-owned layout.")
         try: tiles = self.deck.load() or default_tiles()
@@ -504,7 +591,7 @@ class Manager:
         self.btn(r,"Return control to Buddy",lambda:self.forget("deck",self.deck_status,"PC deck layout"))
 
     def build_ai(self):
-        f = self.pages["ai"]
+        f = self.page_content["ai"]
         self.title(f, "AI providers")
         self.text(f, "Optional provider keys stay encrypted on this PC. BOER Buddy does not require a subscription; provider quotas and fees are separate.")
         from ai_providers import AIProviderBridge
@@ -530,7 +617,7 @@ class Manager:
             self.btn(r,"Forget",lambda provider=provider,status=status:self.forget(provider,status,provider.title()))
 
     def build_screen(self):
-        f = self.pages["screen"]
+        f = self.page_content["screen"]
         self.title(f, "Screen awareness")
         self.text(f, "Off by default. Explicit captures require review and approval in Buddy. Only a locally hosted vision model may process the image.")
         from screen_awareness import load_config, save_config, local_vision_status
@@ -667,7 +754,7 @@ class Manager:
         from local_voice import STT, TTS, LocalSpeech, load_selection, save_selection, install, estimated_download, tts_available
         from audio import AudioError
         from tkinter import messagebox
-        f=self.pages["voice"]
+        f=self.page_content["voice"]
         self.title(f,"Natural local voice")
         self.text(f,"Whisper improves speech recognition, including short requests. Whisper and all seven Pocket voices are included with this Windows package. Alba is recommended and is the fresh-profile default; Kokoro and Piper remain optional. They run on this PC without a cloud account or GPU. Nothing downloads to use included voices. Other voice packs or repairs require an explicit Install & use.")
         selected=load_selection()

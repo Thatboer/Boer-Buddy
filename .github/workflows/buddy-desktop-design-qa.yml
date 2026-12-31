@@ -1,7 +1,7 @@
 name: BOER Buddy desktop design verification
 on:
   push:
-    branches: [feature/buddy-desktop-design-rc5, feature/buddy-native-room-drag-rc5]
+    branches: [feature/buddy-desktop-design-rc5, feature/buddy-native-room-drag-rc5, feature/buddy-adaptive-desktop-rc6]
   workflow_dispatch:
 permissions:
   contents: read

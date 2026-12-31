@@ -8,6 +8,7 @@ import psutil
 import sys
 import time
 import struct
+import json
 
 root = Path(sys.argv[1]).resolve(strict=True)
 shortcut = Path(sys.argv[2]).resolve(strict=True)
@@ -121,7 +122,7 @@ try:
     if size()==(800,480):assert u.PostMessageW(hwnd,0x0100,0x7a,0) # F11
     wait_size((1000,628))
     time.sleep(.5)
-    raw,w,h=capture("RC5-Desktop-Workspace")
+    raw,w,h=capture("RC6-Desktop-Workspace")
     def rgb(x,y):
         p=(y*w+x)*4;return tuple(raw[p:p+3][::-1])
     assert rgb(3,3)==(16,16,22),rgb(3,3)
@@ -131,12 +132,32 @@ try:
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Window header drag target"
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+960,origin.y+28))==1,"Outer close hit"
     click(910,245) # actual Room creator shortcut, then ensure pixel content changed
-    room,_,_=capture("RC5-Desktop-Room-Creator")
+    room,_,_=capture("RC6-Desktop-Room-Creator")
     assert room!=raw,"Room creator shortcut redraws the real underlying panel"
     click(910,190) # Desk
+    # User-accessible F10 sizes exercise the actual Windows scaled input surface.
+    assert u.PostMessageW(hwnd,0x0100,0x79,0) # F10
+    wait_size((850,533))
+    scaled,w,h=capture("RC6-Scaled-Workspace")
+    assert tuple(scaled[((w-5)+3*w)*4:((w-5)+3*w)*4+3][::-1])==(16,16,22)
+    def scaled_click(x,y):click(x*w//1000,y*h//628)
+    scaled_click(910,245)
+    scaled_room,_,_=capture("RC6-Scaled-Room-Creator")
+    assert scaled_room!=scaled
+    # Native Add target is in panel-local coordinates, shifted by chrome offset.
+    scaled_click(20+685,94+219)
+    cfg=Path(os.environ["LOCALAPPDATA"])/"BOER-AI"/"settings.json"
+    state=json.loads(cfg.read_text())
+    assert len(state["rooms"][state["roomSlot"]])==3,"Scaled Add must persist an actual furniture item"
+    # Reset to normal size using the same keyboard user path.
+    assert u.PostMessageW(hwnd,0x0100,0x79,0)
+    wait_size((700,439))
+    assert u.PostMessageW(hwnd,0x0100,0x79,0)
+    wait_size((1000,628))
+    click(910,190)
     click(910,421) # Compact view button
     wait_size((800,480))
-    capture("RC5-Compact-Panel")
+    capture("RC6-Compact-Panel")
     origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Compact header drag target"
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+340,origin.y+28))==1,"Compact close target"

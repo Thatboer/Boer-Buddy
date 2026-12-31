@@ -1506,8 +1506,8 @@ void roomEditor(){
     button(root,400,68,116,46,"Room "+to_string(cfg.roomSlot+1),[]{
         cfg.roomSlot=(cfg.roomSlot+1)%RoomEditor::slots;roomSelected=-1;roomMoving=false;roomUndoAvailable=false;save();refresh();
     },panel,nullptr,fg,14);
-    button(root,526,68,132,46,cfg.customRoom?"Custom: ON":"Custom: OFF",[]{cfg.customRoom=!cfg.customRoom;save();refresh();},cfg.customRoom?accent:panel,nullptr,fg,14);
-    button(root,668,68,108,46,"Use room",[]{cfg.customRoom=true;save();go(Desk);},soft,nullptr,fg,14);
+    button(root,526,68,132,46,cfg.customRoom?"Room active":"Preview only",[]{cfg.customRoom=!cfg.customRoom;save();refresh();},cfg.customRoom?accent:panel,nullptr,fg,14);
+    button(root,668,68,108,46,"Apply & exit",[]{cfg.customRoom=true;save();go(Desk);},soft,nullptr,fg,14);
     auto& room=activeRoom();
     // 800x280 room image is scaled to 560x196 with a touch overlay.
     Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
@@ -1584,7 +1584,7 @@ void roomEditor(){
     button(root,594,247,182,32,string("Wall: ")+RoomEditor::walls[room.wall],[]{roomChange();activeRoom().wall=(activeRoom().wall+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
     button(root,594,284,182,34,string("Floor: ")+RoomEditor::floors[room.floor],[]{roomChange();activeRoom().floor=(activeRoom().floor+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
     auto selected=roomSelected>=0;
-    string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - drag to move or Sel for next item":"Drag furniture to move - or tap to select";
+    string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - drag to move, or tap Next":room.count?"Tap furniture to select, then drag or edit":"Choose furniture from the catalog, then tap Add";
     label(root,24,323,752,status,14,roomMoving?0xf0cc87:dim);
     const int y=348,h=40;
     auto change=[selected](int action){
@@ -1599,12 +1599,12 @@ void roomEditor(){
     button(root,24,y,112,h,roomMoving?"Cancel move":"Move",[selected]{if(selected){roomMoving=!roomMoving;refresh();}},roomMoving?accent:panel,nullptr,selected?fg:dim,14);
     button(root,142,y,112,h,selected?RoomEditor::palette[room.items[roomSelected].color]:"Color",[change]{change(0);},panel,nullptr,selected?fg:dim,14);
     button(root,260,y,88,h,selected?string("Size ")+to_string(room.items[roomSelected].size+1):"Size",[change]{change(1);},panel,nullptr,selected?fg:dim,14);
-    button(root,354,y,48,h,"Up",[change]{change(2);},panel,nullptr,selected?fg:dim,14);
-    button(root,406,y,48,h,"Sel",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
+    button(root,354,y,48,h,"Front",[change]{change(2);},panel,nullptr,selected&&roomSelected+1<room.count?fg:dim,12);
+    button(root,406,y,48,h,"Next",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
     button(root,460,y,100,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
     button(root,566,y,100,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
     button(root,672,y,104,h,"Reset room",[]{if(activeRoom()==RoomEditor::Layout{})return;roomChange();activeRoom()={};roomSelected=-1;roomMoving=false;roomSave();},panel,nullptr,dim,14);
-    label(root,24,393,752,"Saved locally per room  |  Custom room keeps original presets intact",12,dim);
+    label(root,24,393,752,cfg.customRoom?"Room is active. Changes save locally as you edit.":"Preview only. Apply & exit to use this room; your presets stay intact.",12,dim);
 }
 
 void deskDecor(){
