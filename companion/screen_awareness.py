@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from array import array
 import base64
+import asyncio
 import ctypes
 from dataclasses import dataclass
 from io import BytesIO
@@ -600,3 +601,88 @@ class DetailedReview:
         if not isinstance(result,str) or not result.strip():
             raise ScreenError(503,"Local vision model did not return an answer")
         return result.strip()[:MAX_ANSWER]
+
+
+def local_screen_text(jpg):
+    """Windows OCR; no HTTP, storage, logs, history or clipboard."""
+    if sys.platform != "win32":
+        raise ScreenError(503, "Offline screen text requires Windows.")
+    if not isinstance(jpg, bytes) or not 0 < len(jpg) <= MAX_JPEG_BYTES:
+        raise ScreenError(400, "Invalid reviewed image")
+    from PIL import Image
+    try:
+        from winrt.windows.media.ocr import OcrEngine
+        from winrt.windows.graphics.imaging import SoftwareBitmap, BitmapPixelFormat
+        import winrt.windows.foundation
+        import winrt.windows.foundation.collections
+        import winrt.windows.globalization
+        import winrt.windows.storage.streams
+    except ImportError:
+        raise ScreenError(503, "Windows text recognition is unavailable in this build.") from None
+
+    async def recognize():
+        engine=OcrEngine.try_create_from_user_profile_languages()
+        if engine is None:
+            raise ScreenError(503, "No Windows text recognition language is installed.")
+        with Image.open(BytesIO(jpg)) as image:
+            if image.format != "JPEG" or image.width*image.height > MAX_IMAGE_SIZE[0]*MAX_IMAGE_SIZE[1]:
+                raise ScreenError(400, "Invalid reviewed image dimensions")
+            with image.convert("RGBA") as pixels:
+                pixels.thumbnail((OcrEngine.max_image_dimension, OcrEngine.max_image_dimension))
+                with SoftwareBitmap(BitmapPixelFormat.BGRA8, pixels.width, pixels.height) as bitmap:
+                    bitmap.copy_from_buffer(pixels.tobytes("raw", "BGRA"))
+                    result=await asyncio.wait_for(engine.recognize_async(bitmap), timeout=15)
+                    lines=[]
+                    for line in result.lines:
+                        text=line.text.strip()
+                        if text: lines.append(text)
+                        if sum(len(t)+1 for t in lines)>=MAX_ANSWER: break
+                    return "\n".join(lines)[:MAX_ANSWER] or "No readable text detected in this image."
+    try:
+        return asyncio.run(recognize())
+    except ScreenError:
+        raise
+    except Exception:
+        raise ScreenError(503, "Windows could not read this image; check the installed OCR language.") from None
+
+
+class LocalTextReview(DetailedReview):
+    """Host GUI-only explicit OCR flow. No provider or persistent enable flag.
+
+    The capture button itself is a one-time opt-in; review and explicit approval
+    remain mandatory. This class is never instantiated by a network handler.
+    """
+    def __init__(self, grab=None, recognize=None, clock=None, timer_factory=None):
+        super().__init__(grab=grab, clock=clock, timer_factory=timer_factory)
+        self.recognize=recognize or local_screen_text
+
+    def _checked(self):
+        if self._snapshot is None or self.clock()>=self._snapshot[0]:
+            self._clear()
+            raise ScreenError(410, "Text preview expired; capture again")
+        return self._snapshot[1], None
+
+    def capture(self,target):
+        if not isinstance(target,str) or target not in TARGETS:
+            raise ScreenError(400,"Choose Primary, Active or All displays")
+        with self._lock:
+            self._clear()
+            image=self.grab(target)
+            try:
+                jpeg=encode_detailed(image)
+            finally:
+                image.close()
+            self._snapshot=(self.clock()+EXPIRES_IN,jpeg,None)
+            self._timer=self.timer_factory(EXPIRES_IN,self._expire,args=(self._generation,))
+            self._timer.daemon=True
+            self._timer.start()
+
+    def ask(self,question,reviewed):
+        if reviewed is not True:
+            raise ScreenError(400,"Review the exact image and approve text recognition first")
+        with self._lock:
+            jpeg,_=self._checked()
+            if not self._viewed:
+                raise ScreenError(409,"Review the detailed image first")
+            self._clear()
+        return self.recognize(jpeg)[:MAX_ANSWER]

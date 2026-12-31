@@ -1,0 +1,24 @@
+name: BOER Buddy offline screen text
+on:
+  push:
+    branches: [feature/buddy-offline-screen-text-rc8]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ocr:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r companion/requirements.txt "PyJWT[crypto]>=2.10,<3" "pyinstaller>=6.11,<7" "winrt-Windows.Media.Ocr[all]" "winrt-Windows.Graphics.Imaging[all]" "pycaw>=20240210"
+      - run: python tests/windows_screen_ocr_test.py
+      - run: python tests/screen_awareness_test.py
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name BOER-Integrations --collect-submodules websockets --collect-all pystray --hidden-import pystray._win32 --collect-submodules winrt --collect-data winrt companion/integrations_setup.py
+      - shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/BOER-Integrations.exe -ArgumentList --self-test -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Frozen Manager self-test failed: $($p.ExitCode)" }
