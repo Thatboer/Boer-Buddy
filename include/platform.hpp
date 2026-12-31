@@ -3,11 +3,13 @@
 #include <cstdint>
 #include <array>
 #include <vector>
+#include "desk_decor.hpp"
 struct Settings {
     std::string server = "http://127.0.0.1:1234/v1", model = "", host = "http://127.0.0.1:8765", ssid;
     std::string panelKey, weatherCity;
     std::string wakeWord = "boer", provider = "Custom";
     int character = 0, theme = 0, background = 0, roomStyle = 0, clockStyle = 0, deskClockStyle = 0, saverBrightness = 48, chimeVolume = 28;
+    DeskDecor::Options deskDecor{};
     std::array<int,2> focusSeconds{{1500,300}};
     std::array<int,8> deck{{0,1,2,3,4,5,6,7}};
     std::array<std::string,8> deckLabels{},deckApps{};

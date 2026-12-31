@@ -82,9 +82,9 @@ Image readImage(const lv_image_dsc_t* d,int w,int h,Case& c){
     auto* px=reinterpret_cast<const Pixel*>(d->data);
     return {px,px+w*h};
 }
-struct Config{int room=0,weather=0,theme=0,character=0,hour=12,minute=34;bool clock=true;Pose pose=Pose::Rest;uint32_t age=0;};
+struct Config{int room=0,weather=0,theme=0,character=0,hour=12,minute=34;bool clock=true;Pose pose=Pose::Rest;uint32_t age=0;DeskDecor::Options decor{};};
 void apply(const Config& c){
-    Scene::setRoomStyle(c.room);Scene::setBackground(c.weather);UI::setTheme(c.theme);Scene::setTheme(c.theme);Scene::setCharacter(c.character);Scene::setPresence({c.pose,c.age});
+    Scene::setRoomStyle(c.room);Scene::setDeskDecor(c.decor);Scene::setBackground(c.weather);UI::setTheme(c.theme);Scene::setTheme(c.theme);Scene::setCharacter(c.character);Scene::setPresence({c.pose,c.age});
 }
 Image render(const Config& c,uint32_t t,Mood m,Case& out){
     apply(c);return readImage(Scene::render(t,m,c.hour,c.minute,c.clock),W,H,out);
@@ -433,6 +433,37 @@ void poseEdges(){
         c.require(changedWithin(a,next,210,0,540,264),"animation rollover does not modify room artwork");
     }
 }
+void deskDecorMatrix(){
+    // Every non-default choice must produce visible, bounded worktop art.
+    for(int room=0;room<5;room++)for(int option=0;option<DeskDecor::Count;option++)
+        for(int value=1;value<DeskDecor::sizes[option];value++){
+            Config cfg;cfg.room=room;cfg.character=characters[room];cfg.hour=12;cfg.weather=1;
+            if(option==DeskDecor::Lighting&&value==1){cfg.hour=22;cfg.weather=0;}
+            Case c("desk-decor","room="+val(room)+"/choice="+val(option)+"/option="+val(value));
+            auto original=render(cfg,1200,Mood::Idle,c);cfg.decor[option]=value;
+            auto customized=render(cfg,1200,Mood::Idle,c);c.h=hash(customized);
+            c.require(isDoubled(customized)&&diff(original,customized)>=12,"selection is visibly distinct at native 2x resolution");
+            const int bounds[DeskDecor::Count][4]={{0,228,800,280},{0,100,264,280},{204,160,282,264},{510,158,710,262},{270,20,532,264}};
+            auto& b=bounds[option];c.require(changedWithin(original,customized,b[0],b[1],b[2],b[3]),"selection changes only its intended scene region");
+            auto changed=animate(2900,Mood::Idle,Scene::render(1200,Mood::Idle,cfg.hour,cfg.minute,cfg.clock),c);
+            auto full=render(cfg,2900,Mood::Idle,c);
+            c.require(changed==full,"incremental and full render agree for customized desk");
+            Config defaults=cfg;defaults.decor={};
+            c.require(render(defaults,1200,Mood::Idle,c)==original,"reset restores original art without stale cache");
+            c.require(render(cfg,1200,Mood::Idle,c)==customized,"reapplying choice recreates identical art");
+            if(room==0)ppm(root/"evidence"/("decor-"+val(option)+"-"+val(value)+".ppm"),customized);
+        }
+    // Multiple choices remain independent across weather/room/character changes.
+    for(int room=0;room<5;room++){
+        Config c0;c0.room=room;c0.weather=9;c0.character=characters[room];c0.hour=12;
+        c0.decor={{1,2,1,1,2}};
+        Case c("desk-decor","combined-snow-room="+val(room));
+        auto image=render(c0,2200,Mood::Speaking,c);auto fromPartial=animate(3900,Mood::Speaking,Scene::render(2200,Mood::Speaking,12,34,true),c);
+        c.require(fromPartial==render(c0,3900,Mood::Speaking,c),"snow and character animation preserve customization");
+        c.require(isDoubled(image),"combined decor stays pixel-sharp");ppm(root/"evidence"/("decor-combined-room-"+val(room)+".ppm"),image);
+    }
+    Scene::setDeskDecor({});
+}
 int main(int argc,char** argv){
     root=argc>1?argv[1]:".";std::filesystem::create_directories(root/"evidence");
     csv.open(root/"renderer-results.csv");csv<<"group,case,status,assertions,failures,render_hash,ms,detail\n";
@@ -442,6 +473,7 @@ int main(int argc,char** argv){
     if(mode=="all"||mode=="companion")companionMatrix();
     if(mode=="all"||mode=="skin")skinMatrix();
     if(mode=="all"||mode=="geometry")geometryMatrix();
+    if(mode=="all"||mode=="decor")deskDecorMatrix();
     if(mode=="all"||mode=="edges"){themeMatrix();clockEdges();wrapMatrix();poseEdges();}
     csv.flush();
     std::ofstream report(root/"renderer-summary.txt");

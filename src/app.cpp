@@ -36,17 +36,17 @@ enum Page {
     Saver,
     Appearance,
     Backends,
-    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices
+    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices, DeskDecorPage
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices", "Desk details"};
 const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog", "Honey Bear", "Night Owl", "Pearl Bunny", "Indigo Penguin", "Ember Red Panda", "Ocean Turtle"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
 Assistant ai;
 Settings& cfg = ai.cfg;
-Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics;
+Page current = Desk, back = Desk, resume = Desk, stateReturn = Diagnostics, deskDetailsReturn=DeskStyle;
 Mood preview = Mood::Idle;
 Presence::Tracker presence;
 unsigned lastDeskPoll = 0;
@@ -235,6 +235,7 @@ void updateClock(bool paint) {
 }
 void scene() {
     Scene::setRoomStyle(cfg.roomStyle);
+    Scene::setDeskDecor(cfg.deskDecor);
     Scene::setBackground(cfg.background==5?ai.weatherBackground:cfg.background);
     art = lv_image_create(root);
     lv_obj_set_pos(art, 0, 56);
@@ -1031,7 +1032,8 @@ void skinEditor() {
 void appearance() {
     title("Characters", SettingsPage, true);
     const Color accents[] = {0xb38aff,0xffd34e,0xd7abff,0x65e3cd,0xffa46d,0x83efba,0xf4c37a,0x9baeff,0xf0b5ed,0x9ecbff,0xff976b,0x8ae2cf};
-    label(root,520,87,255,"Swipe for more companions",14,dim,LV_TEXT_ALIGN_RIGHT);
+    label(root,404,87,166,"Swipe for more",14,dim,LV_TEXT_ALIGN_RIGHT);
+    button(root,584,68,192,46,"Desk aura",[]{deskDetailsReturn=Appearance;go(DeskDecorPage);},panel,Icon::spark,fg,16);
     gallery=rect(root,24,124,752,218,clear);
     lv_obj_add_flag(gallery,lv_obj_flag_t(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE));
     lv_obj_set_scroll_dir(gallery,LV_DIR_VER);
@@ -1443,6 +1445,22 @@ void deskStyle(){
         label(tile,62,60,290,values[i],16,dim);icon(tile,336,79,Icon::right,dim);
         bind(tile,[p=pages[i]]{go(p);});
     }
+    button(root,24,369,752,42,"Desk details  /  accessories & character aura",[]{deskDetailsReturn=DeskStyle;go(DeskDecorPage);},accent,Icon::spark,fg,16);
+}
+void deskDecor(){
+    title("Desk details",deskDetailsReturn,true);
+    button(root,470,68,146,46,"Preview desk",[]{go(Desk);},soft,Icon::desk,fg,14);
+    button(root,628,68,148,46,"Reset",[]{cfg.deskDecor={};save();refresh();},panel,nullptr,dim,16);
+    for(size_t i=0;i<DeskDecor::Count;i++){
+        auto row=rect(root,24,119+int(i)*57,752,53,panel,12);
+        label(row,14,17,257,DeskDecor::titles[i],18,fg);
+        const int value=DeskDecor::sanitize(i,cfg.deskDecor[i]);
+        auto prev=button(row,284,3,48,47,"-",[i]{cfg.deskDecor[i]=DeskDecor::next(i,cfg.deskDecor[i],-1);save();refresh();},soft);
+        (void)prev;
+        label(row,343,17,334,DeskDecor::names[i][value],18,violet,LV_TEXT_ALIGN_CENTER);
+        button(row,690,3,48,47,"+",[i]{cfg.deskDecor[i]=DeskDecor::next(i,cfg.deskDecor[i],1);save();refresh();},soft);
+        // Every setting is saved locally. Tap Desk in the bottom bar to preview.
+    }
 }
 void roomStyle(){
     title("Room & weather",DeskStyle,true);
@@ -1682,6 +1700,7 @@ void draw() {
         case DeckEdit:deckEdit();break;
         case DeskStyle:deskStyle();break;
         case DeskClockStyle:deskClockStyle();break;
+        case DeskDecorPage:deskDecor();break;
         case RoomStyle:roomStyle();break;
         case SaverStyle:saverStyle();break;
         case ChimeSettings:chimeSettings();break;

@@ -54,6 +54,7 @@ int eyeHeight(int ms,Mood mood,int regular,int listening) {
 int roomTheme=-1, requestedTheme=0, roomBackground=-1, requestedBackground=0;
 int roomStyle=-1, requestedRoomStyle=0;
 bool roomLamp=false;
+DeskDecor::Options roomDecor{},requestedDecor{};
 constexpr int weatherX0=0, weatherX1=341, weatherY1=109;
 constexpr int weatherWidth=weatherX1-weatherX0;
 uint8_t weatherMask[(weatherWidth*weatherY1+7)/8]{};
@@ -338,13 +339,21 @@ void room(int atmosphere, int style, bool lamp) {
     vine(330, 11);
     vine(11, 18);
     vine(2, 45);
-    // Desktop
+    // Desktop material changes the actual surface, not the window or Buddy.
+    struct Material{C top,bottom,edge,grainA,grainB,trim;};
+    constexpr Material materials[]={
+        {0x634187,0x221837,0xba73ce,0x47265b,0x744286,0x9864bc},
+        {0x9e7350,0x463022,0xd3a878,0x79553a,0xb48760,0xad7951},
+        {0x58606a,0x282c34,0x9099a2,0x454c55,0x676f78,0x7c858f},
+        {0xb7788f,0x684250,0xe1b2bf,0x9d667c,0xc78ba1,0xc98b9f}
+    };
+    const auto material=materials[requestedDecor[DeskDecor::Surface]];
     for (int y = 115; y < H; y++)
-        box(0, y, W, 1, mix(0x634187, 0x221837, (y - 115) * 10));
-    box(0, 114, W, 2, 0xba73ce);
+        box(0, y, W, 1, mix(material.top,material.bottom,(y - 115) * 10));
+    box(0, 114, W, 2, material.edge);
     for (int i = 0; i < 100; i++)
-        box(rnd(400), 117 + rnd(22), 3 + rnd(41), 1, rnd(2) ? 0x47265b : 0x744286);
-    box(0, 137, W, 1, 0x9864bc);
+        box(rnd(400), 117 + rnd(22), 3 + rnd(41), 1, rnd(2) ? material.grainA : material.grainB);
+    box(0, 137, W, 1, material.trim);
     box(0, 138, W, 2, 0x271538);
     // Task lamp and cast light
     if(lamp)glow(80,105,47,0xff8763,145);
@@ -375,6 +384,8 @@ void room(int atmosphere, int style, bool lamp) {
     book(63, 110, 44, 8, 0x543674);
     book(59, 103, 41, 8, 0xd98765);
     plant(11, 111, 16);
+    // Left accessory slot. Keep the default artwork byte-identical.
+    if(requestedDecor[DeskDecor::DeskObject]==0){
     // Cup with small heart
     pill(124, 109, 13, 14, 5, ink);
     pill(125, 111, 10, 10, 4, 0xce95dc);
@@ -388,6 +399,23 @@ void room(int atmosphere, int style, bool lamp) {
     box(118, 114, 3, 4, 0xa13e88);
     box(115, 115, 5, 4, 0xa13e88);
     box(117, 119, 1, 1, 0xa13e88);
+    }else if(requestedDecor[DeskDecor::DeskObject]==1){
+        // Small terracotta cactus, ribbed stem and hand-painted ceramic pot.
+        pill(111,97,13,21,5,0x234f46);pill(113,98,9,18,4,0x62aa78);
+        pill(107,104,7,10,3,0x4a9468);pill(121,101,8,12,3,0x58a475);
+        line(115,101,115,115,1,0xb7db9e);line(119,101,119,114,1,0x377d58);
+        pill(106,114,27,14,3,ink);pill(108,116,23,10,2,0xbd795e);
+        box(108,116,23,3,0xe5ae85);box(109,123,21,1,0x995643);
+        box(115,120,10,2,0xf4cda5);
+    }else if(requestedDecor[DeskDecor::DeskObject]==2){
+        // Mini desktop speaker, grille and a tiny power LED.
+        pill(105,101,28,27,5,ink);pill(107,103,24,23,4,0x49545e);
+        pill(110,106,18,15,7,0x262c39);pill(113,109,12,9,4,0x657782);
+        pill(117,112,4,3,1,0x9aa7aa);box(109,124,17,1,0x27313b);
+        dot(128,104,0x9ce3b7);
+    }
+    // Right workstation slot: original laptop, terminal, sketchbook or clear.
+    if(requestedDecor[DeskDecor::Workstation]==0){
     // Laptop, slanted lid and prism
     pill(258, 122, 85, 6, 3, ink);
     box(263, 123, 76, 2, 0xe6bcff);
@@ -402,12 +430,27 @@ void room(int atmosphere, int style, bool lamp) {
     box(284, 84, 65, 1, 0xf0beff);
     shine(312, 103, 6, 0xf1cfff);
     shine(319, 97, 2, white);
+    }else if(requestedDecor[DeskDecor::Workstation]==1){
+        // Compact CRT terminal with restrained teal text and warm case.
+        pill(278,84,65,39,7,ink);pill(280,85,61,34,5,0xbfa58c);
+        pill(284,88,48,26,5,0x533f40);pill(287,90,42,22,4,0x15322f);
+        for(int y=94;y<=108;y+=4){box(291,y,3,1,0x86cbac);box(296,y,8+(y%5)*3,1,0x588d76);}
+        box(333,94,4,9,0x937958);dot(335,108,0xb9e8ac);
+        pill(299,120,24,5,2,ink);pill(274,124,68,4,2,0xbca891);
+        for(int x=279;x<339;x+=6)box(x,125,3,1,0x665c59);
+    }else if(requestedDecor[DeskDecor::Workstation]==2){
+        // Open sketchbook on the worktop, stitched spine and a pencil.
+        pill(269,113,73,17,3,ink);pill(271,114,69,15,2,0xb68865);
+        box(274,113,31,12,0xe9d9b9);box(307,113,31,12,0xeadbbf);
+        box(305,113,2,13,0x8c715e);for(int y=117;y<125;y+=3){box(278,y,22,1,0xc0aa8f);box(312,y,21,1,0xbfa78b);}
+        line(315,120,342,111,2,0xbb8756);line(341,111,345,110,1,0xe9cda0);
+    }
     plant(378, 108, 16);
     book(355,124,45,9,0x513288);
     if(style==1){
         // Warm timber shelves, desk grain, and wall-mounted leafy print.
         for(int y=115;y<H;y++)box(0,y,4,1,0x57443b);
-        box(0,137,W,1,0x98765d);
+        if(!requestedDecor[DeskDecor::Surface])box(0,137,W,1,0x98765d);
         box(320,49,80,2,0x97715b);box(325,55,75,3,0x3d3034);
         box(350,62,35,36,0x342c32);box(352,64,31,32,0x967a63);box(354,66,27,28,0xe8d9b7);
         line(366,89,367,73,1,0x476753);
@@ -418,7 +461,7 @@ void room(int atmosphere, int style, bool lamp) {
     }else if(style==2){
         // Neon strip edges, modular sound bar, and a tiny arcade cabinet.
 
-        box(0,137,400,1,0x52b0c4);
+        if(!requestedDecor[DeskDecor::Surface])box(0,137,400,1,0x52b0c4);
         box(320,49,80,2,0x746acd);box(325,55,75,2,0x22445f);
         pill(348,63,29,35,4,0x120f2b);box(351,65,23,22,0x7065b5);
         box(353,68,19,15,0x17172c);box(356,70,13,10,0x437f90);
@@ -430,14 +473,14 @@ void room(int atmosphere, int style, bool lamp) {
         box(320,49,80,2,0x91c0bc);box(325,55,75,3,0x366a72);
         box(349,62,34,34,0x395b70);box(351,64,30,30,0xa5c3b5);box(353,66,26,26,0xeddfc1);
         pill(359,75,14,11,5,0xba8e7e);line(361,84,366,76,1,0xf1c4a5);line(365,85,369,76,1,0xf1c4a5);
-        box(0,137,W,1,0x88c5c3);
+        if(!requestedDecor[DeskDecor::Surface])box(0,137,W,1,0x88c5c3);
     }else if(style==4){
         // Observatory shelf with star chart and a miniature telescope.
         box(320,49,80,2,0x718bc2);box(325,55,75,3,0x292e53);
         box(349,61,35,35,0x222b4d);box(351,63,31,31,0x516b92);box(353,65,27,27,0x232d49);
         line(358,84,366,72,1,0xbac7e3);line(366,72,374,80,1,0xbac7e3);
         shine(358,84,2,0xffe4a7);shine(366,72,2,0xe1eaff);shine(374,80,2,0xe1eaff);
-        box(0,137,W,1,0x6e81cc);
+        if(!requestedDecor[DeskDecor::Surface])box(0,137,W,1,0x6e81cc);
     }
     // Calculate the foreground mask before recoloring furnishings. Weather and
     // room-material tints never obscure objects or the illuminated window.
@@ -462,6 +505,7 @@ void room(int atmosphere, int style, bool lamp) {
         for(int y=0;y<H;y++)for(int x=0;x<W;x++){
             bool interior=!weatherMasked(x,y);
             if(!interior)continue;
+            if(requestedDecor[DeskDecor::Surface]&&y>=114)continue;
             int i=y*W+x;
 
             Pixel p=work[i];int r=((p>>11)&31)*255/31,g=((p>>5)&63)*255/63,b=(p&31)*255/31;
@@ -1083,7 +1127,25 @@ void live(uint32_t t, Mood state) {
     for(int y=0;y<132;y++)
         memcpy(work+y*W+left,base+y*W+left,(right-left)*sizeof(Pixel));
     if(wet){animateWeather(t,roomBackground);if(clockVisible)digits(clockHour,clockMinute);}
-    for(int k=0;k<2;k++)for(int i=0;i<9;i++){
+    // Auras occupy only the companion's bounded animated region. They're
+    // behind the companion, preserving faces, skin UVs and mood indicators.
+    switch(requestedDecor[DeskDecor::Aura]){
+        case 1:glow(200,68,47,UI::themeColor(0xb38aff),100);break;
+        case 2:
+            for(int k=0;k<6;k++){
+                float a=float(ms%12000)*.000523599f+k*1.047198f;
+                int x=200+int(51*cosf(a)),y=59+int(37*sinf(a));
+                shine(x,y,k%3==0?2:1,UI::themeColor(k%2?0xf6d6ff:0xb38aff));
+            }break;
+        case 3:
+            for(int x=151;x<250;x++){
+                int y=119+int(3*cosf((x-200)*.032f));
+                dot(x,y,UI::themeColor(0xb38aff));
+                if(x%3==0)dot(x,y+1,UI::themeColor(0xf1cfff));
+            }break;
+        default:break;
+    }
+    if(!requestedDecor[DeskDecor::DeskObject])for(int k=0;k<2;k++)for(int i=0;i<9;i++){
         int u=ms/160%10;
         dot(115+k*6+int(1.7*sinf((i+u)*.7f)),103-i-u/3,0xd9b3ef);
     }
@@ -1096,6 +1158,7 @@ void setPresence(Presence::Frame frame){presence=frame;}
 void setTheme(int theme){requestedTheme=theme;}
 void setBackground(int mode){requestedBackground=std::clamp(mode,0,14);}
 void setRoomStyle(int style){requestedRoomStyle=std::clamp(style,0,4);}
+void setDeskDecor(DeskDecor::Options options){requestedDecor=DeskDecor::sanitize(options);}
 void setCharacter(int selected) {
     character = selected==3&&!textureHeight?0:std::clamp(selected,0,11);
 }
@@ -1139,11 +1202,12 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
         desc.data_size = W * H * 8;
     }
     int atmosphere=atmosphereFor(requestedBackground,hour);
-    bool lamp=nightSky(atmosphere)||atmosphere==Sunset;
+    bool lamp=requestedDecor[DeskDecor::Lighting]==2||
+        (requestedDecor[DeskDecor::Lighting]==0&&(nightSky(atmosphere)||atmosphere==Sunset));
     clockVisible=showTime;clockHour=std::clamp(hour,0,23);clockMinute=std::clamp(minute,0,59);
-    if(roomTheme!=requestedTheme||roomBackground!=atmosphere||roomStyle!=requestedRoomStyle||roomLamp!=lamp){
+    if(roomTheme!=requestedTheme||roomBackground!=atmosphere||roomStyle!=requestedRoomStyle||roomLamp!=lamp||roomDecor!=requestedDecor){
         room(atmosphere,requestedRoomStyle,lamp);roomTheme=requestedTheme;roomBackground=atmosphere;
-        roomStyle=requestedRoomStyle;roomLamp=lamp;
+        roomStyle=requestedRoomStyle;roomLamp=lamp;roomDecor=requestedDecor;
         if(roomTheme && atmosphere==Night)for(int i=0;i<W*H;i++){
             unsigned v=work[i];C c=((v&0xf800)<<8)|((v&0x7e0)<<5)|((v&31)<<3);
             work[i]=rgb(UI::themeColor(c));

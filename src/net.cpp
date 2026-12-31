@@ -34,6 +34,8 @@ string encode(const Settings& s) {
     j["theme"] = s.theme;
     j["weatherCity"]=s.weatherCity;
     j["background"]=s.background; j["roomStyle"]=s.roomStyle; j["clockStyle"]=s.clockStyle;j["deskClockStyle"]=s.deskClockStyle;
+    auto decor=j["deskDecor"].to<JsonArray>();
+    for(int option:s.deskDecor)decor.add(option);
     j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
     auto durations=j["focusSeconds"].to<JsonArray>();
     for(int duration:s.focusSeconds)durations.add(duration);
@@ -94,6 +96,9 @@ bool decode(Settings& s, const string& text) {
     s.roomStyle=std::clamp(j["roomStyle"]|0,0,4);
     s.clockStyle=std::clamp(j["clockStyle"]|0,0,3);
     s.deskClockStyle=std::clamp(j["deskClockStyle"]|0,0,4);
+    s.deskDecor={};
+    if(j["deskDecor"].is<JsonArray>()&&j["deskDecor"].size()==DeskDecor::Count)
+        for(size_t i=0;i<DeskDecor::Count;i++)s.deskDecor[i]=DeskDecor::sanitize(i,j["deskDecor"][i]|0);
     s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
     s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);
     s.focusSeconds={{1500,300}};

@@ -300,6 +300,14 @@ void navTest() {
     click(396, 244, "Display");
     check(brightness == 80, "wake");
     click(620,90,"Desk & clock");snap("Settings-Categories");
+    click(400,389,"Desk details");snap("Desk-Details");
+    for(int i=0;i<DeskDecor::Count;i++)click(735,145+i*57);
+    Settings decor;check(decode(decor,saved)&&decor.deskDecor==DeskDecor::Options{{1,1,1,1,1}},"independent desk choices persist");
+    snap("Desk-Details-Custom");click(545,91,"Desk");snap("Customized-Desk");
+    click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");click(400,389,"Desk details");
+    click(330,145);check(decode(decor,saved)&&decor.deskDecor[0]==0&&decor.deskDecor[2]==1,"single choice cycles without changing others");
+    click(702,91);check(decode(decor,saved)&&decor.deskDecor==DeskDecor::Options{},"reset restores defaults");
+    click(44,90,"Desk & clock");
     click(200,180,"Room style");click(350,235);
     Settings style;check(decode(style,saved)&&style.background==1,"day backdrop persisted");
     click(240,150);check(decode(style,saved)&&style.roomStyle==1,"room style persisted");
@@ -537,6 +545,8 @@ int main(int argc, char** argv) {
     defaults.focusSeconds={{1200,420}};
     check(decode(focusRoundTrip,encode(defaults))&&focusRoundTrip.focusSeconds==defaults.focusSeconds,"independent focus preset persistence");
     check(decode(focusRoundTrip,"{\"focusSeconds\":[0,90000]}")&&focusRoundTrip.focusSeconds[0]==10&&focusRoundTrip.focusSeconds[1]==5700,"unsafe timer presets clamped");
+    Settings decorMigration;check(decode(decorMigration,"{\"deskDecor\":[90,-7,2,1,99]}")&&decorMigration.deskDecor==DeskDecor::Options{{3,0,2,1,3}},"out of range desk choices are clamped");
+    check(decode(decorMigration,"{}")&&decorMigration.deskDecor==DeskDecor::Options{},"legacy settings default to original desk");
     Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=10;themeTest.roomStyle=4;themeTest.chimeVolume=35;
     check(decode(themeReload,encode(themeTest))&&themeReload.theme==4&&themeReload.deck[5]==11&&themeReload.deckLabels[5]=="My tile"&&themeReload.deckColors[5]==7&&themeReload.weatherCity=="Fixture"&&themeReload.clockStyle==2&&themeReload.deskClockStyle==1&&themeReload.background==10&&themeReload.roomStyle==4&&themeReload.chimeVolume==35,"theme, deck, backdrop and chime persistence");
     // Theme IDs remain stable while the user-facing palette follows hue order.

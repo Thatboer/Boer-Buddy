@@ -2,6 +2,7 @@
 #include <lvgl.h>
 #include <cstdint>
 #include "presence.hpp"
+#include "desk_decor.hpp"
 enum class Mood { Idle, Listening, Processing, Speaking, Disconnected, Error };
 namespace Scene {
 void setCharacter(int character);
@@ -9,6 +10,7 @@ void setPresence(Presence::Frame frame);
 void setTheme(int theme);
 void setBackground(int mode);
 void setRoomStyle(int style);
+void setDeskDecor(DeskDecor::Options options);
 bool setSkin(const uint8_t* rgba, int w, int h);
 bool hasSkin();
 void clearSkin();
