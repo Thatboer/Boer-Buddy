@@ -1,6 +1,6 @@
-# BOER Buddy v0.39.0-rc.5 – production readiness
-Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2, v0.39.0-rc.3 and v0.39.0-rc.4 remain untouched.
-Desktop workspace follows the official website signature style while preserving the actual panel renderer; see DESKTOP-WORKSPACE.md.
+# BOER Buddy v0.39.0-rc.6 – production readiness
+Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2, v0.39.0-rc.3, v0.39.0-rc.4 and v0.39.0-rc.5 remain untouched.
+RC6 adds adjustable desktop output resolution, optional aspect-locked fullscreen and Escape restore, no visible Deck navigation (legacy settings preserved), fit-to-monitor windows, real scaled keyboard/pointer navigation, native room status clarity and scrollable PC Manager tabs. Desktop workspace follows the official website signature style while preserving the actual panel renderer; see DESKTOP-WORKSPACE.md.
 Room creator is independently saved, with room-only website handoff explicitly started by the user; see ROOM-CREATOR.md.
 Desk customizations are independent local settings; the default desk is unchanged. See DESK-CUSTOMIZATION.md.
 The frozen Windows companion embeds the Rust library and its build-time SHA-256
@@ -18,7 +18,7 @@ without sharing the data in subsequent model prompts. Reviewed screenshots remai
 
 ## Required before promotion
 - Native Windows/Linux compile and three repeated full Rust/PC wire test rounds.
-- Full LVGL render tests, PC regression suite, USB wire and route checks.
+- Three repeated real LVGL render and UI test rounds; full LVGL render tests, PC regression suite, USB wire and route checks.
 - Firmware build and image bounds; no hardware flash without actual device.
 - Frozen Windows native-core integrity/ABI/metrics and USB worker integrity/wire self-tests.
 - Windows package end-to-end panel routes, media session controls + synthetic
@@ -26,7 +26,7 @@ without sharing the data in subsequent model prompts. Reviewed screenshots remai
 - Verify real CrowPanel USB connect/reconnect, UI navigation, manual controls,
   music playback, local voice, privacy and chosen AI/OBS integrations on user's
   Windows PC (no live broadcast without explicit permission).
-- Verify the separate per-user RC installer, Start menu launch, uninstaller and stable-state preservation in Windows CI.
+- Verify three separate real Start-menu launches with preserved isolated synthetic room edits, scaled drag/Undo, compact switching, scrolling PC Manager, separate per-user RC installer, uninstaller and stable-state preservation in Windows CI.
 - Verify Windows trust/signing and clean upgrade/rollback from real v0.38.0.
 - Only publish when all required gates have evidence. Do not claim complete
   Rust migration until the remaining PC service has been ported and verified.

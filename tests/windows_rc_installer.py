@@ -39,6 +39,8 @@ u.PostMessageW.argtypes = (W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 u.PostMessageW.restype = W.BOOL
 u.SendMessageW.argtypes = (W.HWND, W.UINT, W.WPARAM, W.LPARAM)
 u.SendMessageW.restype = W.LPARAM
+u.SetWindowPos.argtypes = (W.HWND,W.HWND,C.c_int,C.c_int,C.c_int,C.c_int,W.UINT)
+u.SetWindowPos.restype = W.BOOL
 callback_type = C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
 u.EnumWindows.argtypes = (callback_type, W.LPARAM)
 u.EnumWindows.restype = W.BOOL
@@ -53,6 +55,11 @@ def candidate_processes():
             pass
     return result
 
+cfg=Path(os.environ["LOCALAPPDATA"])/"BOER-AI"/"settings.json"
+initial=json.loads(cfg.read_text()) if cfg.exists() else {}
+initial_slot=initial.get("roomSlot",0)
+initial_room=initial.get("rooms",[[0,0],[0,0],[0,0]])[initial_slot]
+assert len(initial_room)<12,"Synthetic test room must have capacity"
 assert not candidate_processes(), "Candidate already running"
 handles = []
 launched = {}
@@ -89,10 +96,10 @@ try:
             if size()==expected:return
             time.sleep(.1)
         raise AssertionError((size(),expected))
-    def click(x,y):
+    def click(x,y,physical=True):
         origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
         u.SetForegroundWindow(hwnd)
-        assert u.SetCursorPos(origin.x+x,origin.y+y)
+        if physical:assert u.SetCursorPos(origin.x+x,origin.y+y)
         assert u.PostMessageW(hwnd,0x0201,1,lp(x,y))
         time.sleep(.15)
         assert u.PostMessageW(hwnd,0x0202,0,lp(x,y))
@@ -119,7 +126,7 @@ try:
         finally:
             gdi.SelectObject(dc,old);gdi.DeleteObject(bmp);gdi.DeleteDC(dc)
     assert size() in ((800,480),(1000,628)),size()
-    if size()==(800,480):assert u.PostMessageW(hwnd,0x0100,0x7a,0) # F11
+    if size()==(800,480):assert u.PostMessageW(hwnd,0x0100,0x78,0) # F9: compact/workspace
     wait_size((1000,628))
     time.sleep(.5)
     raw,w,h=capture("RC6-Desktop-Workspace")
@@ -135,6 +142,53 @@ try:
     room,_,_=capture("RC6-Desktop-Room-Creator")
     assert room!=raw,"Room creator shortcut redraws the real underlying panel"
     click(910,190) # Desk
+    # Native Display menu changes real output size, persists its local preference,
+    # and re-fits safely to the monitor instead of changing Windows resolution.
+    click(910,400)
+    capture("RC6-Display-Settings")
+    click(959,187) # 125%
+    time.sleep(.4)
+    prefs=cfg.with_name("desktop-view.ini")
+    assert "Scale=125" in prefs.read_text(encoding="utf-16" if prefs.read_bytes().startswith(b"\xff\xfe") else "utf-8"),"Selected output size persisted"
+    work=W.RECT();assert u.SystemParametersInfoW(0x30,0,C.byref(work),0)
+    sw,sh=size();assert sw<=work.right-work.left and sh<=work.bottom-work.top
+    assert sw>=1000 and sh>=628,"Larger preset should safely fit current CI work area"
+    def viewport(w,h):
+        vw=w;vh=w*628//1000
+        if vh>h:vh=h;vw=h*1000//628
+        return (w-vw)//2,(h-vh)//2,vw,vh
+    def workspace_click(x,y,physical=True):
+        a,b,c,d=viewport(*size())
+        click(a+x*c//1000,b+y*d//628,physical)
+    workspace_click(860,187) # return to 100%
+    wait_size((1000,628))
+    click(910,299) # Fullscreen button through actual native Display menu
+    screen=(u.GetSystemMetrics(0),u.GetSystemMetrics(1))
+    wait_size(screen)
+    full,fw,fh=capture("RC6-Fullscreen")
+    vx,vy,vw,vh=viewport(fw,fh)
+    if vx:assert full[(fh//2*fw)*4:(fh//2*fw)*4+3]==b"\0\0\0","Fullscreen left letterbox should be black"
+    if vy:assert full[(fw//2)*4:(fw//2)*4+3]==b"\0\0\0","Fullscreen top letterbox should be black"
+    workspace_click(910,420) # Back from display menu
+    workspace_click(910,245) # real Room entry at fullscreen scale
+    capture("RC6-Fullscreen-Room")
+    assert u.PostMessageW(hwnd,0x0100,0x1b,0) # Escape restores without canceling Room view
+    assert u.PostMessageW(hwnd,0x0102,0x1b,0) # real TranslateMessage also sends WM_CHAR
+    wait_size((1000,628))
+    click(910,190)
+    # Windows renderer/input tests at synthetic 1080p / 1440p client surfaces.
+    # No physical display mode changes; PrintWindow validates actual raster output.
+    for ww,hh in ((1920,1080),(2560,1440)):
+        assert u.SetWindowPos(hwnd,0,0,0,ww,hh,0x0002|0x0004)
+        wait_size((ww,hh))
+        large,_,_=capture(f"RC6-Desktop-{ww}x{hh}")
+        a,b,c,d=viewport(ww,hh)
+        pixel=(b+10)*ww+a+10
+        assert tuple(large[pixel*4:pixel*4+3][::-1])==(16,16,22),"Scaled chrome retains correct letterboxed viewport"
+        workspace_click(910,245,False);workspace_click(910,190,False)
+        print(f"PASS: actual {ww}x{hh} synthetic client framebuffer and mapped native shortcuts",flush=True)
+    assert u.SetWindowPos(hwnd,0,0,0,1000,628,0x0002|0x0004)
+    wait_size((1000,628))
     # User-accessible F10 sizes exercise the actual Windows scaled input surface.
     assert u.PostMessageW(hwnd,0x0100,0x79,0) # F10
     wait_size((850,533))
@@ -146,16 +200,38 @@ try:
     assert scaled_room!=scaled
     # Native Add target is in panel-local coordinates, shifted by chrome offset.
     scaled_click(20+685,94+219)
-    cfg=Path(os.environ["LOCALAPPDATA"])/"BOER-AI"/"settings.json"
     state=json.loads(cfg.read_text())
-    assert len(state["rooms"][state["roomSlot"]])==3,"Scaled Add must persist an actual furniture item"
+    room=state["rooms"][state["roomSlot"]]
+    assert state["roomSlot"]==initial_slot
+    assert room[:len(initial_room)]==initial_room,"Previously saved furniture must survive launch and real edit"
+    assert len(room)==len(initial_room)+1,"Scaled Add must persist one actual furniture item"
+    item=room[-1]
+    # Test actual drag through scaled window coordinates; the new object is a bed.
+    gx=20+24+item[1]*7//5
+    gy=94+122+(item[2]-15)*7//5
+    dx=-56 if item[1]>300 else 56
+    a,b=gx*w//1000,gy*h//628
+    end=(gx+dx)*w//1000
+    origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
+    assert u.SetCursorPos(origin.x+a,origin.y+b)
+    assert u.PostMessageW(hwnd,0x0201,1,lp(a,b));time.sleep(.15)
+    for x in (a+(end-a)//2,end):
+        assert u.SetCursorPos(origin.x+x,origin.y+b)
+        assert u.PostMessageW(hwnd,0x0200,1,lp(x,b));time.sleep(.15)
+    assert u.PostMessageW(hwnd,0x0202,0,lp(end,b));time.sleep(.4)
+    moved=json.loads(cfg.read_text())["rooms"][state["roomSlot"]][-1]
+    assert abs(moved[1]-item[1]-dx*5//7)<=3,"Scaled real drag preserves pointer mapping"
+    assert abs(moved[2]-item[2])<=2,"Horizontal drag should not change vertical position"
+    scaled_click(20+616,94+369)
+    restored=json.loads(cfg.read_text())["rooms"][state["roomSlot"]]
+    assert restored==room,"Undo restores exactly the saved pre-drag object layout"
     # Reset to normal size using the same keyboard user path.
     assert u.PostMessageW(hwnd,0x0100,0x79,0)
     wait_size((700,439))
     assert u.PostMessageW(hwnd,0x0100,0x79,0)
     wait_size((1000,628))
     click(910,190)
-    click(910,421) # Compact view button
+    click(910,442) # Compact view button
     wait_size((800,480))
     capture("RC6-Compact-Panel")
     origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
@@ -163,6 +239,7 @@ try:
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+340,origin.y+28))==1,"Compact close target"
     click(340,28)
     proc.wait(timeout=20)
+    assert "Workspace=0" in prefs.read_text(encoding="utf-16" if prefs.read_bytes().startswith(b"\xff\xfe") else "utf-8"),"Compact selection persists for next launch"
     print("PASS: installed Start-menu shortcut opened exact candidate; desktop website-style workspace, actual native 800×480 compact switch, Room creator and close control verified")
 finally:
     # Kill only this test's exact installed candidate executable on failure.

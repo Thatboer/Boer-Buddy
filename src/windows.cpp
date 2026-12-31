@@ -31,33 +31,36 @@ int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false, closeHeld = false;
 bool desktopShell=true;
 int workspaceScale=100;
+bool displayMenu=false, fullscreen=false, suppressEscapeChar=false;
+RECT restoreBounds{};
 DesktopShell::Action shellPressed=DesktopShell::None,shellHover=DesktopShell::None;
 HWND window;
 HANDLE companionProcess=nullptr, companionJob=nullptr, authProcess=nullptr;
+RECT workspaceRect(HWND hwnd){
+    RECT r{};GetClientRect(hwnd,&r);
+    auto v=DesktopShell::viewport(desktopShell,r.right,r.bottom);
+    return RECT{v.x,v.y,v.x+v.w,v.y+v.h};
+}
 RECT contentRect(HWND hwnd) {
-    RECT r{};
-    GetClientRect(hwnd, &r);
+    auto v=workspaceRect(hwnd);int w=v.right-v.left,h=v.bottom-v.top;
     if(desktopShell)return RECT{
-        DesktopShell::physical(DesktopShell::PanelX,r.right,DesktopShell::Width),DesktopShell::physical(DesktopShell::PanelY,r.bottom,DesktopShell::Height),
-        DesktopShell::physical(DesktopShell::PanelX+800,r.right,DesktopShell::Width),DesktopShell::physical(DesktopShell::PanelY+480,r.bottom,DesktopShell::Height)};
-    int w = r.right - r.left, h = r.bottom - r.top;
-    if (w <= 0 || h <= 0) return RECT{0, 0, 0, 0};
-    int dw = w, dh = w * 480 / 800;
-    if (dh > h) { dh = h; dw = h * 800 / 480; }
-    return RECT{(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
+        v.left+DesktopShell::physical(DesktopShell::PanelX,w,DesktopShell::Width),v.top+DesktopShell::physical(DesktopShell::PanelY,h,DesktopShell::Height),
+        v.left+DesktopShell::physical(DesktopShell::PanelX+800,w,DesktopShell::Width),v.top+DesktopShell::physical(DesktopShell::PanelY+480,h,DesktopShell::Height)};
+    return v;
 }
 POINT shellPoint(HWND hwnd,int x,int y) {
-    RECT r{};GetClientRect(hwnd,&r);
-    return POINT{DesktopShell::logical(x,r.right,DesktopShell::Width),DesktopShell::logical(y,r.bottom,DesktopShell::Height)};
+    auto r=workspaceRect(hwnd);
+    if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)return POINT{-1,-1};
+    return POINT{DesktopShell::logical(x-r.left,r.right-r.left,DesktopShell::Width),DesktopShell::logical(y-r.top,r.bottom-r.top,DesktopShell::Height)};
 }
 DesktopShell::Action shellHit(HWND hwnd,LPARAM lp){
     auto p=shellPoint(hwnd,(short)LOWORD(lp),(short)HIWORD(lp));
-    return DesktopShell::hit(p.x,p.y);
+    return DesktopShell::hit(p.x,p.y,displayMenu);
 }
-RECT workArea(HWND hwnd=nullptr){
+RECT workArea(HWND hwnd=nullptr,bool entire=false){
     MONITORINFO info{sizeof(MONITORINFO)};
     auto mon=hwnd?MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST):MonitorFromPoint(POINT{0,0},MONITOR_DEFAULTTOPRIMARY);
-    if(GetMonitorInfoW(mon,&info))return info.rcWork;
+    if(GetMonitorInfoW(mon,&info))return entire?info.rcMonitor:info.rcWork;
     RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);return work;
 }
 RECT fittedWindow(const RECT& work){
@@ -82,6 +85,21 @@ std::wstring settingsPath() {
     std::wstring dir = std::wstring(root) + L"\\BOER-AI";
     CreateDirectoryW(dir.c_str(), nullptr);
     return dir + L"\\settings.json";
+}
+std::wstring desktopPrefsPath(){
+    auto path=settingsPath();auto i=path.find_last_of(L"\\");
+    return i==std::wstring::npos?std::wstring{}:path.substr(0,i+1)+L"desktop-view.ini";
+}
+void loadDesktopPrefs(){
+    auto path=desktopPrefsPath();if(path.empty())return;
+    int scale=(int)GetPrivateProfileIntW(L"Display",L"Scale",100,path.c_str());
+    workspaceScale=DesktopShell::validSize(scale)?scale:100;
+    desktopShell=GetPrivateProfileIntW(L"Display",L"Workspace",1,path.c_str())!=0;
+}
+void saveDesktopPrefs(){
+    auto path=desktopPrefsPath();if(path.empty())return;
+    WritePrivateProfileStringW(L"Display",L"Scale",std::to_wstring(workspaceScale).c_str(),path.c_str());
+    WritePrivateProfileStringW(L"Display",L"Workspace",desktopShell?L"1":L"0",path.c_str());
 }
 void paint(lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
     int n = a->x2 - a->x1 + 1;
@@ -127,9 +145,9 @@ void drawDesktopShell(HDC dc,const RECT& client){
     shellRect(dc,10,82,820,502,0x1b1a24,0x45404f,14);
     shellRect(dc,18,92,804,484,0x101016,0x302c3c,5);
     shellRect(dc,832,82,158,502,surface,stroke,13);
-    shellText(dc,842,96,138,20,L"WORKSPACE",12,accent,FW_SEMIBOLD);
-    shellText(dc,842,120,138,38,L"Make it yours.",19,fg,FW_SEMIBOLD);
-    for(auto c:DesktopShell::controls){
+    shellText(dc,842,96,138,20,displayMenu?L"DISPLAY":L"WORKSPACE",12,accent,FW_SEMIBOLD);
+    shellText(dc,842,120,138,38,displayMenu?L"Output size":L"Make it yours.",19,fg,FW_SEMIBOLD);
+    auto drawControl=[&](DesktopShell::Control c){
         bool hover=shellHover==c.action||shellPressed==c.action;
         unsigned color=hover?0x282533:soft,edge=hover?0x69528e:stroke;
         if(c.action==DesktopShell::Close||c.action==DesktopShell::Minimize){
@@ -137,30 +155,60 @@ void drawDesktopShell(HDC dc,const RECT& client){
             int cx=c.bounds.x+c.bounds.w/2,cy=c.bounds.y+c.bounds.h/2;
             if(c.action==DesktopShell::Close){shellLine(dc,cx-5,cy-5,cx+6,cy+6,fg,2);shellLine(dc,cx+5,cy-5,cx-6,cy+6,fg,2);}
             else shellLine(dc,cx-6,cy+2,cx+7,cy+2,fg,2);
-            continue;
+            return;
         }
-        if(c.action==DesktopShell::Room){color=hover?0x8853e3:0x7741d0;edge=0x8a4ff0;}
+        if(c.action==DesktopShell::Room||(displayMenu&&c.action==DesktopShell::Fullscreen)){color=hover?0x8853e3:0x7741d0;edge=0x8a4ff0;}
         shellRect(dc,c.bounds.x,c.bounds.y,c.bounds.w,c.bounds.h,color,edge,9);
-        shellText(dc,c.bounds.x+9,c.bounds.y,c.bounds.w-18,c.bounds.h,c.label,15,fg,FW_SEMIBOLD);
+        const wchar_t* label=c.action==DesktopShell::Fullscreen&&fullscreen?L"Exit full screen":c.label;
+        shellText(dc,c.bounds.x+9,c.bounds.y,c.bounds.w-18,c.bounds.h,label,14,fg,FW_SEMIBOLD,(c.action==DesktopShell::SizeUp||c.action==DesktopShell::SizeDown)?DT_CENTER:DT_LEFT);
+    };
+    for(auto c:DesktopShell::controls)if(!displayMenu||c.action==DesktopShell::Close||c.action==DesktopShell::Minimize)drawControl(c);
+    if(displayMenu){
+        for(auto c:DesktopShell::displayControls)drawControl(c);
+        auto size=workspaceScale==0?std::wstring(L"Fit"):std::to_wstring(workspaceScale)+L"%";
+        shellText(dc,882,166,56,42,size.c_str(),15,accent,FW_SEMIBOLD,DT_CENTER);
+        RECT actual=workspaceRect(window);
+        auto label=std::to_wstring(actual.right-actual.left)+L" x "+std::to_wstring(actual.bottom-actual.top);
+        shellText(dc,842,460,136,22,label.c_str(),14,fg,FW_SEMIBOLD,DT_CENTER);
+        shellText(dc,842,492,136,20,L"Aspect ratio locked",12,muted,FW_NORMAL,DT_CENTER);
+        shellText(dc,842,517,136,22,L"Esc exits full screen",12,muted,FW_NORMAL,DT_CENTER);
+    }else{
+        shellLine(dc,842,475,978,475,0x33333e);
+        shellText(dc,842,484,136,20,L"LOCAL BY DESIGN",12,accent,FW_SEMIBOLD);
+        shellText(dc,842,507,136,22,L"F2 Room  /  F3 PC",12,muted);
+        shellText(dc,842,534,136,22,L"F11 full screen",12,muted);
     }
-    shellLine(dc,842,460,978,460,0x33333e);
-    shellText(dc,842,471,136,20,L"LOCAL BY DESIGN",12,accent,FW_SEMIBOLD);
-    shellText(dc,842,496,136,22,L"F2 Room  /  F3 PC",12,muted);
-    shellText(dc,842,525,136,22,L"F10 size / F11 view",12,muted);
     shellText(dc,26,591,650,27,L"Interactive native 800 x 480 panel  /  Desktop preview",13,muted);
     shellText(dc,710,591,266,27,L"BOER Studio  /  RC",13,muted,FW_NORMAL,DT_RIGHT);
 }
 void fitWorkspace(HWND w) {
     RECT old{};GetWindowRect(w,&old);
-    RECT work=workArea(w),next=fittedWindow(work);
+    RECT work=workArea(w,fullscreen);
+    if(fullscreen){SetWindowPos(w,HWND_TOP,work.left,work.top,work.right-work.left,work.bottom-work.top,SWP_NOACTIVATE);InvalidateRect(w,nullptr,FALSE);return;}
+    RECT next=fittedWindow(work);
     int ww=next.right-next.left,hh=next.bottom-next.top;
     int x=std::max(work.left,std::min(old.left,work.right-ww)),y=std::max(work.top,std::min(old.top,work.bottom-hh));
     SetWindowPos(w,nullptr,x,y,ww,hh,SWP_NOZORDER|SWP_NOACTIVATE);
     InvalidateRect(w,nullptr,FALSE);
 }
+void toggleFullscreen(HWND w){
+    if(!fullscreen){GetWindowRect(w,&restoreBounds);fullscreen=true;fitWorkspace(w);}
+    else{
+        fullscreen=false;RECT work=workArea(w),next=fittedWindow(work);
+        int ww=next.right-next.left,hh=next.bottom-next.top;
+        int x=std::max(work.left,std::min(restoreBounds.left,work.right-ww)),y=std::max(work.top,std::min(restoreBounds.top,work.bottom-hh));
+        SetWindowPos(w,nullptr,x,y,ww,hh,SWP_NOZORDER|SWP_NOACTIVATE);InvalidateRect(w,nullptr,FALSE);
+    }
+}
+void chooseWorkspaceScale(HWND w,int scale){
+    workspaceScale=DesktopShell::validSize(scale)?scale:100;
+    if(fullscreen)toggleFullscreen(w);else fitWorkspace(w);
+    saveDesktopPrefs();
+}
 void toggleDesktopShell(HWND w){
-    desktopShell=!desktopShell;shellPressed=shellHover=DesktopShell::None;
-    fitWorkspace(w);
+    if(fullscreen)toggleFullscreen(w);
+    desktopShell=!desktopShell;displayMenu=false;shellPressed=shellHover=DesktopShell::None;
+    saveDesktopPrefs();fitWorkspace(w);
 }
 void shellAction(HWND w,DesktopShell::Action action){
     switch(action){
@@ -169,6 +217,12 @@ void shellAction(HWND w,DesktopShell::Action action){
     case DesktopShell::Manager:Device::openIntegrations(false,false);break;
     case DesktopShell::Updates:Device::openIntegrations(false,true);break;
     case DesktopShell::Compact:toggleDesktopShell(w);break;
+    case DesktopShell::Display:displayMenu=true;InvalidateRect(w,nullptr,FALSE);break;
+    case DesktopShell::Back:displayMenu=false;InvalidateRect(w,nullptr,FALSE);break;
+    case DesktopShell::SizeDown:chooseWorkspaceScale(w,DesktopShell::nextSize(workspaceScale,-1));break;
+    case DesktopShell::SizeUp:chooseWorkspaceScale(w,DesktopShell::nextSize(workspaceScale,1));break;
+    case DesktopShell::Fit:chooseWorkspaceScale(w,0);break;
+    case DesktopShell::Fullscreen:toggleFullscreen(w);break;
     case DesktopShell::Minimize:ShowWindow(w,SW_MINIMIZE);break;
     case DesktopShell::Close:PostMessageW(w,WM_CLOSE,0,0);break;
     default:break;
@@ -202,8 +256,20 @@ void paintClient(HWND w,HDC dc){
             AlphaBlend(mem,c.left,c.top,dw,dh,dim,0,0,1,1,f);SelectObject(dim,prev);}
         if(b)DeleteObject(b);if(dim)DeleteDC(dim);
     }
-    if(drawW==width&&drawH==height)BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
-    else {SetStretchBltMode(dc,COLORONCOLOR);StretchBlt(dc,0,0,width,height,mem,0,0,drawW,drawH,SRCCOPY);}
+    if(desktopShell){
+        auto v=workspaceRect(w);int vw=v.right-v.left,vh=v.bottom-v.top;
+        if(vw==drawW&&vh==drawH&&vw==width&&vh==height)BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
+        else if(vw==width&&vh==height){SetStretchBltMode(dc,COLORONCOLOR);StretchBlt(dc,0,0,width,height,mem,0,0,drawW,drawH,SRCCOPY);}
+        else {
+            // Include letterbox margins in a complete offscreen frame. Never
+            // expose a black intermediate rectangle during fullscreen paints.
+            HDC composed=CreateCompatibleDC(dc);HBITMAP full=composed?CreateCompatibleBitmap(dc,width,height):nullptr;
+            if(composed&&full){auto prev=SelectObject(composed,full);FillRect(composed,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+                SetStretchBltMode(composed,COLORONCOLOR);StretchBlt(composed,v.left,v.top,vw,vh,mem,0,0,drawW,drawH,SRCCOPY);
+                BitBlt(dc,0,0,width,height,composed,0,0,SRCCOPY);SelectObject(composed,prev);}
+            if(full)DeleteObject(full);if(composed)DeleteDC(composed);
+        }
+    }else BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
     SelectObject(mem,old);DeleteObject(frame);DeleteDC(mem);
 }
 LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -211,6 +277,7 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NCHITTEST: {
         POINT point{(short)LOWORD(lp), (short)HIWORD(lp)};
         ScreenToClient(w, &point);
+        if(fullscreen)return HTCLIENT;
         if(desktopShell){auto p=shellPoint(w,point.x,point.y);if(DesktopShell::drag(p.x,p.y))return HTCAPTION;}
         else {RECT r=contentRect(w);if(point.x>=r.left&&point.x<r.right&&point.y>=r.top&&point.y<r.bottom&&r.right>r.left&&r.bottom>r.top&&App::canDragWindow(DesktopShell::logical(point.x-r.left,r.right-r.left,800),DesktopShell::logical(point.y-r.top,r.bottom-r.top,480)))return HTCAPTION;}
         return DefWindowProcW(w, msg, wp, lp);
@@ -271,28 +338,38 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto info = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT frame=fittedWindow(workArea(w));
+        RECT area=workArea(w,fullscreen);
+        RECT frame=fullscreen?RECT{0,0,area.right-area.left,area.bottom-area.top}:fittedWindow(area);
         info->ptMinTrackSize = info->ptMaxTrackSize = {frame.right - frame.left, frame.bottom - frame.top};
         return 0;
     }
     case WM_EXITSIZEMOVE:
         fitWorkspace(w);return 0;
     case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
         fitWorkspace(w);return 0;
+    case WM_SETTINGCHANGE:
+        if(wp==SPI_SETWORKAREA){fitWorkspace(w);return 0;}
+        return DefWindowProcW(w,msg,wp,lp);
     case WM_SYSKEYDOWN:
-        if(wp==VK_F10){if(!(lp&(1L<<30))){workspaceScale=workspaceScale==100?85:workspaceScale==85?70:100;fitWorkspace(w);}return 0;}
+        if(wp==VK_F10){if(!(lp&(1L<<30))){chooseWorkspaceScale(w,workspaceScale==100?85:workspaceScale==85?70:100);}return 0;}
         return DefWindowProcW(w,msg,wp,lp);
     case WM_SYSKEYUP:
         if(wp==VK_F10)return 0;
         return DefWindowProcW(w,msg,wp,lp);
     case WM_KEYDOWN:
-        if(wp==VK_F11){if(!(lp&(1L<<30)))toggleDesktopShell(w);return 0;}
-        if(wp==VK_F10){if(!(lp&(1L<<30))){workspaceScale=workspaceScale==100?85:workspaceScale==85?70:100;fitWorkspace(w);}return 0;}
+        suppressEscapeChar=false;
+        if(wp==VK_F11){if(!(lp&(1L<<30)))toggleFullscreen(w);return 0;}
+        if(wp==VK_F9){if(!(lp&(1L<<30)))toggleDesktopShell(w);return 0;}
+        if(wp==VK_ESCAPE&&fullscreen){suppressEscapeChar=true;toggleFullscreen(w);return 0;}
+        if(wp==VK_ESCAPE&&displayMenu){suppressEscapeChar=true;displayMenu=false;InvalidateRect(w,nullptr,FALSE);return 0;}
+        if(wp==VK_F10){if(!(lp&(1L<<30))){chooseWorkspaceScale(w,workspaceScale==100?85:workspaceScale==85?70:100);}return 0;}
         if(wp==VK_F2){if(!(lp&(1L<<30)))shellAction(w,DesktopShell::Room);return 0;}
         if(wp==VK_F3){if(!(lp&(1L<<30)))shellAction(w,DesktopShell::Manager);return 0;}
         if(wp==VK_F4){if(!(lp&(1L<<30)))shellAction(w,DesktopShell::Desk);return 0;}
         break;
     case WM_CHAR:
+        if(wp==27&&suppressEscapeChar){suppressEscapeChar=false;return 0;}
         if (wp == 22 && OpenClipboard(w)) {
             auto data = GetClipboardData(CF_UNICODETEXT);
             if (data) {
@@ -609,7 +686,11 @@ std::string info() {
 }
 } // namespace Device
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR cmd, int) {
-    SetProcessDPIAware();
+    // Per-monitor awareness keeps display-size labels, window bounds and input
+    // in the same pixel coordinate space when Windows scaling differs by monitor.
+    using DpiSetter=BOOL(WINAPI*)(HANDLE);
+    auto setDpi=reinterpret_cast<DpiSetter>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
+    if(!setDpi||!setDpi(reinterpret_cast<HANDLE>(-4)))SetProcessDPIAware();
     WNDCLASSW w{};
     w.lpfnWndProc = events;
     w.hInstance = instance;
@@ -618,7 +699,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR cmd, int) {
     RegisterClassW(&w);
     DWORD style = panelWindowStyle;
     RECT work=workArea();
-    desktopShell=std::string(cmd?cmd:"").find("--panel")==std::string::npos;
+    loadDesktopPrefs();
+    if(std::string(cmd?cmd:"").find("--panel")!=std::string::npos){desktopShell=false;workspaceScale=100;}
     if(std::string(cmd?cmd:"").find("--desktop")!=std::string::npos)desktopShell=true;
     RECT r=fittedWindow(work);
     int ww=r.right-r.left,hh=r.bottom-r.top;

@@ -327,13 +327,13 @@ void header() {
 void nav() {
     rect(root,0,413,800,67,0x100c1f);
     rect(root,0,413,800,1,stroke);
-    const Page pages[]={Desk,Chat,Focus,Music,System,DeckPage};
-    const Image icons[]={Icon::desk,Icon::chat,Icon::focus,Icon::music,Icon::monitor,Icon::grid};
-    for(int i=0;i<6;i++){
-        int x=7+i*132;Page p=pages[i];
-        bool on=current==p||(current==History&&p==Chat)||(current==DeckEdit&&p==DeckPage);
-        auto b=button(root,x,419,126,55,names[p],[p]{go(p);},on?0x281443:clear,icons[i],on?0xd3abff:dim,16);
-        if(on){rect(root,x+23,413,80,3,accent,1);lv_obj_set_style_bg_grad_color(b,col(0x1a102d),0);lv_obj_set_style_bg_grad_dir(b,LV_GRAD_DIR_VER,0);}
+    const Page pages[]={Desk,Chat,Focus,Music,System};
+    const Image icons[]={Icon::desk,Icon::chat,Icon::focus,Icon::music,Icon::monitor};
+    for(int i=0;i<5;i++){
+        int x=7+i*158;Page p=pages[i];
+        bool on=current==p||(current==History&&p==Chat);
+        auto b=button(root,x,419,154,55,names[p],[p]{go(p);},on?0x281443:clear,icons[i],on?0xd3abff:dim,16);
+        if(on){rect(root,x+37,413,80,3,accent,1);lv_obj_set_style_bg_grad_color(b,col(0x1a102d),0);lv_obj_set_style_bg_grad_dir(b,LV_GRAD_DIR_VER,0);}
     }
 }
 void title(const string& text, Page from = Desk, bool arrow = false) {

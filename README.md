@@ -35,7 +35,7 @@ The new source candidate has 7,484 distinct passing automated matrix cases, 11 s
 
 | Your desk | Your controls |
 | :--- | :--- |
-| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered in 3D on Windows. | **Quick Deck** — eight shortcuts configured on the PC, including authenticated OBS and local app launch. |
+| **Personality** — 11 expressive robot-style companions or imported Java Minecraft skin rendered in 3D on Windows. | **Desktop display** — monitor-safe scaling and optional fullscreen; legacy Quick Deck settings are preserved, but Deck is hidden in RC6. |
 | **AI chat** — keyboard and opt-in microphone; ChatGPT, Gemini, Claude or your own OpenAI-compatible model. | **Music** — album art, playback control, player switching, and native Spotify volume (no mixer fallback). |
 | **Focus** — whole-surface draggable ten-second dial, focus/break intervals and adjustable gentle chime. | **PC monitor** — CPU, RAM and storage at a glance. |
 | **Make it yours** — 12 themes, independent desk and screensaver clocks plus five rooms, day/night rain and snow, fog, storm and more. | **Ask about your screen** — review a single frame on Windows or the connected CrowPanel; local vision only. |

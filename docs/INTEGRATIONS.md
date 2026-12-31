@@ -1,6 +1,6 @@
 # BOER Buddy PC Manager: optional integrations
 
-Extract the complete BOER Buddy Windows ZIP. Open **BOER-Integrations.exe** next to BOER-AI.exe, or choose **PC Manager** in Buddy. The manager provides one Windows window and tray icon for Spotify, Quick Deck, OBS, AI and local screen awareness. Close the window to keep it in your tray; right-click the icon to reopen or exit. It automatically reuses the simulator's PC link, or starts its own local link while the manager is running. It does not enable automatic Windows startup. All account and password setup happens on the PC; no credentials are entered on the CrowPanel or sent to its screen.
+Extract the complete BOER Buddy Windows ZIP. Open **BOER-Integrations.exe** next to BOER-AI.exe, or choose **PC Manager** in Buddy. The manager provides one Windows window and tray icon for Spotify, OBS, AI and local screen awareness. RC6 hides the Quick Deck tab while preserving existing stored settings. Close the window to keep it in your tray; right-click the icon to reopen or exit. It automatically reuses the simulator's PC link, or starts its own local link while the manager is running. It does not enable automatic Windows startup. All account and password setup happens on the PC; no credentials are entered on the CrowPanel or sent to its screen.
 
 BOER Buddy is free: Windows play/pause, previous/next, and track metadata require no paid subscription or Spotify developer app. Only the optional native Spotify volume needs the Spotify Web API and its existing Premium requirement. Buddy does not control the Windows mixer.
 
@@ -23,12 +23,14 @@ To remove the connection, choose **Forget Spotify** in the PC Manager. To revoke
 
 1. Install OBS Studio and start it once. In **Tools → WebSocket Server Settings**, enable the server and **keep password authentication enabled**. Note the port (default 4455) and the generated password.
 2. Open the OBS Studio tab in the PC Manager, enter the port and password, and choose **Connect and save**. It verifies authentication with a read-only GetVersion request. **Test connection** checks saved credentials. Neither starts a stream.
-3. Open **Quick Deck** in the PC Manager and assign any of these actions: Open OBS, Start stream, Stop stream, Start recording, Stop recording. Each action is explicit. Open OBS launches the standard Windows installation without arbitrary shell commands. A customized OBS installation can use Buddy's Windows application picker instead.
+3. In earlier versions only, open **Quick Deck** in the PC Manager and assign any of these actions: Open OBS, Start stream, Stop stream, Start recording, Stop recording. Each action is explicit. Open OBS launches the standard Windows installation without arbitrary shell commands. A customized OBS installation can use Buddy's Windows application picker instead.
 4. Test with a recording first. Streaming starts only when you deliberately tap a configured Start stream tile and OBS accepts the request. Verify OBS itself is showing a live stream; if a response is not confirmed, check OBS before retrying.
 
 The OBS integration uses the official [OBS WebSocket v5 protocol](https://github.com/obsproject/obs-websocket/blob/master/docs/generated/protocol.md), only connects to `127.0.0.1`, and requires authentication. No arbitrary WebSocket request names, file paths, shell arguments, or remote addresses can be supplied by a panel. Forget the local password via the setup helper at any time.
 
-## Quick Deck
+## Quick Deck (earlier versions only)
+
+RC6 hides the Deck navigation and PC Manager tab. Existing deck settings and compatibility code are retained; the following instructions describe earlier versions.
 
 The manager edits all eight quick-deck tiles at once. Choose actions, names, colors and a local Windows executable with **Choose EXE**, then **Save quick deck**. The layout updates on the connected display. A paired display can launch only a slot explicitly configured on the PC, never supply an executable path or command-line arguments. **Return control to Buddy** removes the manager's layout override so the display can edit its own tiles again.
 

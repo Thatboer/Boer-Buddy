@@ -15,7 +15,7 @@
 #include <cmath>
 #include <set>
 static_assert(DesktopShell::hit(910,245)==DesktopShell::Room);
-static_assert(DesktopShell::hit(910,421)==DesktopShell::Compact);
+static_assert(DesktopShell::hit(910,442)==DesktopShell::Compact);
 static_assert(DesktopShell::hit(960,28)==DesktopShell::Close);
 static_assert(DesktopShell::hit(DesktopShell::PanelX+400,DesktopShell::PanelY+240)==DesktopShell::None);
 static_assert(DesktopShell::drag(100,28)&&!DesktopShell::drag(960,28));
@@ -25,6 +25,17 @@ static_assert(DesktopShell::fitted(true,1000,480).h==480);
 static_assert(DesktopShell::fitted(false,640,440).w==640);
 static_assert(DesktopShell::fitted(true,1024,648,85).w==850);
 static_assert(DesktopShell::hit(DesktopShell::logical(773,850,1000),DesktopShell::logical(208,533,628))==DesktopShell::Room);
+static_assert(DesktopShell::hit(910,400)==DesktopShell::Display);
+static_assert(DesktopShell::hit(959,187,true)==DesktopShell::SizeUp);
+static_assert(DesktopShell::hit(910,299,true)==DesktopShell::Fullscreen);
+static_assert(DesktopShell::fitted(true,1920,1040,150).w==1500);
+static_assert(DesktopShell::fitted(true,2560,1400,200).w==2000);
+static_assert(DesktopShell::fitted(true,1920,1040,0).h==1040);
+static_assert(DesktopShell::viewport(true,1920,1080).w==1719);
+static_assert(DesktopShell::viewport(true,2560,1440).h==1440);
+static_assert(DesktopShell::viewport(false,1920,1080).w==1800);
+static_assert(!DesktopShell::validSize(77)&&DesktopShell::validSize(0)&&DesktopShell::nextSize(100,1)==125);
+
 
 using namespace std;
 namespace {
@@ -166,7 +177,7 @@ void navTest() {
     click(520,369);check(hasLabel(lv_screen_active(),"Current voice: Anna"),"voice choice reflected on panel");
     snap("Voices");
     click(40,90,"Companion");click(40,90,"Settings");
-    click(330,445,"Focus");
+    click(403,445,"Focus");
     click(690,275); // +5 minutes
     check(hasLabel(lv_screen_active(),"30:00"),"timer +5 minutes exact");
     App::rotateFocus(3);run(50);
@@ -195,7 +206,7 @@ void navTest() {
     check(hasLabel(lv_screen_active(),"Focus done"),"desk preserves completion until reset");
     click(665,85,"Focus");click(554,275);click(72,445,"Desk");
     check(!hasLabel(lv_screen_active(),"Focus done"),"reset clears the completed desk context");
-    click(466,447,"Music");
+    click(560,447,"Music");
     click(523, 276);
     click(605, 276);
     snap("playing");
@@ -203,13 +214,8 @@ void navTest() {
     check(hasLabel(lv_screen_active(),"Afterglow")||hasLabel(lv_screen_active(),"Lunar Drive")||hasLabel(lv_screen_active(),"Violet Hours"),"desk displays current media only while playing");
     snap("Desk-Music-Context");
     click(665,85,"Music");
-    click(730,446,"Deck");
-    click(650,90);
-    click(99,180,"Edit deck");
-    click(390,363,"Deck"); // assign Music page (index 10)
-    Settings deckSettings;check(decode(deckSettings,saved)&&deckSettings.deck[0]==10,"deck tile persisted");
-    click(650,90);click(99,180,"Music");
-    click(598,446,"System");
+    check(!hasLabel(lv_screen_active(),"Deck"),"Deck removed from native visible navigation");
+    click(722,446,"System");
     click(156, 369, "Diagnostics");
     click(332, 359, "States");
     set<unsigned> hashes;
@@ -431,7 +437,7 @@ void uiRegressionMatrix() {
     };
     // 2 modes x 9 meaningful starting values x 20 detents, including both
     // boundaries, zero, multi-minute and saturating adjustments.
-    click(330,445,"Focus",false);
+    click(403,445,"Focus",false);
     const int initialValues[]={10,20,60,300,600,1500,3000,5500,5700};
     const int detents[]={-570,-300,-100,-60,-30,-10,-5,-2,-1,0,1,2,5,10,30,60,100,300,569,570};
     for(int mode=0;mode<2;mode++){

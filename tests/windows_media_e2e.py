@@ -277,7 +277,7 @@ try:
     click(590, 375)
     settle(.5)
     capture("Yellow-Duck")
-    click(466, 447)  # music tab must start its packaged companion
+    click(560, 447)  # music tab must start its packaged companion
     settle(.4)
     capture("Music-Entry")
     initial = find_track(1, True)
@@ -288,7 +288,7 @@ try:
     assert "BOER Buddy" in apps, apps
     assert "CPU:" in call("/pc/awareness",{"intent":"system"})["answer"]
     print("PASS: actual packaged PC awareness: live metadata, visible applications and resource usage",flush=True)
-    click(196,447)  # Chat tab, then the actual compose field
+    click(240,447)  # Chat tab, then the actual compose field
     click(280,375)
     for char in "What am I listening to now?":
         assert user32.PostMessageW(panel,0x0102,ord(char),0)
@@ -297,7 +297,7 @@ try:
     click(685,39)
     settle(6)
     capture("PC-Awareness-Chat")
-    click(466,447)
+    click(560,447)
     settle(.5)
 
     voice = call("/voice/status")
@@ -396,10 +396,8 @@ try:
     assert user32.SetWindowPos(panel,0,0,0,*initial,0x0002|0x0004)
     settle(.4)
     print("PASS: packaged simulator auto-started PC companion, real Windows media metadata, next/previous/pause/resume, volume dispatch and source selection.", flush=True)
-    click(730,447);settle(.5);capture("Quick-Deck")
-    click(650,90);settle(.3);click(99,180);settle(.3);capture("Deck-Assign")
-    click(390,348);settle(.3);click(650,90)
-    click(330,447);settle(.4)
+    click(722,447);settle(.5);capture("System-Without-Deck")
+    click(400,447);settle(.4)
     click(656,281);click(535,281);click(415,281);settle(.3);capture("Focus-Additions")
     click(682,31);settle(.4);capture("Screensaver");click(400,240);settle(.3)
     click(754,28);settle(.3);click(620,90);settle(.3);capture("Theme-Choices")
@@ -413,7 +411,7 @@ try:
     click(622, 27)
     settle(.4)
     capture("Windows-Network")
-    click(196,445);settle(.4);click(365,91);settle(.4);capture("Screen-Preview-Consent")
+    click(240,445);settle(.4);click(365,91);settle(.4);capture("Screen-Preview-Consent")
     # Never capture or send the CI desktop to a model. Check the explicit review UI only.
     # Exercise the actual Windows close control, rather than injecting WM_CLOSE.
     # Its full click target is preserved despite the smaller visible glyph.
@@ -432,7 +430,7 @@ try:
     sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve()),"--panel"])
     panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Restarted simulator window missing")
     settle(.5)
-    click(466,447)
+    click(560,447)
     def restarted():
         try: return call("/voice/status").get("backend")=="windows"
         except OSError: return False

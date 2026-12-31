@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory(prefix="BOER-Manager-Visual-") as profile:
     root=tk.Tk();root.geometry("980x720+10+10");root.attributes("-topmost",True)
     try:
         manager=Manager(root,test=True)
+        assert "deck" not in manager.pages,"Deck should not appear in native PC Manager navigation"
         root.geometry("980x720+10+10");root.deiconify();root.update()
         out=Path("windows-visuals");out.mkdir(exist_ok=True)
         for key in ("home","screen","updates"):
@@ -29,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="BOER-Manager-Visual-") as profile:
             image.close()
         # At laptop/windowed sizes, every integration remains reachable through
         # the actual tab page's native scrollbars and keyboard focus.
-        root.geometry("800x540+10+10");manager.tabs.select(manager.pages["home"])
+        root.geometry("800x480+10+10");manager.tabs.select(manager.pages["home"])
         root.update_idletasks();root.update();time.sleep(.3)
         canvas,body=manager.page_scroll["home"]
         assert canvas.yview()[1]<1.0,"Short workspace should scroll vertically"

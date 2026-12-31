@@ -176,6 +176,11 @@ class Manager:
         root.option_add("*TCombobox*Listbox.selectForeground","#ffffff")
         style.configure("TCheckbutton",background="#17171f",foreground="#f4f3f8",indicatorcolor="#101016")
         style.map("TCheckbutton",background=[("active","#17171f")],indicatorcolor=[("selected","#8a4ff0")])
+        for orientation in ("Vertical","Horizontal"):
+            name=orientation+".TScrollbar"
+            style.configure(name,background="#33333e",troughcolor="#17171f",bordercolor="#33333e",
+                            lightcolor="#33333e",darkcolor="#33333e",arrowcolor="#acacbb",arrowsize=12)
+            style.map(name,background=[("active","#55466a"),("pressed","#7741d0")])
         style.configure("TNotebook",background="#101016",bordercolor="#33333e",lightcolor="#33333e",darkcolor="#33333e",borderwidth=1)
         style.configure("TSeparator", background="#33333e")
         style.configure("TNotebook.Tab",padding=(10,8),font=("Segoe UI",10,"bold"),
@@ -205,7 +210,7 @@ class Manager:
         self.pages = {}
         self.page_content = {}
         self.page_scroll = {}
-        for key, title in (("home","Overview"), ("spotify","Spotify"), ("deck","Quick Deck"),
+        for key, title in (("home","Overview"), ("spotify","Spotify"),
                            ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen"), ("voice","Voice"), ("updates","Updates")):
             f = ttk.Frame(self.tabs)
             self.tabs.add(f, text=title)
@@ -215,7 +220,6 @@ class Manager:
         root.bind("<MouseWheel>",self.scroll_wheel,add="+")
         self.build_home()
         self.build_spotify()
-        self.build_deck()
         self.build_obs()
         self.build_ai()
         self.build_screen()
@@ -454,7 +458,6 @@ class Manager:
         grid=self.tk.Frame(f,bg="#17171f");grid.pack(fill="both",expand=True,pady=(5,10))
         items=(
             ("spotify","Music & Spotify","Connect only for native Spotify volume."),
-            ("deck","Quick Deck","Choose your shortcuts and applications."),
             ("obs","OBS Studio","Configure and test your connection."),
             ("ai","AI providers","Choose optional accounts and local models."),
             ("screen","Screen awareness","Review and approve local captures."),
@@ -546,7 +549,7 @@ class Manager:
         self.btn(r,"Connect and save",save)
         self.btn(r,"Test connection",lambda:self.task("obs","Checking OBS…",lambda:OBSControl().request("obs_test"),self.obs_status))
         self.btn(r,"Forget OBS",lambda:self.forget("obs",self.obs_status,"OBS"))
-        self.text(f, "Assign Start/Stop recording or Start/Stop stream from Quick Deck. Those commands run only when you explicitly press the assigned tile.",style="Muted.TLabel")
+        self.text(f, "The local OBS connection can be tested here. Recording or streaming is never started automatically.",style="Muted.TLabel")
 
     def build_deck(self):
         f = self.page_content["deck"]
