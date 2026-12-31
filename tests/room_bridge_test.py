@@ -53,7 +53,7 @@ class RoomTest(unittest.TestCase):
   import time;time.sleep(.4)
   with self.assertRaises(KeyError):self.b.poll({"session":s["session"]})
  def test_editor_browser(self):
-  from playwright.sync_api import sync_playwright
+  from playwright.sync_api import sync_playwright, expect
   with sync_playwright() as p:
    browser=p.chromium.launch()
    for w,h in [(1280,800),(390,844)]:
@@ -61,17 +61,20 @@ class RoomTest(unittest.TestCase):
      self.s=self.b.start(layout)
     page=browser.new_page(viewport={"width":w,"height":h})
     errors=[];page.on("pageerror",lambda error: errors.append(str(error)))
-    page.goto(self.s["url"]);page.wait_for_function("document.querySelector('#connection').textContent === 'PC connected'")
+    page.goto(self.s["url"]);expect(page.locator("#connection")).to_have_text("PC connected")
     self.assertNotIn("#",page.url)
     page.get_by_role("button",name="Plant").click()
     page.locator("#paint").select_option("4")
     page.locator("#x").fill("145");page.locator("#x").press("Tab")
     page.locator("#apply").click()
-    page.wait_for_function("document.querySelector('#status').textContent.includes('Sent to Buddy')")
+    expect(page.locator("#status")).to_contain_text("Sent to Buddy")
     result=self.b.poll({"session":self.s["session"]})
     self.assertTrue(result["pending"]);self.assertEqual(result["layout"]["rooms"][0][-1],[4,145,112,4,1])
     self.assertFalse(errors,errors)
-    self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+    for selector in ("main",".workspace",".preview",".catalog",".inspector",".save"):
+     box=page.locator(selector).bounding_box()
+     self.assertIsNotNone(box,selector)
+     self.assertLessEqual(box["x"]+box["width"],w+1,selector)
     page.close()
    browser.close()
 if __name__=="__main__":unittest.main()
