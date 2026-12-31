@@ -667,6 +667,8 @@ if __name__ == "__main__":
     p.add_argument("--native-core-self-test", action="store_true", help="Verify the embedded Rust DLL without hardware, accounts or actions")
     p.add_argument("--rust-metrics", metavar="DLL", help="EXPERIMENTAL: explicit path to native Rust metrics library")
     p.add_argument("--rust-media", metavar="DLL", help="EXPERIMENTAL: opt in to native Windows media transport controls")
+    p.add_argument("--native-usb", action="store_true", help="Opt in to the verified bundled Rust USB worker; physical hardware validation still required")
+    p.add_argument("--native-usb-self-test", action="store_true", help="Verify the bundled Rust USB worker without opening any hardware")
     p.add_argument("--rust-usb", metavar="EXE", help="EXPERIMENTAL: explicit path to the Rust USB worker; default uses stock Python transport")
     p.add_argument("--windows-voice", action="store_true", help="Use local selected voice backend and the default microphone")
     p.add_argument("--voice-self-test", action="store_true", help="Test explicitly preinstalled voice packs without microphone or network")
@@ -685,6 +687,22 @@ if __name__ == "__main__":
         "--wake-model", help="Path to a local Vosk English model. Requires --speech"
     )
     args = p.parse_args()
+    if args.native_usb and (args.rust_usb or args.legacy_pc_core):
+        p.error("Choose either the bundled native USB worker or the original/explicit lab transport")
+    if args.native_usb_self_test:
+        from native_core import packaged_worker, worker_self_test
+        path = packaged_worker()
+        if path is None:
+            p.error("Native USB self-test requires the frozen Windows package")
+        worker_self_test(path)
+        print("BOER Buddy native USB: PASS; bundled integrity and wire self-test verified", flush=True)
+        sys.exit(0)
+    if args.native_usb:
+        from native_core import packaged_worker
+        path = packaged_worker()
+        if path is None:
+            p.error("Native USB requires the frozen Windows package")
+        args.rust_usb = str(path)
     if args.native_core_self_test:
         from native_core import packaged_library, warm_metrics
         path = packaged_library()

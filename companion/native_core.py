@@ -8,19 +8,20 @@ import time
 
 ABI_VERSION = 1
 DLL_NAME = "boer_buddy_rust_link.dll"
+WORKER_NAME = "boer-buddy-rust-link.exe"
 
 
-def verified_library(directory):
+def _verified_component(directory, name, manifest_name):
     root = Path(directory).resolve(strict=True)
-    library = root / DLL_NAME
-    manifest = root / "native-core.json"
+    library = root / name
+    manifest = root / manifest_name
     if library.is_symlink() or manifest.is_symlink():
         raise ValueError("Native core must not be a symlink")
     if manifest.stat().st_size > 4096:
         raise ValueError("Invalid native core manifest")
     info = json.loads(manifest.read_text(encoding="utf-8"))
     if (type(info) is not dict or info.get("abi") != ABI_VERSION
-            or info.get("file") != DLL_NAME or type(info.get("size")) is not int
+            or info.get("file") != name or type(info.get("size")) is not int
             or not 0 < info["size"] <= 32 * 1024 * 1024
             or library.stat().st_size != info["size"]):
         raise ValueError("Invalid native core manifest")
@@ -28,6 +29,29 @@ def verified_library(directory):
     if digest != info.get("sha256"):
         raise ValueError("Native core checksum mismatch")
     return library
+
+
+def verified_library(directory):
+    return _verified_component(directory, DLL_NAME, "native-core.json")
+
+
+def verified_worker(directory):
+    return _verified_component(directory, WORKER_NAME, "native-worker.json")
+
+
+def packaged_worker():
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        return None
+    return verified_worker(Path(sys._MEIPASS) / "native")
+
+
+def worker_self_test(path):
+    import subprocess
+    result = subprocess.run([str(path), "--self-test"], capture_output=True,
+                            text=True, timeout=20, check=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if "BOER Buddy Rust lab: PASS" not in result.stdout:
+        raise ValueError("Native USB protocol self-test not confirmed")
 
 
 def packaged_library():

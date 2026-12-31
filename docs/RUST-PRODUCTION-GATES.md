@@ -3,16 +3,18 @@ Release candidate, not a public release. Previous v0.38.0 remains untouched.
 The frozen Windows companion embeds the Rust library and its build-time SHA-256
 manifest; ABI and integrity are checked before automatic load. Missing, stale,
 or incompatible native libraries use the original backends. No global DLL
-search or arbitrary configuration path is used. The optional Rust worker for
-physical USB is not enabled by default. Existing C++/LVGL panel and Python
+search or arbitrary configuration path is used. The verified Rust worker for physical USB is included in the frozen package
+with its own SHA-256 manifest, but is not enabled by default. The direct
+companion flag --native-usb opts in; --native-usb-self-test checks the worker
+and wire protocol without probing a port. Existing C++/LVGL panel and Python
 integrations, AI, local voice and all other established capabilities are preserved.
 This is a hybrid Rust release candidate, not a complete Rust rewrite.
 
 ## Required before promotion
-- Native Windows/Linux compile and three repeated test rounds.
+- Native Windows/Linux compile and three repeated full Rust/PC wire test rounds.
 - Full LVGL render tests, PC regression suite, USB wire and route checks.
 - Firmware build and image bounds; no hardware flash without actual device.
-- Frozen Windows native-core integrity/ABI/metrics self-test.
+- Frozen Windows native-core integrity/ABI/metrics and USB worker integrity/wire self-tests.
 - Windows package end-to-end panel routes, media session controls + synthetic
   artwork, offline voice bundle, DPAPI and integration smoke tests.
 - Verify real CrowPanel USB connect/reconnect, UI navigation, manual controls,

@@ -8,7 +8,8 @@ from unittest.mock import patch, Mock
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "companion"))
-from native_core import verified_library, packaged_library, warm_metrics, configure, DLL_NAME
+from native_core import (verified_library, packaged_library, warm_metrics, configure, DLL_NAME,
+                         verified_worker, packaged_worker, worker_self_test, WORKER_NAME)
 
 
 class PackagedCoreTests(unittest.TestCase):
@@ -55,6 +56,49 @@ class PackagedCoreTests(unittest.TestCase):
     def test_unfrozen_never_searches(self):
         with patch.object(sys, "frozen", False, create=True):
             self.assertIsNone(packaged_library())
+
+    def make_worker(self):
+        worker = self.root / WORKER_NAME
+        worker.write_bytes(b"worker fixture")
+        (self.root / "native-worker.json").write_text(json.dumps({
+            "abi": 1, "file": WORKER_NAME, "size": worker.stat().st_size,
+            "sha256": hashlib.sha256(worker.read_bytes()).hexdigest(),
+        }), encoding="utf-8")
+        return worker
+
+    def test_verified_worker(self):
+        worker = self.make_worker()
+        self.assertEqual(verified_worker(self.root), worker.resolve(strict=True))
+
+    def test_tampered_worker_rejected(self):
+        worker = self.make_worker()
+        worker.write_bytes(b"worker altered")
+        with self.assertRaises(ValueError):
+            verified_worker(self.root)
+
+    def test_worker_does_not_accept_dll_manifest(self):
+        self.make_worker()
+        (self.root / "native-worker.json").write_bytes(self.manifest.read_bytes())
+        with self.assertRaises(ValueError):
+            verified_worker(self.root)
+
+    def test_worker_unfrozen_never_searches(self):
+        with patch.object(sys, "frozen", False, create=True):
+            self.assertIsNone(packaged_worker())
+
+    def test_worker_self_test_no_physical_port(self):
+        worker = self.make_worker()
+        with patch("subprocess.run", return_value=SimpleNamespace(stdout="BOER Buddy Rust lab: PASS")) as run:
+            worker_self_test(worker)
+            self.assertEqual(run.call_args.args[0], [str(worker), "--self-test"])
+            self.assertTrue(run.call_args.kwargs["check"])
+            self.assertEqual(run.call_args.kwargs["timeout"], 20)
+
+    def test_worker_self_test_rejects_missing_pass(self):
+        worker = self.make_worker()
+        with patch("subprocess.run", return_value=SimpleNamespace(stdout="incomplete")):
+            with self.assertRaises(ValueError):
+                worker_self_test(worker)
 
     def test_cpu_warmup(self):
         native = Mock()

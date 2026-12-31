@@ -131,10 +131,14 @@ jobs:
             1..3 | ForEach-Object { cargo +1.101.0 test --locked }
             & .\target\release\boer-buddy-rust-link.exe --self-test
           } finally { Pop-Location }
-          python tools/native_core_manifest.py rust-lab/target/release/boer_buddy_rust_link.dll
-          python -m unittest discover -s rust-lab/tests -p test_packaged_core.py -v
+          python tools/native_core_manifest.py rust-lab/target/release/boer_buddy_rust_link.dll rust-lab/target/release/boer-buddy-rust-link.exe
+          $env:BOER_RUST_EXE = (Resolve-Path rust-lab/target/release/boer-buddy-rust-link.exe).Path
+          New-Item -ItemType Directory -Force rust-lab/legacy | Out-Null
+          Copy-Item companion rust-lab/legacy/companion -Recurse
+          1..3 | ForEach-Object { python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v }
+          & $env:BOER_RUST_EXE --media-self-test
       - name: Build local PC music link
-        run: python -m PyInstaller --noconfirm --clean --onefile --name BOER-PC --noupx --add-binary "rust-lab/target/release/boer_buddy_rust_link.dll;native" --add-data "rust-lab/target/release/native-core.json;native" --collect-submodules websockets --collect-submodules serial --collect-submodules winrt --collect-data winrt --collect-all sounddevice --collect-all _sounddevice_data --collect-submodules pycaw --collect-submodules comtypes --hidden-import winrt.windows.media --hidden-import winrt.windows.media.control companion/boer_pc.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --name BOER-PC --noupx --add-binary "rust-lab/target/release/boer_buddy_rust_link.dll;native" --add-data "rust-lab/target/release/native-core.json;native" --add-data "rust-lab/target/release/boer-buddy-rust-link.exe;native" --add-data "rust-lab/target/release/native-worker.json;native" --collect-submodules websockets --collect-submodules serial --collect-submodules winrt --collect-data winrt --collect-all sounddevice --collect-all _sounddevice_data --collect-submodules pycaw --collect-submodules comtypes --hidden-import winrt.windows.media --hidden-import winrt.windows.media.control companion/boer_pc.py
       - uses: actions/download-artifact@v4
         with:
           name: boer-rust-rc-simulator-build
@@ -176,6 +180,7 @@ jobs:
           Quick deck: tap Deck, Edit tiles, assign actions. Open BOER-Integrations.exe to connect password-protected local OBS WebSocket for explicit start/stop stream and record tiles. Settings > Theme changes the saved color scheme.
           Focus: drag anywhere across the moving tick-marked dial for ten-second steps, or use the wheel and +/-5 minute controls. Settings > Display & clock > Desk & clock groups room/weather, screensaver, desk clock and focus sounds.
           Album artwork appears when Windows supplies a thumbnail; otherwise the purple placeholder stays visible.
+          Native USB remains opt-in until physical testing. BOER-PC.exe --native-usb-self-test verifies the packaged worker without hardware. The direct companion command --native-usb selects it explicitly; normal startup retains the proven original USB transport.
           Music works independently of the AI demo mode. Keep BOER-PC.exe alongside the simulator. The simulator uses a separate loopback-only port 8768 for music and built-in Windows voice.
           Screen awareness: enable on-demand local-only capture in PC manager, review the frame on Buddy, then send to your chosen loopback vision model. No automatic screenshots. Gemini and Claude need separate API keys configured on PC; their API limits/billing are independent.
           Voice: hold to talk uses the default Windows microphone in Live mode; wait for Listening while the helper starts. Releasing during startup cancels the hold. If a previously configured external helper is unavailable, Settings > Voice & PC link > Microphone restores Windows default. Close old BOER helper/tray processes and extract the entire current ZIP if the helper is not starting. Windows desktop microphone permission is required. A Windows speech language is only needed for the Windows recognition fallback. Settings > Voice & PC link shows diagnostics.
@@ -194,6 +199,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
           & (Resolve-Path package/BOER-PC.exe) --native-core-self-test
+          & (Resolve-Path package/BOER-PC.exe) --native-usb-self-test
       - name: Smoke test packaged integration setup
         shell: pwsh
         run: |
