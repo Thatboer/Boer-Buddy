@@ -55,6 +55,11 @@ struct Assistant {
     unsigned generation = 0, probeAt = 0, hostAt = 0, stepAt = 0, wakeAt = 0, noticeEnd = 0;
     int cpu = 0, ram = 0, disk = 0, volume = 50, song = 0;
     std::string demoReply;
+    std::string pcIntent;
+    bool pcAskPending=false;
+    unsigned pcAskAt=0,pcAskDeadline=0;
+    void startPcAsk();
+    void finishPcAsk(const std::string&);
     void notify(const std::string& s);
     void resetLink();
     void probe();

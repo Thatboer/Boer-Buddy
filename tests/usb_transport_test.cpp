@@ -75,6 +75,8 @@ int main() {
     assert(UsbLink::connected());
     assert(Net::request(job,sink)==200 && wifiCalls==2 && requests==4);
     assert(!UsbLink::routeAllowed("/media/shell",true));
+    assert(UsbLink::routeAllowed("/pc/awareness",true));
+    assert(!UsbLink::routeAllowed("/pc/awareness",false));
     assert(UsbLink::routeAllowed("/avatar/skin",false));
     assert(!UsbLink::routeAllowed("/avatar/skin",true));
     assert(UsbLink::replyLimit("/avatar/skin")==SkinLink::maxBytes);

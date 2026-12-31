@@ -28,7 +28,7 @@ jobs:
           cp docs/HARDWARE.md docs/CROWPANEL-PAIRING.md docs/USB-LINK.md candidate/
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-v0.39.0-rc.1-Firmware
+          name: BOER-Buddy-v0.39.0-rc.2-Firmware
           path: candidate/
           if-no-files-found: error
           retention-days: 14
@@ -51,6 +51,7 @@ jobs:
           cp -r companion rust-lab/legacy/
           cp tests/usb_link_test.py rust-lab/legacy/tests/
           for round in 1 2 3; do
+            /tmp/buddy-tests/bin/python tests/pc_awareness_test.py -v
             /tmp/buddy-tests/bin/python tests/pc_regression_matrix.py
             /tmp/buddy-tests/bin/python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v
             /tmp/buddy-tests/bin/python -m unittest discover -s rust-lab/legacy/tests -p '*_test.py' -v
@@ -109,6 +110,7 @@ jobs:
           python tests/integrations_test.py
           python tests/ai_providers_test.py
           python tests/manager_test.py
+          python tests/pc_awareness_test.py -v
           python tests/screen_awareness_test.py
           python tests/usb_link_test.py
           python tests/windows_speech_smoke.py
@@ -169,9 +171,9 @@ jobs:
           python tests/local_voice_test.py --build-bundle package/voice-packs
           if ($LASTEXITCODE -ne 0) { throw "Bundled voice asset validation failed" }
           @'
-          BOER Buddy v0.39.0-rc.1 - Rust production candidate
-          1. Extract everything to a NEW folder. Keep the existing v0.38.0 install. This release candidate includes embedded Rust metrics and native media controls; physical CrowPanel and live account checks are still required.
-          2. Open BOER-AI.exe.
+          BOER Buddy v0.39.0-rc.2 - Rust production candidate
+          1. Use the tested BOER-Buddy-Setup-v0.39.0-rc.2.exe installer (or extract the diagnostic ZIP separately). Close the old Buddy and PC manager first. Keep v0.38.0 installed. The candidate is unsigned; do not override Windows security warnings. Physical CrowPanel and live account checks are still required.
+          2. Open BOER Buddy 0.39.0-rc.2 from the Start menu. For ZIP testing only, open BOER-AI.exe.
           3. For CrowPanel and integration setup open BOER-Integrations.exe (Windows tray manager); connect the display by USB-C. Try demo mode first; sign in is optional. For live ChatGPT: Settings > AI connections > Backend > Continue with ChatGPT.
           4. In the connection window, select Continue with ChatGPT and approve eligible plan usage in your browser.
           5. Minimize the helper while in use. Exit relay stops it. Return to BOER-AI and select a model, then ask a question.
@@ -182,6 +184,7 @@ jobs:
           Album artwork appears when Windows supplies a thumbnail; otherwise the purple placeholder stays visible.
           Native USB remains opt-in until physical testing. BOER-PC.exe --native-usb-self-test verifies the packaged worker without hardware. The direct companion command --native-usb selects it explicitly; normal startup retains the proven original USB transport.
           Music works independently of the AI demo mode. Keep BOER-PC.exe alongside the simulator. The simulator uses a separate loopback-only port 8768 for music and built-in Windows voice.
+          PC awareness: ask what you are listening to, what game is open, which apps are open or how much RAM you are using. Answers use fresh read-only local facts and stay out of model history. No account is needed.
           Screen awareness: enable on-demand local-only capture in PC manager, review the frame on Buddy, then send to your chosen loopback vision model. No automatic screenshots. Gemini and Claude need separate API keys configured on PC; their API limits/billing are independent.
           Voice: hold to talk uses the default Windows microphone in Live mode; wait for Listening while the helper starts. Releasing during startup cancels the hold. If a previously configured external helper is unavailable, Settings > Voice & PC link > Microphone restores Windows default. Close old BOER helper/tray processes and extract the entire current ZIP if the helper is not starting. Windows desktop microphone permission is required. A Windows speech language is only needed for the Windows recognition fallback. Settings > Voice & PC link shows diagnostics.
           Whisper and all seven Pocket voices (Alba, Anna, Mary, Vera, Charles, Michael, George) are included. A fresh profile uses Whisper and Alba automatically. No separate model installation or login is required. Select another voice in BOER-Integrations.exe > Voice > Use selected installed packs. Existing voice settings are preserved. Keep the voice-packs folder beside both executables. Optional Kokoro and Piper packs still require explicit setup; Windows speech remains available. They run locally on CPU without an account. Windows speech remains available. Wake detection requires an external speech companion with a wake model. Demo mode never records.
@@ -255,11 +258,98 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-v0.39.0-rc.1-Windows
+          name: BOER-Buddy-v0.39.0-rc.2-Windows
           path: package/
           include-hidden-files: true # bundled .installed.json engine manifests are required
           if-no-files-found: error
           retention-days: 14
 
-
-
+      - name: Compile the tested Windows release candidate installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { throw "Inno Setup 6 is required on the Windows runner" }
+          New-Item -ItemType Directory out-installer | Out-Null
+          python tools/prepare_rc_installer.py package out-installer/Buddy.ico
+          & $iscc "/DStage=$((Resolve-Path package).Path)" "/DIcon=$((Resolve-Path out-installer/Buddy.ico).Path)" "/DOutDir=$((Resolve-Path out-installer).Path)" tools/BOER-Buddy-RC.iss
+          Remove-Item -LiteralPath out-installer/Buddy.ico
+      - name: Verify side-by-side install, Start-menu launch, helper and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy 0.39.0-rc.2'
+          $stable = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy'
+          $state = Join-Path $env:LOCALAPPDATA 'BOER-AI'
+          $programs = [Environment]::GetFolderPath('Programs')
+          $link = Join-Path $programs 'BOER Buddy 0.39.0-rc.2.lnk'
+          $stableLink = Join-Path $programs 'BOER Buddy.lnk'
+          $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy.RC03902_is1'
+          $stableReg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy_is1'
+          $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
+          if ((Test-Path $folder) -or (Test-Path $link) -or (Test-Path $reg)) { throw "Candidate is already present on the clean runner" }
+          if ((Test-Path $stable) -or (Test-Path $stableLink) -or (Test-Path $stableReg)) { throw "Unexpected existing stable installation on the isolated CI runner" }
+          # Stand-ins intentionally verify stable installer namespaces are untouched;
+          # no claim is made about real v0.38 runtime or upgrade compatibility.
+          New-Item -ItemType Directory -Force $stable,$state | Out-Null
+          $stableMarker = Join-Path $stable 'stable-fixture.txt'
+          $stateMarker = Join-Path $state 'installer-test-preserve.txt'
+          [IO.File]::WriteAllText($stableMarker, 'retain stable installation')
+          [IO.File]::WriteAllText($stateMarker, 'retain user settings')
+          New-Item -Path $stableReg -Force | Out-Null
+          New-ItemProperty -Path $stableReg -Name DisplayVersion -Value '0.38.0' -Force | Out-Null
+          $shell = New-Object -ComObject WScript.Shell
+          $stableShortcut = $shell.CreateShortcut($stableLink)
+          $stableShortcut.TargetPath = "$stable\BOER-AI.exe"
+          $stableShortcut.Save()
+          $stableLinkHash = (Get-FileHash -LiteralPath $stableLink).Hash
+          function CheckStable {
+            if ((Get-Content -Raw $stableMarker) -ne 'retain stable installation') { throw 'Stable folder altered' }
+            if ((Get-Content -Raw $stateMarker) -ne 'retain user settings') { throw 'User state altered' }
+            if ((Get-FileHash -LiteralPath $stableLink).Hash -ne $stableLinkHash) { throw 'Stable shortcut altered' }
+            if ((Get-ItemProperty $stableReg).DisplayVersion -ne '0.38.0') { throw 'Stable registration altered' }
+          }
+          $settings = Join-Path $state 'settings.json'
+          $oldSettings = if (Test-Path $settings) { [IO.File]::ReadAllBytes($settings) } else { $null }
+          [IO.File]::WriteAllText($settings, '{"demo":true,"voice":false}')
+          try {
+            $setup = Start-Process -FilePath (Resolve-Path out-installer/BOER-Buddy-Setup-v0.39.0-rc.2.exe) -ArgumentList $flags -Wait -PassThru
+            if ($setup.ExitCode -ne 0 -or !(Test-Path "$folder\BOER-AI.exe") -or !(Test-Path $link)) { throw "Install returned $($setup.ExitCode) or files missing" }
+            if ((Get-ItemProperty $reg).DisplayVersion -ne '0.39.0-rc.2') { throw "Candidate version registration failed" }
+            $shortcut = $shell.CreateShortcut($link)
+            if ($shortcut.TargetPath -ne "$folder\BOER-AI.exe" -or $shortcut.WorkingDirectory -ne $folder) { throw 'Wrong Start-menu shortcut' }
+            CheckStable
+            python tests/windows_rc_installer.py $folder $link
+            python tests/windows_panel_features_e2e.py "$folder\BOER-PC.exe" --require-rust
+            CheckStable
+          } finally {
+            $uninstallers = @(Get-ChildItem $folder -Filter 'unins*.exe' -ErrorAction SilentlyContinue)
+            if ($uninstallers.Count -eq 1) {
+              $un = Start-Process -FilePath $uninstallers[0].FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+              if ($un.ExitCode -ne 0) { throw "Uninstall returned $($un.ExitCode)" }
+            } else { throw 'Expected exactly one candidate uninstaller' }
+            if (Test-Path $settings) { Remove-Item -LiteralPath $settings }
+            if ($null -ne $oldSettings) { [IO.File]::WriteAllBytes($settings, $oldSettings) }
+          }
+          if ((Test-Path "$folder\BOER-AI.exe") -or (Test-Path $link) -or (Test-Path $reg)) { throw 'Candidate uninstall left executable, shortcut or registration' }
+          CheckStable
+          Write-Host 'PASS: candidate installed/launched/uninstalled; stable namespaces and user state preserved'
+      - name: Record installer SHA-256 and unsigned state
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $file = 'out-installer/BOER-Buddy-Setup-v0.39.0-rc.2.exe'
+          $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sig = Get-AuthenticodeSignature $file
+          if ($sig.Status -ne 'NotSigned') { throw "Unexpected signature state: $($sig.Status)" }
+          "$digest  BOER-Buddy-Setup-v0.39.0-rc.2.exe" | Set-Content -Encoding ascii out-installer/SHA256SUMS.txt
+          Write-Host "Installer SHA256 $digest (unsigned)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BOER-Buddy-v0.39.0-rc.2-Installer
+          path: out-installer/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14

@@ -1,4 +1,30 @@
-# Screen awareness (opt-in, local vision)
+# Live PC awareness and reviewed screen questions
+
+## Ask Buddy about your PC
+
+In the Windows app or on a paired CrowPanel, ask naturally:
+- “What am I listening to right now?”
+- “What game am I playing?”
+- “What applications do I have open?”
+- “What am I doing right now?”
+- “How much RAM am I using?”
+
+Buddy answers these directly from a fresh, read-only PC snapshot; no AI
+account is required. The media query uses Windows' media sessions, and
+application queries inspect visible top-level application windows (including
+minimized windows) and the current foreground app. Common games are identified
+from their executable name; Java Minecraft uses a local title marker. If
+Buddy has focus, open detected games are listed without claiming one is
+actively played. Unknown games and players without Windows media metadata
+are reported as unknown rather than guessed. This isn't a list of all
+background services and it doesn't read browser content, private documents,
+passwords, command lines, or arbitrary window titles. PC awareness answers
+are not sent to the AI provider, including in later chat history. No activity
+log, background app capture or screenshots are added. The existing chosen
+voice helper may speak the answer when explicitly requested.
+
+## Reviewed screen awareness (opt-in, local vision)
+
 
 Buddy can answer a question about a **single screenshot that you review**, captured on
 your Windows PC. This is not remote desktop access, live screen sharing, continuous

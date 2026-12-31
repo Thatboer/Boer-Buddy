@@ -62,6 +62,13 @@ with tempfile.TemporaryDirectory(prefix="BOER Panel E2E ") as directory:
             assert 1600000000<=status["clock_epoch"]<=2145916800
             assert -720<=status["clock_offset_minutes"]<=840
             assert status["pc_activity"] in ("active","idle","unknown")
+            for intent in ("apps","foreground","game","system","overview","media"):
+                response=request("/pc/awareness",{"intent":intent})
+                assert isinstance(response.get("answer"),str) and response["answer"]
+            for body in ({"intent":"shell"},{"intent":"apps","path":"settings.json"}):
+                try: request("/pc/awareness",body)
+                except HTTPError as error: assert error.code==404
+                else: raise AssertionError("PC awareness accepted arbitrary action")
             voices=request("/voice/preferences")
             assert voices["selected"]=="pocket_alba" and voices["supported"]
             assert len(voices["voices"])==7 and all(v["ready"] for v in voices["voices"])

@@ -1,5 +1,6 @@
 #pragma once
 #include "assistant.hpp"
+#include "pc_awareness.hpp"
 
 // Exercises real saved-settings compatibility and asynchronous voice state
 // without needing a physical microphone or an external speech service.
@@ -68,6 +69,25 @@ void voiceStateChecks(Check check) {
     Assistant voiceIdentity;
     voiceIdentity.cfg.demo=true;voiceIdentity.ask("Who made you?",true);
     check(voiceIdentity.chat().back().text.find("Jesse Bohmer built me.")!=std::string::npos&&voiceIdentity.chat().back().text.size()<150,"short conversational spoken creator reply");
+    // Local questions must never go to the cloud, including later chat history.
+    check(::PcAwareness::intent("What am I listening to now?")=="media","natural media question");
+    check(::PcAwareness::intent("What game am I playing?")=="game","natural game question");
+    check(::PcAwareness::intent("What applications do I have open?")=="apps","natural app question");
+    check(::PcAwareness::intent("What am I doing right now?")=="overview","natural PC overview");
+    check(::PcAwareness::intent("How much RAM am I using?")=="system","natural system question");
+    check(::PcAwareness::intent("What song should I listen to?").empty(),"recommendations remain AI questions");
+    Assistant facts;facts.cfg.demo=false;facts.cfg.provider="ChatGPT";facts.pcIntent="media";
+    facts.pcAskPending=facts.busy=true;facts.chat().push_back({true,"What am I listening to?",true});
+    facts.chat().push_back({false,"",true});
+    facts.handle({Net::PcAwareness,0,200,R"({"answer":"Currently playing: Private track."})",false});
+    check(!facts.busy&&facts.chat().back().text=="Currently playing: Private track.","PC response correctly renders locally");
+    facts.chat().push_back({true,"Hello"});
+    auto request=Net::prompt("test",facts.chat());
+    check(request.find("Private track")==std::string::npos&&request.find("listening")==std::string::npos&&request.find("Hello")!=std::string::npos,"local PC facts never forwarded in conversation history");
+    facts.pcIntent="apps";facts.pcAskPending=facts.busy=true;facts.chat().push_back({true,"What apps are open?",true});
+    facts.chat().push_back({false,"",true});
+    facts.handle({Net::PcAwareness,0,404,"",false});
+    check(!facts.busy&&facts.chat().back().text.find("older version")!=std::string::npos,"old helper provides actionable error");
     Assistant model;
     model.cfg.demo=false; model.cfg.provider="Gemini"; model.ask("Who made your AI model?");
     check(model.chat().empty(),"provider-specific identity questions remain distinct");

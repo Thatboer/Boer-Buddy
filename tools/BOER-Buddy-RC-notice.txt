@@ -1,0 +1,7 @@
+BOER Buddy 0.39.0-rc.2 is a pre-release for real-device testing.
+
+It installs as a separate app alongside the stable BOER Buddy installation. Close other BOER Buddy and PC Manager windows before launching this candidate; they use the same local companion ports and user settings. Setup does not remove your stable installation or user settings.
+
+This installer is unsigned. Verify the provided SHA-256 checksum, keep Windows security enabled, and do not run it if Windows security blocks it.
+
+Physical CrowPanel, live integrations, and Windows signing are still being verified. The stable release remains available.

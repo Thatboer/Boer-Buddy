@@ -1,4 +1,5 @@
 #include "assistant.hpp"
+#include "pc_awareness.hpp"
 #include "widgets.hpp"
 #ifdef ARDUINO
 #include "usb_link.hpp"
@@ -282,8 +283,13 @@ void header() {
     if (current != Desk && current != States)
         clockLabel = label(root, 208, 19, 88, "", 16, dim,LV_TEXT_ALIGN_CENTER);
 #ifdef _WIN32
-    // Internal Windows close button; the firmware and browser retain their native header.
-    button(root, 316, 4, 48, 48, "", [] { Device::closeWindow(); }, clear, Icon::close, fg);
+    // A quiet Windows-only close control: keep the full 48px click area, but
+    // render only a compact 28px surface and a thin, muted close glyph.
+    auto closeControl = button(root, 316, 4, 48, 48, "", [] { Device::closeWindow(); }, clear);
+    rect(closeControl, 10, 10, 28, 28, panel, 8);
+    auto closeGlyph = icon(closeControl, 12, 12, Icon::close, dim);
+    lv_image_set_pivot(closeGlyph, 12, 12);
+    lv_image_set_scale(closeGlyph, 160);
 #endif
     auto status = rect(root, 366, 4, 224, 48, clear, 10);
     label(status, 2, 5, 204, "AI: "+(!cfg.demo && cfg.provider == "ChatGPT" && ai.connected ? string("ChatGPT connected") : ai.status), 14,
@@ -346,7 +352,7 @@ void compose() {
             ai.notify("Enter a message");
             return false;
         }
-        if (!cfg.demo && cfg.provider == "ChatGPT" && !ai.connected) {
+        if (!cfg.demo && cfg.provider == "ChatGPT" && !ai.connected && ::PcAwareness::intent(s).empty()) {
             draft = s;
             ai.notify("Connect your ChatGPT account first");
             return false;

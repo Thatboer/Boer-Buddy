@@ -29,7 +29,7 @@ POST_ROUTES = frozenset((
     "/voice/start", "/voice/stop", "/voice/speak", "/voice/preferences", "/voice/wake", "/weather/current",
     "/focus/chime", "/deck/launch",
     "/v1/chat/completions", "/gemini/v1/chat/completions", "/claude/v1/chat/completions",
-    "/screen/capture", "/screen/ask", "/screen/discard",
+    "/pc/awareness", "/screen/capture", "/screen/ask", "/screen/discard",
 ))
 ARTWORK = re.compile(r"/media/artwork/[0-9a-f]{64}")
 PREVIEW = re.compile(r"/screen/preview/[0-9a-f]{32}")

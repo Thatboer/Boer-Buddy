@@ -204,9 +204,10 @@ string prompt(const string& model, const std::vector<Message>& log,const string&
         budget -= log[first - 1].text.size();
         first--;
     }
-    while (first < log.size() && !log[first].user)
+    while (first < log.size() && (!log[first].user || log[first].localOnly))
         first++;
     for (size_t i = first; i < log.size(); i++) {
+        if(log[i].localOnly)continue;
         auto j = messages.add<JsonObject>();
         j["role"] = log[i].user ? "user" : "assistant";
         if(!image.empty()&&i+1==log.size()&&log[i].user){
@@ -410,7 +411,7 @@ bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
     bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake||j.kind==VoicePrefs||j.kind==VoicePreview;
-    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin)?mediaJobs:jobs;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif

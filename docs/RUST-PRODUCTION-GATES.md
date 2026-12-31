@@ -1,4 +1,4 @@
-# BOER Buddy v0.39.0-rc.1 – production readiness
+# BOER Buddy v0.39.0-rc.2 – production readiness
 Release candidate, not a public release. Previous v0.38.0 remains untouched.
 The frozen Windows companion embeds the Rust library and its build-time SHA-256
 manifest; ABI and integrity are checked before automatic load. Missing, stale,
@@ -10,6 +10,9 @@ and wire protocol without probing a port. Existing C++/LVGL panel and Python
 integrations, AI, local voice and all other established capabilities are preserved.
 This is a hybrid Rust release candidate, not a complete Rust rewrite.
 
+On-demand PC awareness answers live media, app and game questions locally,
+without sharing the data in subsequent model prompts. Reviewed screenshots remain opt-in.
+
 ## Required before promotion
 - Native Windows/Linux compile and three repeated full Rust/PC wire test rounds.
 - Full LVGL render tests, PC regression suite, USB wire and route checks.
@@ -20,6 +23,7 @@ This is a hybrid Rust release candidate, not a complete Rust rewrite.
 - Verify real CrowPanel USB connect/reconnect, UI navigation, manual controls,
   music playback, local voice, privacy and chosen AI/OBS integrations on user's
   Windows PC (no live broadcast without explicit permission).
-- Verify Windows trust/signing and clean upgrade/rollback from v0.38.0.
+- Verify the separate per-user RC installer, Start menu launch, uninstaller and stable-state preservation in Windows CI.
+- Verify Windows trust/signing and clean upgrade/rollback from real v0.38.0.
 - Only publish when all required gates have evidence. Do not claim complete
   Rust migration until the remaining PC service has been ported and verified.

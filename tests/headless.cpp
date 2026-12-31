@@ -459,6 +459,7 @@ void serverTest(string base) {
     Assistant a;
     a.cfg.demo = false;
     a.cfg.server = base;
+    a.cfg.host = base.substr(0,base.size()-3);
     a.resetLink();
     auto until = [&](auto condition) {
         for (int i = 0; i < 1100; i++) {
@@ -475,6 +476,8 @@ void serverTest(string base) {
     a.ask("hello");
     check(until([&] { return a.streaming && a.chat().back().text == "Good "; }), "early partial");
     check(until([&] { return !a.busy; }) && a.chat().back().text == "Good day", "stream");
+    a.ask("What am I listening to now?");
+    check(until([&] { return !a.busy; }) && a.chat().back().text == "Currently playing: Fixture track.", "fresh local PC answer via real HTTP");
     a.ask("again");
     check(until([&] { return !a.busy; }) && a.chat().back().text == "History OK",
           "context and JSON fallback");

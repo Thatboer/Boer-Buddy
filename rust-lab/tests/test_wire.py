@@ -55,6 +55,8 @@ class MockTests(unittest.TestCase):
         self.w.send(b'x'*4000+b'\n');self.init();self.assertEqual(self.w.req(1,'/media/status')[0],200)
     def test_oversize_disconnect(self):
         self.init();self.w.send(f'BUSB1 REQ {NONCE} 1 P /media/toggle 99999\n'.encode());self.assertNotEqual(self.w.p.wait(timeout=3),0)
+    def test_awareness_route(self):
+        self.init();self.assertEqual(self.w.req(1,"/pc/awareness",{"intent":"media"})[0],200);self.assertEqual(self.w.req(2,"/pc/awareness")[0],404)
     def test_method_guard(self): self.init();self.assertEqual(self.w.req(1,'/media/obs_start_stream')[0],404);self.assertEqual(self.w.req(2,'/screen/status',{})[0],404)
 KEY='abcdef0123456789abcdef0123456789'
 class BackendHandler(BaseHTTPRequestHandler):

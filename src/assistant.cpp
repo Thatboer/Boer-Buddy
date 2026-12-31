@@ -1,4 +1,5 @@
 #include "assistant.hpp"
+#include "pc_awareness.hpp"
 #include <ArduinoJson.h>
 #include <algorithm>
 #include <iterator>
@@ -135,6 +136,10 @@ void Assistant::clearWeather(){
 }
 void Assistant::resetLink() {
     generation++;
+    if(!pcIntent.empty()){
+        if(!chat().empty()&&chat().back().localOnly&&!chat().back().user)chat().back().text="PC request cancelled. Try again after reconnecting.";
+        pcAskPending=false;pcIntent.clear();busy=voiceChat=false;
+    }
     models.clear();
     modelNames.clear();
     if (!managedAuth(cfg.provider)) accountTag.clear();
@@ -224,6 +229,22 @@ void Assistant::ask(string message, bool spoken,const string& image) {
         }else set(Mood::Idle);
         return;
     }
+    auto intent=image.empty()?::PcAwareness::intent(message):string{};
+    if(!intent.empty()){
+        auto& log=chat();
+        if(log.size()>=12)log.erase(log.begin(),log.begin()+2);
+        log.push_back({true,message,true});log.push_back({false,"",true});
+        pcIntent=intent;pcAskPending=false;pcAskAt=now();pcAskDeadline=now()+12000;
+        busy=true;voiceChat=spoken;set(Mood::Processing);
+#if defined(_WIN32)
+        if(!Device::startCompanion()){
+            finishPcAsk("I can't start the PC link. Keep BOER-PC.exe next to Buddy and check Windows security.");return;
+        }
+#elif !defined(ARDUINO)
+        if(cfg.demo){finishPcAsk("This demo cannot inspect your PC. Open the Windows Buddy app to check live PC activity.");return;}
+#endif
+        startPcAsk();return;
+    }
     if (!cfg.demo && !Device::linked()) {
         fail("Connect USB or Wi-Fi first", true);
         return;
@@ -267,14 +288,28 @@ void Assistant::ask(string message, bool spoken,const string& image) {
     log.push_back({false, ""});
     streaming = true;
 }
+void Assistant::startPcAsk(){
+    if(pcIntent.empty()||pcAskPending)return;
+    JsonDocument req;req["intent"]=pcIntent;string body;serializeJson(req,body);
+    pcAskPending=submit({Net::PcAwareness,generation,pcBase(cfg)+"/pc/awareness",body});
+    if(!pcAskPending)pcAskAt=now()+250;
+}
+void Assistant::finishPcAsk(const string& answer){
+    pcIntent.clear();pcAskPending=false;
+    if(!chat().empty()&&chat().back().localOnly&&!chat().back().user){
+        chat().back().text=answer;textChanged=true;
+    }
+    if(voiceChat&&!cfg.demo&&cfg.voice&&submit({Speak,generation,voiceBase(cfg)+"/voice/speak",speech(answer)})){
+        set(Mood::Speaking);
+    }else {busy=false;set(Mood::Idle);}
+    voiceChat=false;
+}
 void Assistant::press() {
     if(voicePrefsPending&&voicePrefAction==2){notify("Wait for the voice preview");return;}
     if (busy)
         return;
-    if (!cfg.demo && managedAuth(cfg.provider) && !connected) {
-        notify(cfg.provider=="ChatGPT"?"Connect your ChatGPT account first":"Configure "+cfg.provider+" in PC manager first");
-        return;
-    }
+    // Local PC questions can be transcribed without a signed-in AI provider.
+    // Ordinary questions still require the configured provider in ask().
     if (!cfg.demo && !cfg.voice) {
         #ifdef _WIN32
         cfg.voice=true;if(!cfg.voiceSelectionExplicit){cfg.localVoice=true;cfg.wake=false;}Device::save(cfg);
@@ -482,6 +517,14 @@ void Assistant::handle(Event e) {
     if (ok && e.kind != Chat)
         ok = !deserializeJson(d, e.data);
     else if(!e.data.empty()&&e.data.size()<=1024)deserializeJson(d,e.data);
+    if(e.kind==Net::PcAwareness){
+        if(pcIntent.empty()||!pcAskPending)return;
+        pcAskPending=false;
+        if(e.status==0&&!due(pcAskDeadline)){pcAskAt=now()+400;return;}
+        string answer=ok?string(d["answer"]|""):"";
+        if(answer.empty()||answer.size()>6000)answer=e.status==404?"Your PC helper is an older version. Exit the old Buddy and reopen the new app.":"I couldn't check your PC right now. Make sure the PC companion is connected.";
+        finishPcAsk(answer);return;
+    }
     if(e.kind==VoicePrefs||e.kind==VoicePreview){
         if(!voicePrefsPending)return;
         voicePrefsPending=false;
@@ -519,6 +562,14 @@ void Assistant::handle(Event e) {
         changed=true;return;
     }
     if (e.kind == Models) {
+        auto clearProviderHistory=[&](){
+            // A probe can finish while a local PC lookup is pending. Preserve
+            // only its active pair, never old provider messages.
+            if(!pcIntent.empty()&&chat().size()>=2&&chat()[chat().size()-2].localOnly&&chat().back().localOnly){
+                auto question=chat()[chat().size()-2],answer=chat().back();
+                chats={{question,answer}};
+            }else chats={{}};
+        };
         probing = false;
         const bool chatgpt = cfg.provider == "ChatGPT";
         bool managed=cfg.provider=="Gemini"||cfg.provider=="Claude";
@@ -542,7 +593,7 @@ void Assistant::handle(Event e) {
                     ok = false;
                 } else {
                     if (!accountTag.empty() && accountTag != tag) {
-                        chats = {{}};
+                        clearProviderHistory();
                         accountChanged = true;
                     }
                     accountTag = tag;
@@ -556,7 +607,7 @@ void Assistant::handle(Event e) {
         if ((chatgpt||managed) && !ok) {
             if (e.status == 401 || e.status == 403 || e.status == 409) {
                 if (!accountTag.empty()) {
-                    chats = {{}};
+                    clearProviderHistory();
                     accountChanged = true;
                 }
                 accountTag.clear();
@@ -765,6 +816,10 @@ void Assistant::tick(bool wantHost, bool wantArtwork) {
     Event event{};
     while (poll(event))
         handle(std::move(event));
+    if(!pcIntent.empty()&&!pcAskPending&&due(pcAskAt)){
+        if(due(pcAskDeadline))finishPcAsk("The PC companion hasn't responded. Check the PC link and try again.");
+        else startPcAsk();
+    }
     if(!screenHandle.empty()&&due(screenExpiry)){
         std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();screenHandle.clear();
         screenPending=false;++screenRequestId;screenIssue="Preview expired - capture a new frame";changed=true;

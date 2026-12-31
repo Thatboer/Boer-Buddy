@@ -472,6 +472,11 @@ class Service:
         if method == "GET" and route == "/avatar/skin":
             from avatar_skin import saved_skin
             return saved_skin()
+        if method == "POST" and route == "/pc/awareness":
+            if set(body) != {"intent"} or not isinstance(body["intent"], str):
+                raise KeyError("Invalid PC awareness request")
+            from pc_awareness import answer
+            return {"answer": answer(self, body["intent"])}
         if method == "GET" and route == "/pc/status":
             return self.pc_status()
         if method == "GET" and route == "/deck/layout":

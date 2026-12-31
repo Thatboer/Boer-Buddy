@@ -6,12 +6,13 @@ namespace Net {
 bool validPanelBase(const std::string&);
 bool validPanelKey(const std::string&);
 bool validWakeWord(const std::string& word);
-enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake, Artwork, Chime, VoiceStatus, Weather, ScreenCapture, ScreenPreviewData, ScreenAsk, ScreenDiscard, VoicePrefs, VoicePreview, AvatarSkin };
+enum Kind { Models, Chat, Status, Media, Record, Transcribe, Speak, Wake, Artwork, Chime, VoiceStatus, Weather, ScreenCapture, ScreenPreviewData, ScreenAsk, ScreenDiscard, VoicePrefs, VoicePreview, AvatarSkin, PcAwareness };
 constexpr size_t artworkBytes = 220u * 220u * 2u;
 constexpr size_t screenPreviewBytes=220u*124u*2u;
 struct Message {
     bool user;
     std::string text;
+    bool localOnly = false; // Never send locally answered PC facts to an AI provider.
 };
 struct Job {
     Kind kind;

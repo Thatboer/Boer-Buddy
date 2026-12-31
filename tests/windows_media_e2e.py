@@ -282,6 +282,24 @@ try:
     capture("Music-Entry")
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
+    facts=call("/pc/awareness",{"intent":"media"})["answer"]
+    assert "BOER Test Track 1" in facts and "BOER test artist" in facts, facts
+    apps=call("/pc/awareness",{"intent":"apps"})["answer"]
+    assert "BOER Buddy" in apps, apps
+    assert "CPU:" in call("/pc/awareness",{"intent":"system"})["answer"]
+    print("PASS: actual packaged PC awareness: live metadata, visible applications and resource usage",flush=True)
+    click(196,447)  # Chat tab, then the actual compose field
+    click(280,375)
+    for char in "What am I listening to now?":
+        assert user32.PostMessageW(panel,0x0102,ord(char),0)
+    settle(.3)
+    capture("PC-Awareness-Question")
+    click(685,39)
+    settle(6)
+    capture("PC-Awareness-Chat")
+    click(466,447)
+    settle(.5)
+
     voice = call("/voice/status")
     assert voice["backend"]=="windows" and voice["voice_protocol"]==3 and not voice["wake_ready"], voice
     assert voice["voice_ready"] or voice.get("voice_error"), voice
@@ -326,6 +344,7 @@ try:
     settle()
     click(522,267)  # pause
     find_track(1, False)
+    assert "Nothing is reported as playing" in call("/pc/awareness",{"intent":"media"})["answer"]
     settle()
     capture("Music-Paused")
     click(522,267)  # resume
@@ -396,9 +415,11 @@ try:
     capture("Windows-Network")
     click(196,445);settle(.4);click(365,91);settle(.4);capture("Screen-Preview-Consent")
     # Never capture or send the CI desktop to a model. Check the explicit review UI only.
-    # The helper must not survive a normal close or occupy its port on the next launch.
-    assert user32.PostMessageW(panel, 0x10, 0, 0)
-    wait_for(lambda: sim.poll() is not None, 25, "Simulator failed to close")
+    # Exercise the actual Windows close control, rather than injecting WM_CLOSE.
+    # Its full click target is preserved despite the smaller visible glyph.
+    capture("Close-Control")
+    click(340, 28)
+    wait_for(lambda: sim.poll() is not None, 25, "Simulator close control failed")
     def helper_gone():
         try:
             with socket.create_connection(("127.0.0.1",8768),timeout=.5):

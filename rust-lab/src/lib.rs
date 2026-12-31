@@ -50,7 +50,7 @@ pub const POST_ROUTES: &[&str] = &[
     "/v1/chat/completions",
     "/gemini/v1/chat/completions",
     "/claude/v1/chat/completions",
-    "/screen/capture",
+    "/pc/awareness", "/screen/capture",
     "/screen/ask",
     "/screen/discard",
 ];
