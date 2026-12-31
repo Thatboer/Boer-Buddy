@@ -1,0 +1,82 @@
+name: Staged Room Studio browser QA
+on:
+  push:
+    branches:
+      - 'website/room-studio-rc4-browser-qa'
+permissions:
+  contents: read
+jobs:
+  public-room-studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'playwright>=1.51,<2'
+      - run: python -m playwright install --with-deps chromium
+      - name: Browser staging route and responsive test
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import json,mimetypes
+          from playwright.sync_api import sync_playwright,expect
+          base='https://thatboer.github.io/Boer-Buddy/'
+          root=Path.cwd()
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              for width,height in [(1280,800),(390,844)]:
+                  page=browser.new_page(viewport={'width':width,'height':height})
+                  errors=[]
+                  page.on('pageerror',lambda e:errors.append(str(e)))
+                  def route(r):
+                      uri=urlsplit(r.request.url)
+                      if uri.netloc!='thatboer.github.io' or not uri.path.startswith('/Boer-Buddy/'):
+                          return r.abort()
+                      rel=uri.path.removeprefix('/Boer-Buddy/')
+                      candidate=(root/(rel or 'index.html')).resolve()
+                      assert candidate.is_relative_to(root)
+                      if candidate.is_dir(): candidate=candidate/'index.html'
+                      if not candidate.is_file(): return r.fulfill(status=404,body='not found')
+                      mime='application/wasm' if candidate.suffix=='.wasm' else (mimetypes.guess_type(candidate)[0] or 'application/octet-stream')
+                      return r.fulfill(status=200,path=str(candidate),content_type=mime)
+                  page.route('**/*',route)
+                  page.goto(base,wait_until='domcontentloaded')
+                  expect(page.locator('#room-studio')).to_contain_text('RC4 required for sync')
+                  link=page.locator('#room-studio').get_by_role('link',name='Open Room Studio')
+                  expect(link).to_have_attribute('href','room-studio/')
+                  box=page.locator('.room-promo-card').bounding_box()
+                  assert box['x']+box['width']<=width+1
+                  errors.clear()
+                  link.click()
+                  expect(page).to_have_url(base+'room-studio/')
+                  expect(page.locator('#catalog button')).to_have_count(10)
+                  expect(page.locator('#apply')).to_be_disabled()
+                  expect(page.locator('#connection')).to_have_text('Offline editor')
+                  expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).to_have_attribute('content',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:8766; base-uri 'none'; form-action 'none'")
+                  page.locator('#catalog button').filter(has_text='Bed').click()
+                  page.locator('#paint').select_option('3')
+                  page.locator('#x').fill('140');page.locator('#x').press('Tab')
+                  page.locator('#save').click()
+                  expect(page.locator('#status')).to_contain_text('Saved in this browser')
+                  with page.expect_download() as info:
+                      page.locator('#export').click()
+                  obj=json.loads(Path(info.value.path()).read_text())
+                  assert obj['rooms'][0][-1]==[0,140,112,3,1],obj
+                  page.reload()
+                  expect(page.locator('#objects')).to_contain_text('Bed')
+                  page.locator('#connect').click()
+                  expect(page.locator('#pair')).to_be_visible()
+                  expect(page.locator('#pair')).to_contain_text('RC4 Buddy')
+                  expect(page.locator('#local')).to_have_attribute('href','http://127.0.0.1:8766/')
+                  page.locator('#pair button.close').click()
+                  for selector in ('main','.workspace','.preview','.catalog','.inspector','.save'):
+                      box=page.locator(selector).bounding_box()
+                      assert box['x']+box['width']<=width+1,(selector,width,box)
+                  assert not errors,errors
+                  page.close()
+                  print(f'PASS {width}x{height}: staged website route, offline editing/export, persistence, CSP, responsive layout, explicit connection')
+              browser.close()
+          PY
