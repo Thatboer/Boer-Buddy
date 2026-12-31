@@ -8,7 +8,7 @@ import threading
 import webbrowser
 
 from app_updates import (CURRENT_VERSION, RELEASES, UpdateError, check_release,
-                         stage_installer, launch_verified, store_install)
+                         stage_installer, launch_verified, store_install, publisher_ready, staging_folder, cleanup_stale_staging)
 
 
 class UpdateView:
@@ -23,6 +23,7 @@ class UpdateView:
         self.closed = False
         manager.title(frame, f"Updates • Version {CURRENT_VERSION}")
         self.managed = store_install()
+        cleanup_stale_staging()
         if self.managed:
             manager.text(frame, "This installation is managed by Microsoft Store. Store handles trusted updates and version management.")
             manager.btn(manager.row(frame), "Open Microsoft Store updates",
@@ -107,7 +108,7 @@ class UpdateView:
         self.begin("check", lambda: check_release(channel, self.cancel))
 
     def download(self):
-        if self.running or not self.release or not self.release.url:
+        if self.running or not self.release or not self.release.url or not publisher_ready():
             return
         release = self.release
         if self.staged and self.staged.state == "Trusted" and not getattr(self, "opened", False):
@@ -116,7 +117,7 @@ class UpdateView:
         self.opened = False
         self.progress["value"] = 0
         self.status.set("Downloading from GitHub and checking SHA-256…")
-        self.begin("download", lambda: stage_installer(release, tempfile.gettempdir(), self.cancel,
+        self.begin("download", lambda: stage_installer(release, staging_folder(), self.cancel,
                     lambda done, total: self.events.put(("progress", done, total))))
 
     def install(self):
@@ -174,9 +175,9 @@ class UpdateView:
                     self.status.set(f"No newer version available. Latest published: {release.version}.")
                 else:
                     self.status.set(f"Version {release.version} available." +
-                                    (" Official checksum available; publisher not yet verified." if release.url
+                                    (" Publisher signing is not configured. No installer downloaded." if release.url and not publisher_ready() else " Official checksum available; publisher not yet verified." if release.url
                                      else " No verifiable Windows installer is available."))
-                    if release.url:
+                    if release.url and publisher_ready():
                         self.download_button.configure(state="normal")
                 if release:
                     self.write_notes(release.notes or "No release notes supplied.")
@@ -190,7 +191,7 @@ class UpdateView:
             elif name == "install":
                 self.opened = True
                 self.status.set("Trusted installer opened. Complete installation in its own window.")
-            if kind == "error" and name == "download" and self.release and self.release.url:
+            if kind == "error" and name == "download" and self.release and self.release.url and publisher_ready():
                 self.download_button.configure(state="normal")
             if kind == "error" and name == "install" and self.staged and self.staged.state == "Trusted":
                 self.install_button.configure(state="normal")

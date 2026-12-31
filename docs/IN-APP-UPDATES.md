@@ -42,3 +42,5 @@ update. Keep prior release rollback instructions available.
 
 
 RC8 puts the update flow directly in Buddy Settings → Updates, replacing the separate updater popup. The desktop page is backed by the local companion only and will not accept a mismatched helper version. Preview checks are explicit; verification and installation remain separate user actions. An unsigned or wrong-publisher installer cannot launch, and no preview channel has a signing pin until a trusted identity is configured.
+
+If no trusted publisher certificate pin exists, Buddy blocks installation verification before downloading anything. Cancel remains effective while the status request is pending; interrupted or stale private partial files are removed by bounded cleanup.

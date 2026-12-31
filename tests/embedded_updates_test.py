@@ -15,7 +15,7 @@ class Embedded(unittest.TestCase):
         self.fail("operation stuck")
     def test_user_explicit_sequence_blocks_unsigned(self):
         release=select_release([item()])[1]
-        with tempfile.TemporaryDirectory() as root,patch.object(e,"store_install",return_value=False),patch.object(e,"check_release",return_value=("available",release)) as check,patch.object(e,"stage_installer",side_effect=lambda r,folder,cancel,progress:stage_installer(r,root,cancel,progress,opener=lambda _:io.BytesIO(DATA),verifier=lambda _:"Unsigned")) as stage,patch.object(e,"launch_verified") as launch:
+        with tempfile.TemporaryDirectory() as root,patch("app_updates.PUBLISHER_CERT_SHA256",frozenset({"a"*64})),patch.object(e,"staging_folder",return_value=Path(root)),patch.object(e,"store_install",return_value=False),patch.object(e,"check_release",return_value=("available",release)) as check,patch.object(e,"stage_installer",side_effect=lambda r,folder,cancel,progress:stage_installer(r,root,cancel,progress,opener=lambda _:io.BytesIO(DATA),verifier=lambda _:"Unsigned")) as stage,patch.object(e,"launch_verified") as launch:
             u=e.EmbeddedUpdates()
             self.assertEqual(u.snapshot()["channel"],"stable")
             check.assert_not_called()
@@ -43,6 +43,21 @@ class Embedded(unittest.TestCase):
         with patch.object(e,"store_install",return_value=True),patch.object(e,"check_release") as check:
             u=e.EmbeddedUpdates();u.action({"action":"check","channel":"stable"})
             self.assertEqual(u.snapshot()["phase"],"store");check.assert_not_called()
+    def test_empty_pins_have_no_verify_or_download(self):
+        release=select_release([item()])[1]
+        with patch.object(e,"store_install",return_value=False),patch.object(e,"check_release",return_value=("available",release)),patch("app_updates.PUBLISHER_CERT_SHA256",frozenset()),patch.object(e,"stage_installer") as stage:
+            u=e.EmbeddedUpdates();u.action({"action":"check","channel":"stable"})
+            state=self.wait(u)
+            self.assertFalse(state["verify"]);self.assertIn("Publisher signing is not configured",state["message"])
+            u.action({"action":"verify","channel":"stable"});stage.assert_not_called()
+    def test_close_waits_for_cancellable_worker(self):
+        started=threading.Event();finished=threading.Event()
+        def check(channel,cancel):
+            started.set();cancel.wait(2);time.sleep(.15);finished.set();raise e.Cancelled("cancelled")
+        with patch.object(e,"store_install",return_value=False),patch.object(e,"check_release",side_effect=check):
+            u=e.EmbeddedUpdates();u.action({"action":"check","channel":"stable"})
+            self.assertTrue(started.wait(1));u.close()
+            self.assertTrue(finished.is_set());self.assertFalse(u.snapshot()["busy"])
     def test_actual_loopback_http_dispatch(self):
         from types import SimpleNamespace
         from urllib.request import Request,urlopen

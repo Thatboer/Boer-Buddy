@@ -856,7 +856,7 @@ void updatesPage(){
         ai.updateAction("check",updatesPreview?"rc":"stable");
     },ai.updatesBusy?soft:accent,Icon::right);
     button(root,528,176,248,44,"Cancel operation",[]{
-        if(ai.updatesBusy&&!ai.updatesPending)ai.updateAction("cancel",ai.updatesChannel);
+        if(ai.updatesBusy||ai.updatesPending)ai.updateAction("cancel",ai.updatesChannel);
         updatesConfirm=false;
     },soft,Icon::close);
     auto rail=rect(root,24,231,752,12,soft,6);
