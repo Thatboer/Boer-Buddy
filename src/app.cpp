@@ -839,6 +839,10 @@ void updatesPage(){
     label(card,16,9,720,"Installed version: "+(ai.updatesCurrent.empty()?string("Connecting..."):ai.updatesCurrent),18);
     label(card,16,34,720,"Latest: "+(ai.updatesLatest.empty()?string("Not checked"):ai.updatesLatest+" ("+ai.updatesChannel+")"),16,dim);
     label(card,16,60,720,ai.updatesMessage.empty()?"Connecting to local PC helper...":ai.updatesMessage,14,fg,LV_TEXT_ALIGN_LEFT,true);
+    if(ai.updatesPhase=="mismatch"){
+        label(root,24,191,752,"Restart Buddy with its matching PC helper.",18);
+        return;
+    }
     if(ai.updatesPhase=="store"){
         label(root,24,191,752,"Open Microsoft Store > Library > Get updates.",18);
         return;

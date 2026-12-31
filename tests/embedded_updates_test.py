@@ -43,6 +43,34 @@ class Embedded(unittest.TestCase):
         with patch.object(e,"store_install",return_value=True),patch.object(e,"check_release") as check:
             u=e.EmbeddedUpdates();u.action({"action":"check","channel":"stable"})
             self.assertEqual(u.snapshot()["phase"],"store");check.assert_not_called()
+    def test_actual_loopback_http_dispatch(self):
+        from types import SimpleNamespace
+        from urllib.request import Request,urlopen
+        from urllib.error import HTTPError
+        import json
+        from boer_pc import serve
+        u=e.EmbeddedUpdates()
+        with patch.object(e,"store_install",return_value=False),patch.object(e,"check_release",return_value=("not-published",None)) as check:
+            with serve("127.0.0.1",0,{"127.0.0.1"},SimpleNamespace(updates=u)) as server:
+                thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+                base=f"http://127.0.0.1:{server.server_port}"
+                def request(path="/updates/status",body=None,headers=None):
+                    headers=dict(headers or {})
+                    if body is not None:headers["Content-Type"]="application/json"
+                    with urlopen(Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers=headers),timeout=3) as response:
+                        return json.load(response)
+                try:
+                    self.assertEqual(request()["phase"],"idle");check.assert_not_called()
+                    for headers in ({"Origin":"https://example.invalid"},{"Host":"example.invalid"}):
+                        with self.assertRaises(HTTPError) as error:request(headers=headers)
+                        self.assertEqual(error.exception.code,403)
+                    request("/updates/action",{"action":"check","channel":"stable"})
+                    self.assertEqual(self.wait(u)["phase"],"not-published")
+                    self.assertEqual(request()["latest"],"")
+                    with self.assertRaises(HTTPError) as error:request("/updates/action",{"action":"install","channel":"stable","url":"https://example.invalid"})
+                    self.assertEqual(error.exception.code,404)
+                    check.assert_called_once()
+                finally:server.shutdown();thread.join(3)
     def test_invalid_payloads(self):
         u=e.EmbeddedUpdates()
         for body in ({},{"action":[],"channel":"stable"},{"action":"check","channel":[]},{"action":"check","channel":"stable","url":"https://example.com"}):

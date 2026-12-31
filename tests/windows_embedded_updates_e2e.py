@@ -4,8 +4,10 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json,sys,threading,tempfile
 
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"companion"))
+from app_updates import CURRENT_VERSION
 calls=[]
-status=dict(current="0.39.0-rc.7",latest="",channel="stable",phase="idle",message="Choose Check for updates",notes="",progress=0,busy=False,verify=False,install=False)
+status=dict(current=CURRENT_VERSION,latest="",channel="stable",phase="idle",message="Choose Check for updates",notes="",progress=0,busy=False,verify=False,install=False)
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def reply(self,value):
@@ -49,6 +51,13 @@ if __name__=="__main__":
                 click(hwnd,142,198)
                 click(hwnd,394,198)
                 wait_for(lambda:("check","rc") in calls,"Explicit preview opt-in missing")
+                count=calls.count(("status",""))
+                status["current"]="0.1.0"
+                wait_for(lambda:calls.count(("status",""))>count,"No mismatch poll")
+                import time;time.sleep(.4)
+                previous=list(calls)
+                click(hwnd,394,198);click(hwnd,200,383)
+                assert [c for c in calls[len(previous):] if c[0]!="status"]==[],"Stale helper allowed action"
                 # No second Buddy window was needed; all actions used the original hwnd.
             print("PASS actual Buddy Windows UI: Stable check, verify unsigned block, preview opt-in")
         finally:

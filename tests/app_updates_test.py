@@ -102,6 +102,16 @@ class Updates(unittest.TestCase):
                 u.stage_installer(release,root,ev,lambda *_:ev.set(),opener=lambda _:io.BytesIO(DATA))
             self.assertEqual(list(Path(root).iterdir()),[])
 
+    def test_mismatched_release_identity_blocked_before_download(self):
+        from dataclasses import replace
+        release=u.select_release([item()])[1]
+        with tempfile.TemporaryDirectory() as root:
+            for bad in (replace(release,url=u.RELEASES+"/download/v0.40.0/other.exe"),
+                        replace(release,version="0.38.0"),replace(release,prerelease=True),
+                        replace(release,page=u.RELEASES+"/tag/v0.40.1")):
+                with self.assertRaises(u.UpdateError):
+                    u.stage_installer(bad,root,threading.Event(),opener=lambda _:self.fail("Network attempted"))
+            self.assertEqual(list(Path(root).iterdir()),[])
     def test_fail_closed_signing_policy_and_no_unsigned_launch(self):
         self.assertNotEqual(u.classify_signature({"status":"Valid","fingerprint":"a"*64}),"Trusted")
         with patch.object(u,"PUBLISHER_CERT_SHA256",frozenset({"a"*64})):

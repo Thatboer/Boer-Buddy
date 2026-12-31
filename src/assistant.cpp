@@ -527,6 +527,13 @@ void Assistant::handle(Event e) {
         auto prev=updatesMessage, oldPhase=updatesPhase, oldLatest=updatesLatest,oldCurrent=updatesCurrent,oldNotes=updatesNotes,oldChannel=updatesChannel;
         auto oldProgress=updatesProgress;auto wasBusy=updatesBusy,wasVerify=updatesVerify,wasInstall=updatesInstall;
         updatesCurrent=d["current"]|"";updatesLatest=d["latest"]|"";
+#ifdef BOER_APP_VERSION
+        if(updatesCurrent!=BOER_APP_VERSION){
+            updatesCurrent=BOER_APP_VERSION;updatesMessage="PC helper is a different version. Close Buddy and the old PC Manager, then reopen.";
+            updatesLatest.clear();updatesNotes.clear();updatesPhase="mismatch";
+            updatesBusy=updatesVerify=updatesInstall=false;updatesProgress=0;changed=true;return;
+        }
+#endif
         updatesMessage=d["message"]|"";updatesNotes=d["notes"]|"";
         updatesPhase=d["phase"]|"";updatesChannel=d["channel"]|"stable";
         updatesProgress=std::clamp(d["progress"]|0,0,100);
