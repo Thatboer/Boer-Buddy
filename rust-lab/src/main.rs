@@ -84,6 +84,18 @@ fn real<B: Backend>(port: &str, backend: &mut B) -> io::Result<()> {
         thread::sleep(Duration::from_secs(2));
     }
 }
+// Only enabled for the real backend worker spawned with a parent-owned pipe.
+// Never read stdin concurrently with the stdio-test wire protocol.
+fn watch_parent_pipe() {
+    if std::env::var("BOER_RUST_PARENT_PIPE").as_deref() == Ok("1") {
+        thread::spawn(|| {
+            let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+            // The OS closes the serial and loopback handles, even if the worker
+            // is blocked in its serial loop or waiting on a slow PC response.
+            std::process::exit(0);
+        });
+    }
+}
 fn main() -> io::Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args == ["--media-self-test"] {
@@ -148,6 +160,7 @@ fn main() -> io::Result<()> {
         return if args[1] == "stdio-test" {
             run(io::stdin().lock(), io::stdout().lock(), &mut b, false)
         } else {
+            watch_parent_pipe();
             real(&args[1], &mut b)
         };
     }

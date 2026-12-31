@@ -2,8 +2,36 @@ use crate::{Backend, MAX_ERROR, MAX_FRAME, Reply, reply_limit};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpStream},
-    time::Duration,
+    time::{Duration, Instant},
 };
+const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(45);
+const SLOW_READ_BUDGET: Duration = Duration::from_secs(52);
+
+// Match the slow USB routes in src/transport.cpp (55-second panel deadline).
+// All other routes retain their original 45-second per-read socket timeout.
+fn slow_route(path: &str) -> bool {
+    path.contains("chat/completions")
+        || matches!(path, "/voice/stop" | "/voice/speak" | "/voice/preferences" | "/screen/ask")
+}
+
+struct BackendReader {
+    socket: TcpStream,
+    deadline: Option<Instant>,
+}
+impl Read for BackendReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(deadline) = self.deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "PC reply deadline elapsed"));
+            }
+            // A trickling reply cannot restart the entire slow-request budget.
+            self.socket.set_read_timeout(Some(remaining))?;
+        }
+        self.socket.read(buf)
+    }
+}
+
 fn bad() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "bad local response")
 }
@@ -48,9 +76,10 @@ impl Backend for LocalBackend {
             return Err(bad());
         }
         // Fixed loopback socket. No proxies, redirects, DNS or user-controlled destination.
+        let deadline = slow_route(path).then(|| Instant::now() + SLOW_READ_BUDGET);
         let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port);
         let mut sock = TcpStream::connect_timeout(&addr.into(), Duration::from_secs(2))?;
-        sock.set_read_timeout(Some(Duration::from_secs(45)))?;
+        sock.set_read_timeout(Some(DEFAULT_READ_TIMEOUT))?;
         sock.set_write_timeout(Some(Duration::from_secs(3)))?;
         write!(
             sock,
@@ -67,7 +96,7 @@ impl Backend for LocalBackend {
         sock.write_all(b"\r\n")?;
         sock.write_all(body)?;
         sock.flush()?;
-        let mut r = BufReader::with_capacity(4096, sock);
+        let mut r = BufReader::with_capacity(4096, BackendReader { socket: sock, deadline });
         let mut budget = 16384;
         let status = line(&mut r, &mut budget)?;
         let mut s = status.splitn(3, ' ');
@@ -167,5 +196,34 @@ impl Backend for LocalBackend {
             }
         }
         reply.end()
+    }
+}
+
+#[cfg(test)]
+mod reliability_tests {
+    use super::*;
+
+    #[test]
+    fn slow_routes_match_firmware_and_leave_transfer_margin() {
+        for path in ["/v1/chat/completions", "/gemini/v1/chat/completions",
+            "/claude/v1/chat/completions", "/voice/stop", "/voice/speak",
+            "/voice/preferences", "/screen/ask"] {
+            assert!(slow_route(path), "{path}");
+        }
+        for path in ["/v1/models", "/voice/start", "/pc/status", "/pc/awareness",
+            "/media/toggle", "/screen/capture"] {
+            assert!(!slow_route(path), "{path}");
+        }
+        assert_eq!(DEFAULT_READ_TIMEOUT.as_secs(), 45);
+        assert!(SLOW_READ_BUDGET.as_secs() > 46 && SLOW_READ_BUDGET.as_secs() < 55);
+    }
+
+    #[test]
+    fn expired_budget_stops_before_socket_read() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_peer, _) = listener.accept().unwrap();
+        let mut reader = BackendReader { socket, deadline: Some(Instant::now()) };
+        assert_eq!(reader.read(&mut [0u8; 1]).unwrap_err().kind(), io::ErrorKind::TimedOut);
     }
 }

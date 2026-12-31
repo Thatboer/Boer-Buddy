@@ -33,12 +33,16 @@ class RustLink:
         self._http_thread.start()
         self._stop.clear()
         env=os.environ.copy(); env['BOER_RUST_PANEL_KEY']=key
+        # The non-inheritable write end belongs to this companion; EOF on the
+        # child's stdin signals even an abrupt parent exit, not just stop().
+        env['BOER_RUST_PARENT_PIPE']='1'
         try:
-            self._proc=subprocess.Popen([str(self.exe), '--port', self.selection, '--backend-port', str(server.server_address[1])], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            self._proc=subprocess.Popen([str(self.exe), '--port', self.selection, '--backend-port', str(server.server_address[1])], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         except BaseException:
             self.stop();raise
         finally:
             env.pop('BOER_RUST_PANEL_KEY',None)
+            env.pop('BOER_RUST_PARENT_PIPE',None)
         self._status='Rust USB searching for CrowPanel'
         self._worker=threading.Thread(target=self._monitor,name='BoerRustMonitor',daemon=True);self._worker.start()
     def _monitor(self):
@@ -55,10 +59,18 @@ class RustLink:
         self._stop.set();self._connected=False
         proc=self._proc
         if proc:
+            if proc.stdin:
+                try: proc.stdin.close()
+                except OSError: pass
             if proc.poll() is None:
-                proc.terminate()
-                try: proc.wait(timeout=3)
-                except subprocess.TimeoutExpired: proc.kill();proc.wait(timeout=3)
+                # Let the native watchdog exit on EOF. Older explicit lab
+                # executables may not implement it, so retain the kill fallback.
+                try: proc.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    try: proc.terminate()
+                    except ProcessLookupError: pass
+                    try: proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired: proc.kill();proc.wait(timeout=3)
             if self._worker and self._worker is not threading.current_thread(): self._worker.join(2)
             if proc.stderr: proc.stderr.close()
         self._worker=self._proc=None
