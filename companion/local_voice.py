@@ -145,7 +145,10 @@ mimi:
 
 """
 KOKORO_RUNTIME = ("sherpa-onnx-1.12.39", "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.12.39/sherpa-onnx-v1.12.39-win-x64-shared-MT-Release.tar.bz2", 23270427, "faf9ede03fa62dd3252bd06d890e7c0d348cdf198beb682c03b36a9165013343")
-KOKORO_MODEL = ("kokoro-int8-v1.0", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", 132353410, "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653")
+KOKORO_MODEL = ("kokoro-int8-v1.0", "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", 132371493, "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7")
+# Upstream refreshed the same release asset on 2026-12-26. Old explicitly
+# installed copies retain their verified file hashes; new installs use the new pin.
+KOKORO_PREVIOUS_ARCHIVE_SHA256 = "72c347230107ef8a31098ec4d468a605244beef5f1ed00db97efa13518800653"
 KOKORO_EXE = "sherpa-onnx-offline-tts.exe"
 KOKORO_DIR = "kokoro-int8-multi-lang-v1_0"
 KOKORO_REQUIRED = ("model.int8.onnx","voices.bin","tokens.txt","lexicon-us-en.txt","lexicon-gb-en.txt","lexicon-zh.txt","espeak-ng-data/phontab","LICENSE","README.md")
@@ -345,7 +348,7 @@ def _kokoro_model_ready(root,verify=False):
     directory=root/KOKORO_MODEL[0];model=directory/KOKORO_DIR
     try:
         marker=json.loads((directory/".installed.json").read_text(encoding="utf-8"))
-        if marker.get("archive_sha256")!=KOKORO_MODEL[3] or not all((model/name).is_file() for name in KOKORO_REQUIRED):return False
+        if marker.get("archive_sha256") not in (KOKORO_MODEL[3], KOKORO_PREVIOUS_ARCHIVE_SHA256) or not all((model/name).is_file() for name in KOKORO_REQUIRED):return False
         if not (model/"dict").is_dir():return False
         if verify:
             hashes={p.relative_to(directory).as_posix():hash_file(p) for p in model.rglob("*") if p.is_file()}

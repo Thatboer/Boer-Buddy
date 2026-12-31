@@ -122,6 +122,12 @@ class LocalVoiceTests(unittest.TestCase):
                     self.assertEqual(m.estimated_download("windows",voice,root),0)
                     self.assertEqual(m.save_selection("windows",voice,root)["tts"],voice)
                 self.assertTrue(m.kokoro_available(root,True))
+                marker=directory/".installed.json"
+                marker.write_text(json.dumps({"archive_sha256":m.KOKORO_PREVIOUS_ARCHIVE_SHA256,"file_hashes":hashes}))
+                self.assertTrue(m.kokoro_available(root,True))
+                marker.write_text(json.dumps({"archive_sha256":"untrusted","file_hashes":hashes}))
+                self.assertFalse(m.kokoro_available(root,True))
+                marker.write_text(json.dumps({"archive_sha256":m.KOKORO_PREVIOUS_ARCHIVE_SHA256,"file_hashes":hashes}))
                 (model/"voices.bin").write_bytes(b"corrupt")
                 self.assertFalse(m.kokoro_available(root,True));download.assert_not_called()
 
