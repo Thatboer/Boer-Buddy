@@ -1,6 +1,6 @@
 [package]
 name = "boer-buddy-rust-link"
-version = "0.39.0-rc.2"
+version = "0.39.0-rc.3"
 edition = "2024"
 license = "MIT"
 description = "Experimental BOER Buddy native CrowPanel transport"

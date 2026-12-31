@@ -41,17 +41,25 @@ with a locally running vision-capable AI model.
    `http://127.0.0.1:1234/v1` for LM Studio, or the model's actual local port) and
    its exact vision model ID. Enable screen awareness and save the configuration.
    Turning it on does not capture anything.
-4. On Buddy, select the screen awareness capture control. The PC takes one image
-   of its primary screen. A small review image is shown on Buddy. Check the
-   image for sensitive content before confirming and asking a question.
-5. Enter a question and submit only if you want that screenshot sent to the
+4. Ask Buddy “What's on my screen?” or open **Chat → Screen**. The question
+   enters a local review page, never an AI provider chat. Select **Primary**,
+   **Active** (the display with the currently focused window), or **All**
+   displays. Select **Capture display**. No frame is captured automatically.
+   Check the preview for sensitive content before confirming.
+5. For fine text on the PC, open PC Manager → Screen awareness → **Detailed
+   review (3-sec capture)**. Choose a display; the manager hides for the
+   explicit three-second capture delay so you can switch to the desired app.
+   Scroll the exact JPEG shown at native size, then explicitly approve sending
+   it to the local model. Closing/discarding, expiry, or submitting consumes it.
+   No higher-resolution panel image is sent behind the small preview.
+6. Enter a question and submit only if you want that screenshot sent to the
    configured model. Use a fresh capture for another question. Cancel or discard
    if you do not want to submit. A preview expires after one minute.
-6. Disable screen awareness from BOER Integrations whenever you don't want the
+7. Disable screen awareness from BOER Integrations whenever you don't want the
    feature available. Keep screenshots of credentials, private conversations,
    personal information, and other people's content out of model requests.
 
-A compatible local vision model must already be installed and loaded; Buddy does
+Use **Test local model** to check the configured server and model list without capturing pixels. A listed model is not proof of image capability. A compatible local vision model must already be installed and loaded; Buddy does
 not install a model, initiate cloud use, or require an AI subscription for this
 feature. Local models' hardware requirements vary. All inference remains on the
 configured host's local endpoint; **do not point that local endpoint at a remote
@@ -61,12 +69,14 @@ this specific endpoint configuration.
 
 ## Data flow and limits
 
-- The Windows helper captures the primary screen only when asked. A bounded,
-  resized JPEG (at most 1280×720 and 400,000 bytes) and the review bitmap
-  (220×124 RGB565, little-endian, exactly 54,560 bytes) are kept in PC RAM.
-- The paired device receives only the review bitmap and a random short-lived
-  handle. It does not receive or store the full-resolution capture. The preview
-  preserves the screen's aspect ratio with letterboxing.
+- The Windows helper captures the explicitly selected display(s) only when
+  asked. For the panel review, its 220×124 RGB565 bitmap (54,560 bytes) is
+  converted back into a JPEG for the model: the model never receives hidden
+  high-resolution pixels. It preserves aspect ratio with letterboxing.
+- The local PC manager's detailed review instead shows the exact bounded JPEG
+  (up to 1920×1080 and 400,000 bytes) at native pixel size in a scrollable
+  window before the user sends it. This detailed JPEG is never a panel route.
+  Both workflows keep captures only in memory.
 - The screenshot is discarded on cancellation, expiration (60 seconds),
   replacement, or submission. A submitted image is consumed immediately and
   cannot be resubmitted, even if the local model fails. While an already-started
@@ -88,7 +98,7 @@ this specific endpoint configuration.
 | Method and route | Body | Successful result |
 |---|---|---|
 | GET `/screen/status` | — | `{enabled,ready,width,height}` |
-| POST `/screen/capture` | `{}` | `{handle,expires_in:60,width:220,height:124}` |
+| POST `/screen/capture` | `{}` (primary) or `{target:"primary"/"active"/"all"}` | `{handle,expires_in:60,width:220,height:124,target}` |
 | GET `/screen/preview/<handle>` | — | Exactly 54,560 bytes (`application/octet-stream`) |
 | POST `/screen/ask` | `{handle,question,reviewed:true}` | `{answer}` |
 | POST `/screen/discard` | `{handle}` | `{discarded:true}` |
@@ -111,6 +121,4 @@ captures. A disabled or malformed configuration rejects capture by design.
 - **Local model denied the request:** use a compatible local model endpoint that
   accepts local requests, not a cloud provider.
 
-The implementation is tested with synthetic images and loopback fake model
-responses. A real Windows desktop capture, actual local model recognition, and a
-physical CrowPanel review flow must still be tested on the user's equipment.
+The tests use synthetic images and loopback fake model responses, plus a generated test window on Windows runners. Actual local model recognition and physical CrowPanel review still require the user’s equipment.

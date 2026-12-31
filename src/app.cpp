@@ -360,6 +360,13 @@ void compose() {
         }
         draft.clear();
         ai.ask(s);
+#if defined(_WIN32)||defined(ARDUINO)
+        if(ai.openScreen){
+            ai.openScreen=false;ai.openChat=false;
+            if(!ai.screenQuestionDraft.empty())screenQuestion=std::move(ai.screenQuestionDraft);
+            ai.screenDiscard();go(ScreenPreview);return true;
+        }
+#endif
         go(Chat);
         return true;
     });
@@ -555,6 +562,7 @@ void chat() {
 #if defined(_WIN32)||defined(ARDUINO)
 void screenPreview(){
     title("Ask about my screen",Chat,true);
+    auto displayLabel=[](const string& target){return target=="active"?"Active display":target=="all"?"All displays":"Primary display";};
     auto canvas=rect(root,24,126,430,270,panel,14);outline(canvas,stroke);
     bool ready=ai.screenPreviewData.size()==Net::screenPreviewBytes;
     if(ready){
@@ -565,11 +573,12 @@ void screenPreview(){
         lv_image_cache_drop(&screenDesc);
         auto img=lv_image_create(canvas);lv_image_set_src(img,&screenDesc);lv_image_set_scale(img,460);
         lv_obj_set_pos(img,(430-220)/2,(270-124)/2);
+        label(canvas,8,242,414,string("Review: ")+displayLabel(ai.screenCapturedTarget),14,dim,LV_TEXT_ALIGN_CENTER);
     }else if(!ai.screenAnswer.empty()){
         auto scroll=list(canvas,14,14,400,240);label(scroll,0,1,390,ai.screenAnswer,16,fg,LV_TEXT_ALIGN_LEFT,true);
     }else{
-        label(canvas,12,68,406,ai.screenPending?"Working on your PC...":"Primary display",24,fg,LV_TEXT_ALIGN_CENTER);
-        label(canvas,36,114,358,ai.screenIssue.empty()?"Review one frame before sending. Local vision only; never continuous recording.":ai.screenIssue,16,dim,LV_TEXT_ALIGN_CENTER,true);
+        label(canvas,12,68,406,ai.screenPending?"Working on your PC...":displayLabel(ai.screenTarget),24,fg,LV_TEXT_ALIGN_CENTER);
+        label(canvas,36,114,358,ai.screenIssue.empty()?"Review one frame. Sends only these preview pixels to local vision. For fine text use PC Manager detailed review.":ai.screenIssue,16,dim,LV_TEXT_ALIGN_CENTER,true);
     }
 #ifdef _WIN32
     button(root,470,125,306,46,"PC manager / vision setup",[]{if(!Device::openIntegrations())ai.notify("PC manager missing");},panel,Icon::settings,fg,14);
@@ -577,11 +586,16 @@ void screenPreview(){
     label(root,470,131,306,"Enable in PC manager",20,violet);
     label(root,470,164,306,"USB or paired Wi-Fi",14,dim);
 #endif
-    button(root,470,186,306,50,ready?"Capture again":"Capture display",[]{if(!ai.screenPending)ai.screenCapture();},soft,Icon::monitor);
-    button(root,470,244,306,46,"Edit question",[]{
-        edit("Screen question",screenQuestion,[](string q){if(q.empty()||q.size()>256)return false;screenQuestion=q;return true;});
-    },panel,Icon::keyboard);
-    button(root,470,302,306,51,"Send reviewed frame",[]{ai.screenAsk(screenQuestion);},ready&&!ai.screenPending?accent:soft,Icon::send);
+    button(root,470,176,306,39,string("Display: ")+displayLabel(ai.screenTarget),[]{
+        if(ai.screenPending)return;
+        ai.screenDiscard();ai.screenTarget=ai.screenTarget=="primary"?"active":ai.screenTarget=="active"?"all":"primary";
+        ai.changed=true;
+    },panel,Icon::monitor,fg,14);
+    button(root,470,220,306,40,ready?"Capture again":"Capture display",[]{if(!ai.screenPending)ai.screenCapture();},soft,Icon::monitor,fg,14);
+    button(root,470,265,306,38,"Edit question",[]{
+        edit("Screen question",screenQuestion,[](string q){if(q.empty()||q.size()>1500)return false;screenQuestion=q;return true;});
+    },panel,Icon::keyboard,fg,14);
+    button(root,470,308,306,45,"Send reviewed frame",[]{ai.screenAsk(screenQuestion);},ready&&!ai.screenPending?accent:soft,Icon::send);
     button(root,470,362,306,34,"Discard",[]{ai.screenDiscard();},panel,nullptr,dim,14);
 }
 
@@ -1830,6 +1844,13 @@ void tick() {
             ai.notify("Account changed. Start a new chat.");
         } else refresh();
     }
+#if defined(_WIN32)||defined(ARDUINO)
+    if(ai.openScreen){
+        ai.openScreen=false;ai.openChat=false;
+        if(!ai.screenQuestionDraft.empty())screenQuestion=std::move(ai.screenQuestionDraft);
+        ai.screenDiscard();wake();go(ScreenPreview);
+    }
+#endif
     if (ai.openChat) {
         ai.openChat = false;
         wake();

@@ -1,5 +1,6 @@
-# BOER Buddy v0.39.0-rc.2 – production readiness
-Release candidate, not a public release. Previous v0.38.0 remains untouched.
+# BOER Buddy v0.39.0-rc.3 – production readiness
+Release candidate, not a public release. Previous v0.38.0 and v0.39.0-rc.2 remain untouched.
+Desk customizations are independent local settings; the default desk is unchanged. See DESK-CUSTOMIZATION.md.
 The frozen Windows companion embeds the Rust library and its build-time SHA-256
 manifest; ABI and integrity are checked before automatic load. Missing, stale,
 or incompatible native libraries use the original backends. No global DLL
@@ -11,7 +12,7 @@ integrations, AI, local voice and all other established capabilities are preserv
 This is a hybrid Rust release candidate, not a complete Rust rewrite.
 
 On-demand PC awareness answers live media, app and game questions locally,
-without sharing the data in subsequent model prompts. Reviewed screenshots remain opt-in.
+without sharing the data in subsequent model prompts. Reviewed screenshots remain opt-in. The Windows screen page captures the currently focused monitor, which may include Buddy itself. For detailed image review, the PC Manager briefly hides itself and lets the user switch focus before capture. CrowPanel interaction leaves PC focus unchanged. The user independently reviews the frame before sending to local vision.
 
 ## Required before promotion
 - Native Windows/Linux compile and three repeated full Rust/PC wire test rounds.

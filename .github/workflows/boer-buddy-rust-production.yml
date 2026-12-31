@@ -1,7 +1,7 @@
 name: BOER Buddy Rust production candidate
 on:
   push:
-    branches: [feature/buddy-rust-v0.39.0-rc.1]
+    branches: [feature/buddy-v0.39.0-rc.3]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,7 +28,7 @@ jobs:
           cp docs/HARDWARE.md docs/CROWPANEL-PAIRING.md docs/USB-LINK.md candidate/
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-v0.39.0-rc.2-Firmware
+          name: BOER-Buddy-v0.39.0-rc.3-Firmware
           path: candidate/
           if-no-files-found: error
           retention-days: 14
@@ -52,6 +52,7 @@ jobs:
           cp tests/usb_link_test.py rust-lab/legacy/tests/
           for round in 1 2 3; do
             /tmp/buddy-tests/bin/python tests/pc_awareness_test.py -v
+            /tmp/buddy-tests/bin/python tests/screen_awareness_test.py
             /tmp/buddy-tests/bin/python tests/pc_regression_matrix.py
             /tmp/buddy-tests/bin/python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v
             /tmp/buddy-tests/bin/python -m unittest discover -s rust-lab/legacy/tests -p '*_test.py' -v
@@ -75,6 +76,7 @@ jobs:
             build-headless/pc-regression-matrix.log
             build-headless/renderer-qa/renderer-results.csv
             build-headless/renderer-qa/renderer-summary.txt
+            build-headless/renderer-qa/evidence/decor-*.ppm
           if-no-files-found: error
           retention-days: 7
       - name: Build simulator
@@ -112,6 +114,7 @@ jobs:
           python tests/manager_test.py
           python tests/pc_awareness_test.py -v
           python tests/screen_awareness_test.py
+          python tests/windows_awareness_live_test.py
           python tests/usb_link_test.py
           python tests/windows_speech_smoke.py
           python -c "from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager"
@@ -162,6 +165,7 @@ jobs:
           Copy-Item docs/INTEGRATIONS.md package/
           Copy-Item docs/AI-PROVIDERS.md package/
           Copy-Item docs/SCREEN-AWARENESS.md package/
+          Copy-Item docs/DESK-CUSTOMIZATION.md package/
           Copy-Item docs/USB-LINK.md package/
           Copy-Item docs/GETTING-STARTED.md package/
           Copy-Item docs/VIDEO-REVIEW.md package/
@@ -171,9 +175,9 @@ jobs:
           python tests/local_voice_test.py --build-bundle package/voice-packs
           if ($LASTEXITCODE -ne 0) { throw "Bundled voice asset validation failed" }
           @'
-          BOER Buddy v0.39.0-rc.2 - Rust production candidate
-          1. Use the tested BOER-Buddy-Setup-v0.39.0-rc.2.exe installer (or extract the diagnostic ZIP separately). Close the old Buddy and PC manager first. Keep v0.38.0 installed. The candidate is unsigned; do not override Windows security warnings. Physical CrowPanel and live account checks are still required.
-          2. Open BOER Buddy 0.39.0-rc.2 from the Start menu. For ZIP testing only, open BOER-AI.exe.
+          BOER Buddy v0.39.0-rc.3 - Rust production candidate
+          1. Use the tested BOER-Buddy-Setup-v0.39.0-rc.3.exe installer (or extract the diagnostic ZIP separately). Close the old Buddy and PC manager first. Keep v0.38.0 installed. The candidate is unsigned; do not override Windows security warnings. Physical CrowPanel and live account checks are still required.
+          2. Open BOER Buddy 0.39.0-rc.3 from the Start menu. For ZIP testing only, open BOER-AI.exe.
           3. For CrowPanel and integration setup open BOER-Integrations.exe (Windows tray manager); connect the display by USB-C. Try demo mode first; sign in is optional. For live ChatGPT: Settings > AI connections > Backend > Continue with ChatGPT.
           4. In the connection window, select Continue with ChatGPT and approve eligible plan usage in your browser.
           5. Minimize the helper while in use. Exit relay stops it. Return to BOER-AI and select a model, then ask a question.
@@ -258,7 +262,7 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-v0.39.0-rc.2-Windows
+          name: BOER-Buddy-v0.39.0-rc.3-Windows
           path: package/
           include-hidden-files: true # bundled .installed.json engine manifests are required
           if-no-files-found: error
@@ -280,21 +284,29 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
-          $folder = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy 0.39.0-rc.2'
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy 0.39.0-rc.3'
           $stable = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy'
+          $rc2 = Join-Path $env:LOCALAPPDATA 'Programs\BOER Buddy 0.39.0-rc.2'
           $state = Join-Path $env:LOCALAPPDATA 'BOER-AI'
           $programs = [Environment]::GetFolderPath('Programs')
-          $link = Join-Path $programs 'BOER Buddy 0.39.0-rc.2.lnk'
+          $link = Join-Path $programs 'BOER Buddy 0.39.0-rc.3.lnk'
           $stableLink = Join-Path $programs 'BOER Buddy.lnk'
-          $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy.RC03902_is1'
+          $rc2Link = Join-Path $programs 'BOER Buddy 0.39.0-rc.2.lnk'
+          $rc2Reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy.RC03902_is1'
+          $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy.RC03903_is1'
           $stableReg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BOERStudio.BOERBuddy_is1'
           $flags = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
           if ((Test-Path $folder) -or (Test-Path $link) -or (Test-Path $reg)) { throw "Candidate is already present on the clean runner" }
           if ((Test-Path $stable) -or (Test-Path $stableLink) -or (Test-Path $stableReg)) { throw "Unexpected existing stable installation on the isolated CI runner" }
+          if ((Test-Path $rc2) -or (Test-Path $rc2Link) -or (Test-Path $rc2Reg)) { throw "Unexpected existing rc.2 installation on the isolated CI runner" }
           # Stand-ins intentionally verify stable installer namespaces are untouched;
           # no claim is made about real v0.38 runtime or upgrade compatibility.
-          New-Item -ItemType Directory -Force $stable,$state | Out-Null
+          New-Item -ItemType Directory -Force $stable,$state,$rc2 | Out-Null
           $stableMarker = Join-Path $stable 'stable-fixture.txt'
+          $rc2Marker = Join-Path $rc2 'rc2-fixture.txt'
+          [IO.File]::WriteAllText($rc2Marker, 'retain rc.2 installation')
+          New-Item -Path $rc2Reg -Force | Out-Null
+          New-ItemProperty -Path $rc2Reg -Name DisplayVersion -Value '0.39.0-rc.2' -Force | Out-Null
           $stateMarker = Join-Path $state 'installer-test-preserve.txt'
           [IO.File]::WriteAllText($stableMarker, 'retain stable installation')
           [IO.File]::WriteAllText($stateMarker, 'retain user settings')
@@ -305,7 +317,14 @@ jobs:
           $stableShortcut.TargetPath = "$stable\BOER-AI.exe"
           $stableShortcut.Save()
           $stableLinkHash = (Get-FileHash -LiteralPath $stableLink).Hash
+          $rc2Shortcut = $shell.CreateShortcut($rc2Link)
+          $rc2Shortcut.TargetPath = "$rc2\BOER-AI.exe"
+          $rc2Shortcut.Save()
+          $rc2LinkHash = (Get-FileHash -LiteralPath $rc2Link).Hash
           function CheckStable {
+            if ((Get-Content -Raw $rc2Marker) -ne 'retain rc.2 installation') { throw 'RC2 folder altered' }
+            if ((Get-FileHash -LiteralPath $rc2Link).Hash -ne $rc2LinkHash) { throw 'RC2 shortcut altered' }
+            if ((Get-ItemProperty $rc2Reg).DisplayVersion -ne '0.39.0-rc.2') { throw 'RC2 registration altered' }
             if ((Get-Content -Raw $stableMarker) -ne 'retain stable installation') { throw 'Stable folder altered' }
             if ((Get-Content -Raw $stateMarker) -ne 'retain user settings') { throw 'User state altered' }
             if ((Get-FileHash -LiteralPath $stableLink).Hash -ne $stableLinkHash) { throw 'Stable shortcut altered' }
@@ -315,9 +334,9 @@ jobs:
           $oldSettings = if (Test-Path $settings) { [IO.File]::ReadAllBytes($settings) } else { $null }
           [IO.File]::WriteAllText($settings, '{"demo":true,"voice":false}')
           try {
-            $setup = Start-Process -FilePath (Resolve-Path out-installer/BOER-Buddy-Setup-v0.39.0-rc.2.exe) -ArgumentList $flags -Wait -PassThru
+            $setup = Start-Process -FilePath (Resolve-Path out-installer/BOER-Buddy-Setup-v0.39.0-rc.3.exe) -ArgumentList $flags -Wait -PassThru
             if ($setup.ExitCode -ne 0 -or !(Test-Path "$folder\BOER-AI.exe") -or !(Test-Path $link)) { throw "Install returned $($setup.ExitCode) or files missing" }
-            if ((Get-ItemProperty $reg).DisplayVersion -ne '0.39.0-rc.2') { throw "Candidate version registration failed" }
+            if ((Get-ItemProperty $reg).DisplayVersion -ne '0.39.0-rc.3') { throw "Candidate version registration failed" }
             $shortcut = $shell.CreateShortcut($link)
             if ($shortcut.TargetPath -ne "$folder\BOER-AI.exe" -or $shortcut.WorkingDirectory -ne $folder) { throw 'Wrong Start-menu shortcut' }
             CheckStable
@@ -335,20 +354,20 @@ jobs:
           }
           if ((Test-Path "$folder\BOER-AI.exe") -or (Test-Path $link) -or (Test-Path $reg)) { throw 'Candidate uninstall left executable, shortcut or registration' }
           CheckStable
-          Write-Host 'PASS: candidate installed/launched/uninstalled; stable namespaces and user state preserved'
+          Write-Host 'PASS: candidate installed/launched/uninstalled; stable and rc.2 namespaces and user state preserved'
       - name: Record installer SHA-256 and unsigned state
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $file = 'out-installer/BOER-Buddy-Setup-v0.39.0-rc.2.exe'
+          $file = 'out-installer/BOER-Buddy-Setup-v0.39.0-rc.3.exe'
           $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
           $sig = Get-AuthenticodeSignature $file
           if ($sig.Status -ne 'NotSigned') { throw "Unexpected signature state: $($sig.Status)" }
-          "$digest  BOER-Buddy-Setup-v0.39.0-rc.2.exe" | Set-Content -Encoding ascii out-installer/SHA256SUMS.txt
+          "$digest  BOER-Buddy-Setup-v0.39.0-rc.3.exe" | Set-Content -Encoding ascii out-installer/SHA256SUMS.txt
           Write-Host "Installer SHA256 $digest (unsigned)"
       - uses: actions/upload-artifact@v4
         with:
-          name: BOER-Buddy-v0.39.0-rc.2-Installer
+          name: BOER-Buddy-v0.39.0-rc.3-Installer
           path: out-installer/
           compression-level: 0
           if-no-files-found: error

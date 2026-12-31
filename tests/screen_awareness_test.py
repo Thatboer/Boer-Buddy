@@ -17,7 +17,8 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "companion"))
 from screen_awareness import (ScreenAwareness, ScreenError, DEFAULT_BASE, WIDTH, HEIGHT,
                               PREVIEW_BYTES, EXPIRES_IN, MAX_JPEG_BYTES, MAX_ANSWER,
-                              load_config, save_config, normalize_base, local_vision_answer)
+                              load_config, save_config, normalize_base, local_vision_answer,
+                              local_vision_status, encode_frame, DetailedReview)
 
 
 class MemoryStore:
@@ -114,13 +115,82 @@ class Tests(unittest.TestCase):
         self.assertLessEqual(len(jpeg), MAX_JPEG_BYTES)
         with Image.open(BytesIO(jpeg)) as image:
             self.assertEqual(image.format, "JPEG")
-            self.assertEqual(image.size, (1280, 720))
+            self.assertEqual(image.size, (WIDTH, HEIGHT))
             self.assertGreater(image.getpixel((10,10))[0], 250)
         self.assertIsNone(self.screen._snapshot)
         self.assertEqual(self.preview(handle)[0], 410)
         self.assertEqual(self.ask(handle)[0], 410)
         self.assertEqual(len(self.questions), 1)
         self.assertTrue(self.timers[0].cancelled)
+
+    def test_explicit_display_selection_and_review_boundary(self):
+        self.enable()
+        selected=[]
+        def grab(target):
+            selected.append(target)
+            return Image.new("RGB",(1400,700),(0,0,255))
+        self.screen.grab_display=grab
+        for target in ("active","all"):
+            code, response=self.screen.handle("POST","/screen/capture",{"target":target})
+            self.assertEqual(code,200,response)
+            self.assertEqual(response["target"],target)
+            handle=response["handle"]
+            self.assertEqual(self.ask(handle)[0],409)
+            _,preview=self.preview(handle)
+            self.assertEqual(len(preview),PREVIEW_BYTES)
+            self.assertEqual(self.ask(handle)[0],200)
+            self.assertEqual(Image.open(BytesIO(self.questions[-1][3])).size,(WIDTH,HEIGHT))
+        self.assertEqual(selected,["active","all"])
+        for invalid in ("other",[],1,{"redirect":"secret"}):
+            self.assertEqual(self.screen.handle("POST","/screen/capture",{"target":invalid})[0],400)
+        self.assertEqual(selected,["active","all"])
+
+    def test_same_review_pixels_produce_same_model_image(self):
+        # These high-resolution frames may differ below RGB565 precision.
+        # Model input must never contain hidden pixels/details at source size.
+        a=Image.new("RGB",(1920,1080),(248,0,0))
+        b=Image.new("RGB",(1920,1080),(249,0,0))
+        try:
+            preview_a,jpeg_a=encode_frame(a)
+            preview_b,jpeg_b=encode_frame(b)
+            self.assertEqual(preview_a,preview_b)
+            self.assertEqual(jpeg_a,jpeg_b)
+            with Image.open(BytesIO(jpeg_a)) as image:
+                self.assertEqual(image.size,(WIDTH,HEIGHT))
+        finally:
+            a.close();b.close()
+
+    def test_detailed_review_uses_exact_gui_jpeg_and_is_single_use(self):
+        self.enable()
+        seen=[]
+        def grab(target):
+            seen.append(target)
+            return Image.new("RGB",(1920,1080),(0,255,0))
+        def timer(*args,**kwargs):
+            t=FakeTimer(*args,**kwargs)
+            self.timers.append(t)
+            return t
+        review=DetailedReview(self.store,grab,lambda *args:self.questions.append(args) or "Green.",lambda:self.now,timer)
+        review.capture("active")
+        with self.assertRaises(ScreenError):review.ask("Q",True)
+        jpeg=review.preview()
+        self.assertEqual(Image.open(BytesIO(jpeg)).size,(1920,1080))
+        with self.assertRaises(ScreenError):review.ask("Q",False)
+        self.assertEqual(review.ask("Q",True),"Green.")
+        self.assertEqual(self.questions[-1][3],jpeg)
+        with self.assertRaises(ScreenError):review.ask("Q",True)
+        self.assertEqual(seen,["active"])
+        review.capture("all");review.preview();self.now+=61
+        with self.assertRaises(ScreenError):review.ask("Q",True)
+        self.assertEqual(len(self.questions),1)
+
+    def test_detailed_review_invalidated_by_configuration_change(self):
+        self.enable()
+        review=DetailedReview(self.store,lambda target:Image.new("RGB",(100,100)),lambda *_:"no")
+        self.addCleanup(review.clear)
+        review.capture("primary");review.preview()
+        save_config(False,DEFAULT_BASE,"",self.store)
+        with self.assertRaises(ScreenError):review.ask("Q",True)
 
     def test_expiry_clears_without_polling_and_handle_cant_be_reused(self):
         self.enable()
@@ -216,6 +286,15 @@ class HTTPFixture(BaseHTTPRequestHandler):
     reply = {"choices": [{"message": {"content": "x" * (MAX_ANSWER + 30)}}]}
     redirect = False
     http_status = 200
+    def do_GET(self):
+        type(self).seen.append((self.path,None))
+        if self.redirect:
+            self.send_response(307)
+            self.send_header("Location","/never-forward")
+            self.end_headers()
+            return
+        payload=json.dumps({"data":[{"id":"fixture-vision"}]}).encode()
+        self.send_response(200);self.send_header("Content-Length",str(len(payload)));self.end_headers();self.wfile.write(payload)
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         type(self).seen.append((self.path, json.loads(body)))
@@ -250,6 +329,14 @@ class LocalModelTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.base = f"http://127.0.0.1:{self.server.server_port}/v1"
+
+    def test_model_list_check_stays_local_and_sends_no_image(self):
+        self.assertIn("Local model is listed",local_vision_status(self.base,"fixture-vision"))
+        self.assertIn("not listed",local_vision_status(self.base,"different"))
+        self.assertEqual(HTTPFixture.seen,[("/v1/models",None),("/v1/models",None)])
+        HTTPFixture.redirect=True
+        self.assertIn("declined",local_vision_status(self.base,"fixture-vision"))
+        self.assertEqual(HTTPFixture.seen[-1],("/v1/models",None))
 
     def test_loopback_only_image_request_and_bounded_reply(self):
         with patch.dict("os.environ", {"HTTP_PROXY": "http://127.0.0.1:1",

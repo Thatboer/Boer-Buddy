@@ -166,7 +166,7 @@ void Assistant::resetLink() {
 #else
     artist = cfg.demo ? "BOER Radio" : "";
 #endif
-    deckManaged=false;deckRevision.clear();screenPending=false;++screenRequestId;screenHandle.clear();screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();
+    deckManaged=false;deckRevision.clear();screenPending=false;++screenRequestId;screenHandle.clear();screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();screenCapturedTarget.clear();screenQuestionDraft.clear();openScreen=false;
     mediaSource.clear();mediaBackend.clear();volumeKind="unavailable";volumeError.clear();sources=0;volume=-1;mediaReady=cfg.demo;mediaPending=false;
     skinSyncPending=false;skinSyncNote.clear();
     voicePrefsReady=false;voicePrefsPending=false;voiceChoiceMask=0;voiceSelected=-1;voicePrefsNote.clear();
@@ -230,6 +230,20 @@ void Assistant::ask(string message, bool spoken,const string& image) {
         return;
     }
     auto intent=image.empty()?::PcAwareness::intent(message):string{};
+    if(intent=="screen"){
+        // Keep the user's question out of all provider history. Never start
+        // capturing pixels here: only an explicit Capture button may do so.
+        auto& log=chat();
+        if(log.size()>=12)log.erase(log.begin(),log.begin()+2);
+        log.push_back({true,message,true});
+        log.push_back({false,"I can review a single frame on your PC. Choose a display, capture and review it, then explicitly send your screen question to your local vision model.",true});
+        textChanged=true;
+#if defined(_WIN32)||defined(ARDUINO)
+        screenQuestionDraft=message;
+        openScreen=true;
+#endif
+        set(Mood::Idle);return;
+    }
     if(!intent.empty()){
         auto& log=chat();
         if(log.size()>=12)log.erase(log.begin(),log.begin()+2);
@@ -412,14 +426,17 @@ void Assistant::media(const string& cmd,int level) {
 }
 void Assistant::screenCapture(){
     if(screenPending||busy)return;
-    screenHandle.clear();std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();
-    screenPending=submit({ScreenCapture,++screenRequestId,pcBase(cfg)+"/screen/capture","{}"});
+    screenHandle.clear();std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();screenAnswer.clear();screenIssue.clear();screenCapturedTarget.clear();
+    // Empty primary request remains compatible with the earlier companion.
+    JsonDocument req;if(screenTarget!="primary")req["target"]=screenTarget;
+    string body;serializeJson(req,body);if(body=="null")body="{}";
+    screenPending=submit({ScreenCapture,++screenRequestId,pcBase(cfg)+"/screen/capture",body});
     if(!screenPending)notify("Connect your PC and enable Screen awareness");
     changed=true;
 }
 void Assistant::screenAsk(const string& question){
     if(screenPending||busy||screenPreviewData.size()!=Net::screenPreviewBytes||screenHandle.empty()||due(screenExpiry)) {notify("Capture and review a new frame first");return;}
-    if(question.empty()||question.size()>256){notify("Enter a question up to 256 characters");return;}
+    if(question.empty()||question.size()>1500){notify("Enter a question up to 1500 characters");return;}
     JsonDocument req;req["handle"]=screenHandle;req["question"]=question;req["reviewed"]=true;string body;serializeJson(req,body);
     screenPending=submit({ScreenAsk,++screenRequestId,pcBase(cfg)+"/screen/ask",body});
     if(screenPending){std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();screenHandle.clear();screenAnswer.clear();changed=true;}
@@ -429,7 +446,7 @@ void Assistant::screenDiscard(){
     if(!screenHandle.empty()){JsonDocument req;req["handle"]=screenHandle;string body;serializeJson(req,body);
         submit({ScreenDiscard,++screenRequestId,pcBase(cfg)+"/screen/discard",body});}
     std::fill(screenPreviewData.begin(),screenPreviewData.end(),'\0');screenPreviewData.clear();
-    screenHandle.clear();screenAnswer.clear();screenIssue.clear();screenPending=false;++screenRequestId;changed=true;
+    screenHandle.clear();screenAnswer.clear();screenIssue.clear();screenCapturedTarget.clear();screenPending=false;++screenRequestId;changed=true;
 }
 void Assistant::requestSkin() {
     if(skinSyncPending||busy)return;
@@ -522,7 +539,12 @@ void Assistant::handle(Event e) {
         pcAskPending=false;
         if(e.status==0&&!due(pcAskDeadline)){pcAskAt=now()+400;return;}
         string answer=ok?string(d["answer"]|""):"";
-        if(answer.empty()||answer.size()>6000)answer=e.status==404?"Your PC helper is an older version. Exit the old Buddy and reopen the new app.":"I couldn't check your PC right now. Make sure the PC companion is connected.";
+        if(answer.empty()||answer.size()>6000){
+            if(e.status==404)answer="Your PC helper is an older version. Exit the old Buddy and reopen the new app.";
+            else if(e.status==401||e.status==403)answer="The PC helper denied this request. Reconnect the paired panel or reopen Buddy on Windows.";
+            else if(e.status==0)answer="The PC companion is not responding. Check the PC link and try again.";
+            else answer="Windows could not provide these PC facts. Check the PC link and retry.";
+        }
         finishPcAsk(answer);return;
     }
     if(e.kind==VoicePrefs||e.kind==VoicePreview){
@@ -550,8 +572,15 @@ void Assistant::handle(Event e) {
         string handle=d["handle"]|"";
         if(ok&&handle.size()==32&&handle.find_first_not_of("0123456789abcdef")==string::npos&&(d["width"]|0)==220&&(d["height"]|0)==124){
             screenHandle=handle;screenExpiry=now()+unsigned(std::clamp(d["expires_in"]|60,1,60))*1000;
+            string captured=d["target"]|"primary";
+            if(captured!="primary"&&captured!="active"&&captured!="all")captured="primary";
+            // Older helper returns primary only. Never silently substitute
+            // another display for the requested one in a review.
+            if(captured!=screenTarget){screenHandle.clear();screenPending=false;screenIssue="Update your PC helper to capture this display";changed=true;return;}
+            screenCapturedTarget=captured;
             screenPending=submit({ScreenPreviewData,screenRequestId,pcBase(cfg)+"/screen/preview/"+handle,""});
-        }else {screenPending=false;screenIssue=voiceDiagnostic(d,"error","Enable screen awareness on the PC manager");}
+        }else {screenPending=false;
+            screenIssue=voiceDiagnostic(d,"error",e.status==0?"PC link unavailable - open the PC manager":e.status==404?"Update your PC helper for screen awareness":"Enable screen awareness in the PC manager");}
         changed=true;return;
     }
     if(e.kind==ScreenAsk){
