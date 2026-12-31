@@ -1,0 +1,121 @@
+name: RC5 public Room Studio compatibility QA
+on:
+  push:
+    branches:
+      - 'website/room-studio-polish-rc5-qa'
+permissions:
+  contents: read
+jobs:
+  browser-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 5382106bf05ea338daec2cc9fe1deadee44ddcc3
+          path: rc4
+      - uses: actions/checkout@v4
+        with:
+          ref: c06746f30364aada150fbfc3a018dd6cb6573cf7
+          path: rc5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'playwright>=1.51,<2'
+      - run: python -m playwright install --with-deps chromium
+      - name: Public editor and RC4 loopback compatibility
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import json,mimetypes,sys,urllib.request,importlib.util
+          from playwright.sync_api import sync_playwright,expect
+          root=Path.cwd()
+          sys.path.insert(0,str(root/'rc4/companion'))
+          from room_bridge import RoomBridge, LOCAL, PUBLIC
+          base=PUBLIC+'/Boer-Buddy/'
+          out=root/'qa-screenshots';out.mkdir()
+          sample={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,2,[9,130,138,4,2],[8,70,74,1,1],[7,190,73,3,1],[3,35,120,7,1],[0,95,132,0,1],[1,195,115,6,1],[2,225,138,0,0],[5,288,129,3,1],[4,345,118,2,1]],[1,3],[5,1]]}
+          bridge=RoomBridge(open_browser=lambda url:False)
+          def req(path,method='GET',origin=None,key=None,data=None,extra=None):
+              h=dict(extra or {})
+              if origin:h['Origin']=origin
+              if key:h['X-Boer-Room-Key']=key
+              if data is not None:h['Content-Type']='application/json'
+              body=json.dumps(data).encode() if data is not None else None
+              with urllib.request.urlopen(urllib.request.Request(LOCAL+path,method=method,data=body,headers=h),timeout=5) as r:return r.status,r.headers,r.read()
+          try:
+              s=bridge.start(sample);key=s['url'].split('#')[1]
+              status,h,_=req('/room/current','OPTIONS',PUBLIC,extra={'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':'X-Boer-Room-Key','Access-Control-Request-Private-Network':'true'})
+              assert status==204 and h['Access-Control-Allow-Origin']==PUBLIC and h['Access-Control-Allow-Private-Network']=='true'
+              assert json.loads(req('/room/current',origin=PUBLIC,key=key)[2])['layout']==sample
+              assert json.loads(req('/room/apply','POST',PUBLIC,key,sample)[2])=={'queued':True}
+              assert bridge.poll({'session':s['session']})=={'pending':True,'layout':sample}
+              print('PASS RC4 bridge exact public origin CORS, validated schema and one-shot update')
+              # Verify new packaged local asset is available via exact allowlist and bytes.
+              spec=importlib.util.spec_from_file_location('rc5_bridge',root/'rc5/companion/room_bridge.py')
+              module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+              new=module.RoomBridge(open_browser=lambda url:False)
+              try:
+                  new.start(sample)
+                  assert req('/room-art.js')[2]==(root/'rc5/companion/room_editor/room-art.js').read_bytes()==(root/'room-studio/room-art.js').read_bytes()
+              finally:new.close()
+              print('PASS RC5 local room-art.js route identical to staged public asset')
+              with sync_playwright() as p:
+                  browser=p.chromium.launch()
+                  def route(r):
+                      uri=urlsplit(r.request.url)
+                      if uri.netloc!='thatboer.github.io' or not uri.path.startswith('/Boer-Buddy/'):return r.abort()
+                      rel=uri.path.removeprefix('/Boer-Buddy/');candidate=(root/(rel or 'index.html')).resolve()
+                      assert candidate.is_relative_to(root)
+                      if candidate.is_dir():candidate=candidate/'index.html'
+                      if not candidate.is_file():return r.fulfill(status=404,body='not found')
+                      mime='application/wasm' if candidate.suffix=='.wasm' else mimetypes.guess_type(candidate)[0] or 'application/octet-stream'
+                      return r.fulfill(status=200,path=str(candidate),content_type=mime)
+                  for w,h in [(1440,900),(1920,1080)]:
+                      page=browser.new_page(viewport={'width':w,'height':h})
+                      errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                      page.route(base+'**',route)
+                      page.goto(base+'room-studio/')
+                      expect(page.locator('#catalog button')).to_have_count(10)
+                      expect(page.locator('#apply')).to_be_disabled()
+                      expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).to_have_attribute('content',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src http://127.0.0.1:8766; base-uri 'none'; form-action 'none'")
+                      page.locator('#file').set_input_files({'name':'synthetic-room.json','mimeType':'application/json','buffer':json.dumps(sample).encode()})
+                      expect(page.locator('#count')).to_have_text('9 / 10 objects')
+                      page.locator('#objects button').nth(5).click()
+                      page.locator('#save').click()
+                      expect(page.locator('#status')).to_contain_text('Saved in this browser')
+                      page.screenshot(path=str(out/f'room-studio-public-{w}.png'),full_page=True)
+                      with page.expect_download() as info:page.locator('#export').click()
+                      assert json.loads(Path(info.value.path()).read_text())==sample
+                      # Public browser pair is explicit. Chromium LNA may deny until user permits.
+                      s=bridge.start(sample)
+                      page.goto(base+'room-studio/#'+s['url'].split('#')[1])
+                      expect(page.locator('#pair')).to_be_visible()
+                      assert '#' not in page.url
+                      page.locator('#pairNow').click()
+                      try:
+                          expect(page.locator('#connection')).to_have_text('PC connected',timeout=7000)
+                      except AssertionError:
+                          expect(page.locator('#pairStatus')).to_contain_text('Could not connect.')
+                          expect(page.locator('#local')).to_have_attribute('href',LOCAL+'/')
+                          page.locator('#pair button.close').click()
+                          print(f'{w}: Chromium local-network permission restricted public pairing; explicit local fallback offered correctly')
+                      else:
+                          page.locator('#apply').click();expect(page.locator('#status')).to_contain_text('Sent to Buddy')
+                          assert bridge.poll({'session':s['session']})['layout']==sample
+                          print(f'{w}: actual public origin paired and applied to RC4 loopback bridge')
+                      bridge.close()
+                      assert not errors,errors
+                      page.close()
+                      print(f'PASS {w}x{h}: staged public editor artwork, import/export, local save and explicit pair flow')
+                  browser.close()
+          finally:bridge.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: room-studio-public-review
+          path: qa-screenshots/
+          if-no-files-found: error
