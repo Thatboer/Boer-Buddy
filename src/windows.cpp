@@ -649,10 +649,17 @@ void load(Settings& s) {
     HANDLE h =
         CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h != INVALID_HANDLE_VALUE) {
-        char buf[4096];
-        DWORD n = 0;
-        if (ReadFile(h, buf, sizeof(buf), &n, nullptr))
-            decode(s, std::string(buf, n));
+        LARGE_INTEGER size{};
+        // Read the complete bounded file, never a potentially valid prefix
+        // of an oversized/truncated settings document. FILE_SHARE_READ also
+        // prevents concurrent write/truncate while this handle is open.
+        if(GetFileSizeEx(h,&size)&&size.QuadPart>0&&
+            size.QuadPart<=static_cast<LONGLONG>(SettingsMaxBytes)){
+            std::string data(static_cast<size_t>(size.QuadPart),'\0');
+            DWORD n=0;
+            if(ReadFile(h,data.data(),static_cast<DWORD>(data.size()),&n,nullptr)&&n==data.size())
+                decode(s,data);
+        }
         CloseHandle(h);
     }
 }
@@ -660,17 +667,20 @@ bool save(const Settings& s) {
     auto path = settingsPath();
     if (path.empty())
         return false;
+    std::string data = encode(s);
+    if(data.empty()||data.size()>SettingsMaxBytes)return false;
     auto tmp = path + L".tmp";
     HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE)
         return false;
-    std::string data = encode(s);
-    if(data.size()>4096){CloseHandle(h);DeleteFileW(tmp.c_str());return false;}
-    DWORD n = 0;
-    bool ok = WriteFile(h, data.data(), data.size(), &n, nullptr) && n == data.size();
-    CloseHandle(h);
-    return ok &&
-           MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    DWORD n=0;
+    bool ok=WriteFile(h,data.data(),static_cast<DWORD>(data.size()),&n,nullptr)&&n==data.size();
+    if(!CloseHandle(h))ok=false;
+    // The previous file remains intact until the entire new document has
+    // been written and the existing atomic replacement succeeds.
+    if(ok&&MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return true;
+    DeleteFileW(tmp.c_str());
+    return false;
 }
 void join(const std::string&, const std::string&) {} // Windows retains network ownership
 bool chime(int percent) {

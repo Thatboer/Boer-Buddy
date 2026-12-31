@@ -1,10 +1,18 @@
 #pragma once
 #include <string>
 #include <cstdint>
+#include <cstddef>
 #include <array>
 #include <vector>
 #include "desk_decor.hpp"
 #include "room_editor.hpp"
+// Desktop settings include eight escaped Windows paths; keep their whole
+// serialized document bounded independently of the firmware NVS capacity.
+#ifdef ARDUINO
+inline constexpr std::size_t SettingsMaxBytes = 4096;
+#else
+inline constexpr std::size_t SettingsMaxBytes = 16 * 1024;
+#endif
 struct Settings {
     std::string server = "http://127.0.0.1:1234/v1", model = "", host = "http://127.0.0.1:8765", ssid;
     std::string panelKey, weatherCity;

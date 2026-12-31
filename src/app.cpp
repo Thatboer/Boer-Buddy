@@ -178,9 +178,12 @@ void go(Page p) {
     lastTouch = lv_tick_get();
 }
 string avatarName(int i) { return i==3 ? cfg.skinName : characters[std::clamp(i,0,11)]; }
-void save() {
-    if (!Device::save(cfg))
+bool save() {
+    if (!Device::save(cfg)) {
         ai.notify("Settings could not be saved");
+        return false;
+    }
+    return true;
 }
 void refresh() {
     dirty = true;
@@ -1533,7 +1536,14 @@ void roomEditor(){
         cfg.roomSlot=(cfg.roomSlot+1)%RoomEditor::slots;roomSelected=-1;roomMoving=false;roomUndoAvailable=false;save();refresh();
     },panel,nullptr,fg,14);
     button(root,526,68,132,46,cfg.customRoom?"Room active":"Preview only",[]{cfg.customRoom=!cfg.customRoom;save();refresh();},cfg.customRoom?accent:panel,nullptr,fg,14);
-    button(root,668,68,108,46,"Apply & exit",[]{cfg.customRoom=true;save();go(Desk);},soft,nullptr,fg,14);
+    button(root,668,68,108,46,"Apply & exit",[]{
+        const bool previouslyActive=cfg.customRoom;
+        cfg.customRoom=true;
+        if(save()){go(Desk);return;}
+        // Keep the draft, undo history and failure notice for an explicit retry.
+        // Do not claim that a preview is active when its settings were not saved.
+        cfg.customRoom=previouslyActive;refresh();
+    },soft,nullptr,fg,14);
     auto& room=activeRoom();
     // 800x280 room image is scaled to 560x196 with a touch overlay.
     Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);

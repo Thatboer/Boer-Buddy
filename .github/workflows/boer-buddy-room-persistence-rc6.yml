@@ -1,0 +1,75 @@
+name: BOER Buddy RC6 room persistence regression
+on:
+  push:
+    branches: [feature/buddy-room-save-rc6]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ab2dc2c3d2815f4b53dee8841d79fdda9a855829
+          path: baseline
+      - name: Install cross compiler and headless dependencies
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build libcurl4-openssl-dev
+      - name: Confirm original headless save failure
+        shell: bash
+        run: |
+          set -e
+          # Copy only the focused injected-failure fixture into the old app.
+          python - <<'PY'
+          from pathlib import Path
+          p=Path("baseline/tests/headless.cpp")
+          s=p.read_text().replace("bool down;", "bool down, failSettingsSave=false;",1)
+          s=s.replace('    ++saveCalls;\n    saved = encode(s);','    ++saveCalls;\n    if(failSettingsSave)return false;\n    saved = encode(s);',1)
+          s=s.replace('    click(722,91,"Desk");snap("Custom-Room");','    failSettingsSave=true;\n    click(722,91,"Room creator",false);\n    failSettingsSave=false;',1)
+          p.write_text(s)
+          PY
+          cmake -S baseline -B build-old-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-old-headless --target BoerAI --parallel 4
+          set +e
+          (cd build-old-headless && ./BoerAI > baseline-failure.log 2>&1)
+          status=$?
+          set -e
+          test "$status" -ne 0
+          grep 'FAIL expected Room creator at Desk' build-old-headless/baseline-failure.log
+      - name: Run complete candidate headless UI persistence tests
+        run: |
+          cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-headless --target BoerAI --parallel 4
+          ctest --test-dir build-headless -R '^ui$' --output-on-failure
+      - name: Build exact baseline and candidate Windows apps
+        run: |
+          cmake -S baseline -B build-old-win -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/baseline/tools/mingw.cmake" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-old-win --parallel 4
+          cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/tools/mingw.cmake" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-win --parallel 4
+          mkdir -p fixture-apps/base fixture-apps/fixed
+          cp build-old-win/BoerAI.exe fixture-apps/base/
+          cp build-win/BoerAI.exe fixture-apps/fixed/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: room-persistence-ci-fixtures
+          path: fixture-apps/
+          retention-days: 1
+  windows:
+    runs-on: windows-latest
+    needs: build
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: room-persistence-ci-fixtures
+          path: fixture-apps
+      - name: Reproduce old misleading exit then test new failure handling and full settings restart
+        run: python tests/windows_room_persistence_e2e.py --baseline fixture-apps/base/BoerAI.exe --candidate fixture-apps/fixed/BoerAI.exe

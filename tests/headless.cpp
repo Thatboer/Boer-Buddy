@@ -40,7 +40,7 @@ static_assert(!DesktopShell::validSize(77)&&DesktopShell::validSize(0)&&DesktopS
 using namespace std;
 namespace {
 int x, y, brightness, chimes=0, saveCalls=0;
-bool down;
+bool down, failSettingsSave=false;
 unsigned tick;
 uint16_t pixels[480][800], buf[800 * 32];
 string saved;
@@ -149,6 +149,13 @@ bool hasLabel(lv_obj_t* o,const string& value){
     if(lv_obj_check_type(o,&lv_label_class)&&value==lv_label_get_text(o))return true;
     for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)
         if(hasLabel(lv_obj_get_child(o,i),value))return true;
+    return false;
+}
+bool hasVisibleSettingsLabel(lv_obj_t* o,const string& value){
+    if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return false;
+    if(lv_obj_check_type(o,&lv_label_class)&&value==lv_label_get_text(o))return true;
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)
+        if(hasVisibleSettingsLabel(lv_obj_get_child(o,i),value))return true;
     return false;
 }
 bool hasLabelPrefix(lv_obj_t* o,const string& value){
@@ -379,7 +386,19 @@ void navTest() {
     click(725,369);click(300,369);check(decode(room,saved)&&room.rooms[1].count==0,"reset room");
     click(456,91);click(456,91);click(591,91);
     check(decode(room,saved)&&room.roomSlot==0&&room.customRoom,"activate custom room");
-    click(722,91,"Desk");snap("Custom-Room");
+    click(591,91);
+    check(decode(room,saved)&&!room.customRoom,"preview before failed Apply & exit");
+    const auto beforeFailedApply=saved;
+    failSettingsSave=true;
+    click(722,91,"Room creator",false);
+    check(saved==beforeFailedApply,"failed save preserves persisted settings");
+    check(hasVisibleSettingsLabel(lv_screen_active(),"Settings could not be saved"),"failed Apply & exit leaves notice visible");
+    check(hasVisibleSettingsLabel(lv_screen_active(),"Preview only"),"failed Apply preserves preview state");
+    failSettingsSave=false;
+    click(722,91,"Desk");
+    Settings appliedRoom;
+    check(decode(appliedRoom,saved)&&appliedRoom.customRoom&&appliedRoom.rooms==room.rooms,"retry applies original room without losing layouts");
+    snap("Custom-Room");
     click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");click(200,389,"Room creator");click(591,91);
     check(decode(room,saved)&&!room.customRoom&&room.rooms[0].count==2,"original presets restored without deleting layouts");
     click(44,90,"Desk & clock");
@@ -582,6 +601,7 @@ void load(Settings& s) {
 }
 bool save(const Settings& s) {
     ++saveCalls;
+    if(failSettingsSave)return false;
     saved = encode(s);
     return true;
 }
@@ -644,7 +664,35 @@ int main(int argc, char** argv) {
     saved=preservedRoomSettings;
     check(!applyRooms(roomApplied,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":0,\"rooms\":[[0,0,[0,-1,100,0,1]],[0,0],[0,0]]}")&&encodeRooms(roomApplied)==originalRooms,"reject unsafe web coordinates atomically");
     check(!applyRooms(roomApplied,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":0,\"rooms\":[[0,0],[0,0],[0,0]],\"panelKey\":\"no\"}")&&encodeRooms(roomApplied)==originalRooms,"reject extra settings from website");
-    check(encode(roomFull).size()<4096,"all 30 objects fit existing settings cap");
+    check(encode(roomFull).size()<4096,"all 30 objects alone still fit firmware decoder cap");
+    Settings fullSettings=roomFull, fullReload;
+    fullSettings.server="https://example.invalid/"+string(165,'a')+"/v1";
+    fullSettings.host="http://example.invalid/"+string(169,'b');
+    fullSettings.model=string(192,'x');fullSettings.ssid=string(32,'s');
+    fullSettings.weatherCity=string(64,'w');fullSettings.wakeWord=string(32,'a');
+    fullSettings.provider=string(32,'p');fullSettings.skinName=string(24,'M');
+    for(int i=0;i<8;i++){
+        fullSettings.deck[i]=12;fullSettings.deckLabels[i]=string(24,'l');fullSettings.deckColors[i]=7;
+        string path="C:\\";
+        for(int j=0;j<110;j++)path+="x\\";
+        path+=string(240-path.size()-4,char('a'+i))+".exe";
+        check(path.size()==240,"valid long fixture path");
+        fullSettings.deckApps[i]=path;
+    }
+    auto fullDocument=encode(fullSettings);
+    check(Net::validBase(fullSettings.server)&&Net::validBase(fullSettings.host)&&
+        fullDocument.size()>4096&&fullDocument.size()<SettingsMaxBytes,"valid desktop schema exceeds historical 4096 cap");
+    check(decode(fullReload,fullDocument)&&fullReload.rooms==fullSettings.rooms&&
+        fullReload.server==fullSettings.server&&fullReload.host==fullSettings.host&&
+        fullReload.model==fullSettings.model&&fullReload.ssid==fullSettings.ssid&&
+        fullReload.deckLabels==fullSettings.deckLabels,"full room and text document round trip");
+    // Windows alone loads local executable paths. Actual Windows UI fixture
+    // tests those paths; the Linux simulator must still discard launch actions.
+    check(fullReload.deck==array<int,8>{0,0,0,0,0,0,0,0},"simulator does not retain Windows launch actions");
+    check(!decode(fullReload,fullDocument+string(SettingsMaxBytes-fullDocument.size()+1,' '))&&
+        fullReload.rooms==fullSettings.rooms,"oversize rejected without mutating previous valid layout");
+    fullSettings.deckApps={};fullSettings.deck.fill(0);
+    check(encode(fullSettings).size()<4096,"same ASCII fixture without desktop paths fits legacy firmware decoder cap");
     Settings decorMigration;check(decode(decorMigration,"{\"deskDecor\":[90,-7,2,1,99]}")&&decorMigration.deskDecor==DeskDecor::Options{{3,0,2,1,3}},"out of range desk choices are clamped");
     check(decode(decorMigration,"{}")&&decorMigration.deskDecor==DeskDecor::Options{},"legacy settings default to original desk");
     Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=10;themeTest.roomStyle=4;themeTest.chimeVolume=35;
