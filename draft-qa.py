@@ -42,6 +42,8 @@ with sync_playwright() as p:
       expect(frame.locator("#wall")).to_have_value("1")
     assert not calls
     frame.locator("#connect").click()
+    if embedded:
+     page.evaluate("(y) => window.scrollBy(0,y-120)",page.locator("#roomStudioFrame").bounding_box()["y"])
     frame.locator("#token").fill(key)
     if mode=="unchecked":frame.locator("#readCurrent").uncheck()
     dialogs=[]
