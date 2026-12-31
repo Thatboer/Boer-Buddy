@@ -5,7 +5,7 @@
 const W=400,H=140;
 const rgb=c=>((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);
 const mix=(a,b,t)=>{t=Math.max(0,Math.min(256,t));const part=mask=>((((a&mask)*(256-t)+(b&mask)*t)>>>8)&mask);return part(0xff00ff)|part(0xff00)};
-function render(scene,work=new Uint16Array(W*H)){
+function render(scene,work=new Uint16Array(W*H),weather=0,time=0){
 function dot(x,y,c){if(x>=0&&x<W&&y>=0&&y<H)work[y*W+x]=rgb(c)}
 function box(x,y,w,h,c){const a=Math.max(0,x),b=Math.min(W,x+w);if(a>=b)return;const p=rgb(c);for(let j=Math.max(0,y);j<Math.min(y+h,H);j++)work.fill(p,j*W+a,j*W+b)}
 function line(x,y,u,v,t,c){const n=Math.max(Math.abs(x-u),Math.abs(y-v));for(let i=0;i<=n;i++)box(x+Math.trunc((u-x)*i/Math.max(n,1)),y+Math.trunc((v-y)*i/Math.max(n,1)),t,t,c)}
@@ -65,6 +65,10 @@ function glow(x,y,radius,color,alpha){for(let j=Math.max(0,y-radius);j<Math.min(
         }
     }
 
+windowWeather(scene,weather,time,(x,y,color,alpha)=>{
+ const p=work[y*W+x],behind=((p&63488)<<8)|((p&2016)<<5)|((p&31)<<3);
+ dot(x,y,mix(behind,color,alpha));
+});
 return work;
 }
 function rgba(pixels,out){for(let i=0;i<pixels.length;i++){const p=pixels[i],r=p>>11,g=(p>>5)&63,b=p&31,j=i*4;out[j]=(r<<3)|(r>>2);out[j+1]=(g<<2)|(g>>4);out[j+2]=(b<<3)|(b>>2);out[j+3]=255}return out}
@@ -72,6 +76,44 @@ const halfWidths=[30,27,15,23,12,15,12,20,31,30],heights=[36,38,35,38,38,39,32,3
 function bounds(o){const scale=150+o[4]*50,span=Math.trunc(halfWidths[o[0]]*scale/200)+3,h=Math.trunc(heights[o[0]]*scale/200)+3;return {left:o[1]-span,right:o[1]+span,top:o[2]-h,bottom:o[2]+3}}
 function hit(room,x,y){for(let i=room.length-1;i>=2;i--){const b=bounds(room[i]);if(x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom)return i-2}return -1}
 const presets=[{"name":"City - desk left","room":[0,1,[8,105,68,1,2],[7,318,64,0,1],[9,88,138,6,2],[1,86,119,1,2],[2,125,136,6,1],[0,310,136,0,2],[5,355,116,5,0],[4,42,118,2,0]]},{"name":"City - desk right","room":[5,0,[8,305,68,1,2],[7,85,66,6,1],[9,302,138,7,2],[0,82,136,5,2],[1,318,119,6,2],[2,278,136,0,1],[5,43,117,3,0],[4,365,118,2,0]]},{"name":"Woodland study","room":[2,2,[8,94,68,2,2],[7,325,65,3,1],[9,93,138,2,2],[3,49,121,7,1],[1,113,119,7,1],[2,138,137,2,0],[0,310,135,5,2],[4,264,120,2,1],[5,359,118,3,1]]},{"name":"Neon gaming den","room":[0,1,[8,100,65,1,2],[7,320,65,4,2],[9,306,138,0,2],[1,306,118,0,2],[2,269,137,4,1],[6,353,116,1,1],[6,257,118,1,0],[0,86,135,6,2],[5,42,116,4,0]]},{"name":"Coastal hideaway","room":[4,2,[8,92,67,1,2],[8,311,67,1,2],[9,314,138,1,2],[0,89,135,5,2],[4,138,118,2,0],[1,310,119,5,2],[2,263,136,1,1],[5,355,117,5,0]]},{"name":"Quiet reading nook","room":[3,3,[7,103,65,3,1],[8,306,67,5,2],[9,88,138,4,2],[3,53,121,7,2],[2,112,133,4,2],[5,143,114,3,1],[0,306,135,5,2],[4,355,118,2,0]]}];
-const api={render,rgba,bounds,hit,presets,W,H};
+// Same integer-only bounded weather geometry and frame clock as the device.
+const weatherNames=['Static','Rain','Snow','Fog','Storm','Clouds'];
+function weatherHash(v){v=(v^(v>>>16))>>>0;v=Math.imul(v,0x7feb352d)>>>0;v=(v^(v>>>15))>>>0;v=Math.imul(v,0x846ca68b)>>>0;return (v^(v>>>16))>>>0}
+function movingWeather(room,mode){return mode>0&&room.slice(2).some(o=>o[0]===8)}
+function windowWeather(room,mode,time,paint){
+ if(!movingWeather(room,mode))return;
+ time=time>>>0;
+ for(let i=2;i<room.length;i++){
+  const o=room[i],index=i-2;if(o[0]!==8)continue;
+  const scale=150+o[4]*50,X=a=>o[1]+Math.trunc(a*scale/200),Y=a=>o[2]+Math.trunc(a*scale/200);
+  const left=X(-27),right=X(27),top=Y(-33),bottom=Y(-3),w=right-left,h=bottom-top;
+  if(w<=0||h<=0)continue;
+  const point=(x,y,color,alpha)=>{
+   if(x<left||x>=right||y<top||y>=bottom||(x>=X(-2)&&x<X(2))||(y>=Y(-19)&&y<Y(-16)))return;
+   for(let j=i+1;j<room.length;j++){
+    const p=room[j],s=150+p[4]*50,hw=Math.ceil(halfWidths[p[0]]*s/200),hh=Math.ceil(heights[p[0]]*s/200),pad=p[0]===5?10:1;
+    if(x>=p[1]-hw-pad&&x<=p[1]+hw+pad&&y>=p[2]-hh-pad&&y<=p[2]+1+pad)return;
+   }
+   paint(x,y,color,alpha);
+  };
+  if(mode===3||mode===5){
+   for(let k=0;k<5;k++){
+    const hash=weatherHash(index*37+k+911),yy=top+((hash>>>8)%h);
+    const xx=left+((Math.floor(time/(mode===3?110:80))+hash%(w+18))%(w+18))-18;
+    for(let n=0;n<18;n++){const a=Math.trunc((mode===3?60:90)*(9-Math.abs(n-9))/9);point(xx+n,yy,0xe9f5ff,a);point(xx+n,yy+1,0xe9f5ff,Math.trunc(a/2))}
+   }
+  }else{
+   const rain=mode===1||mode===4,storm=mode===4,count=rain?(storm?27:19):17;
+   for(let k=0;k<count;k++){
+    const hash=weatherHash(index*101+k+313),speed=rain?(storm?85:55)+hash%35:10+hash%15;
+    const travel=(Math.floor(time*speed/1000)+(hash>>>9)%(h+8))>>>0;
+    const yy=top+travel%(h+8)-4,xx=left+weatherHash((hash^Math.imul(Math.floor(travel/(h+8)),0x9e3779b9))>>>0)%w;
+    if(rain){const len=storm?6:4;for(let n=0;n<len;n++)point(xx-Math.trunc(n/3),yy+n,0xe4f5ff,65+Math.trunc(n*95/len))}
+    else{const drift=(Math.floor(time/260)+hash%8)%8,x=xx+(drift<4?drift:7-drift);point(x,yy,0xf5fcff,180);if(hash%3===0)point(x+1,yy,0xecfaff,110)}
+   }
+  }
+ }
+}
+const api={render,rgba,bounds,hit,presets,weatherNames,movingWeather,W,H};
 if(typeof module!=='undefined')module.exports=api;else window.RoomArt=Object.freeze(api);
 })();
