@@ -91,7 +91,7 @@ jobs:
                       assert json.loads(Path(info.value.path()).read_text())==sample
                       # Public browser pair is explicit. Chromium LNA may deny until user permits.
                       s=bridge.start(sample)
-                      page.goto(base+'room-studio/#'+s['url'].split('#')[1])
+                      page.goto(base+'room-studio/?pair=1#'+s['url'].split('#')[1])
                       expect(page.locator('#pair')).to_be_visible()
                       assert '#' not in page.url
                       page.locator('#pairNow').click()
