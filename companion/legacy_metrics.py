@@ -14,6 +14,7 @@ import time
 import psutil
 
 CPU_INTERVAL = 0.12
+CPU_MAX_SAMPLE_AGE = 5.0
 RAM_INTERVAL = 0.2
 DISK_INTERVAL = 3.0
 
@@ -48,9 +49,16 @@ class LegacyMetrics:
             out = {}
             if "cpu" in missing:
                 now = time.monotonic()
-                # The first reading still needs a genuine measurement interval.
-                # Subsequent HTTP/USB requests reuse that interval across threads,
-                # and never pay the old 120 ms sleep on every poll.
+                # Never describe a minutes-old cumulative average as current
+                # utilization after the app resumes. Regular 1.5-second panel
+                # polls still use the shared interval with no extra waits.
+                if now - self._cpu_at > CPU_MAX_SAMPLE_AGE:
+                    self._cpu_times = psutil.cpu_times()
+                    self._cpu_at = time.monotonic()
+                    self._cpu = None
+                    now = self._cpu_at
+                # The first reading (including after a long gap) needs a
+                # genuine interval; subsequent requests do not each sleep.
                 if self._cpu is None:
                     wait = CPU_INTERVAL - (now - self._cpu_at)
                     if wait > 0:

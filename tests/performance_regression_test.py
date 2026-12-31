@@ -70,6 +70,18 @@ class PerformanceRegression(unittest.TestCase):
             self.assertEqual(disk.call_count,2)
             self.assertEqual(len(clock.waits),1)
 
+    def test_long_idle_gap_rewarms_fresh_cpu_delta(self):
+        clock=Clock()
+        cpu=Mock(side_effect=[Win(0,0,0,0,0),Win(10,0,90,0,0),
+                              Win(110,0,990,0,0),Win(190,0,1010,0,0)])
+        with patch.object(lm,"time",clock), patch.object(lm.psutil,"cpu_times",cpu):
+            metrics=lm.LegacyMetrics()
+            self.assertEqual(metrics.sample({"cpu"}),{"cpu":10})
+            clock.now += 60
+            self.assertEqual(metrics.sample({"cpu"}),{"cpu":80})
+            self.assertEqual(cpu.call_count,4)
+            self.assertEqual(len(clock.waits),2)
+
     def test_native_partial_only_samples_missing(self):
         service=Service(Media())
         service.native_metrics=SimpleNamespace(sample=lambda:{"cpu":19,"memory":39,"pc_activity":"active"})

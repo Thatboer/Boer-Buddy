@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, System};
+const MAX_CPU_SAMPLE_AGE: Duration = Duration::from_secs(5);
 pub struct NativeMonitor {
     sys: System,
     last_cpu: Instant,
@@ -92,12 +93,18 @@ impl NativeMonitor {
         self.disk = volume_usage(&self.home);
     }
     fn update(&mut self) {
-        if self.last_cpu.elapsed() >= MINIMUM_CPU_UPDATE_INTERVAL {
+        let elapsed = self.last_cpu.elapsed();
+        if elapsed >= MINIMUM_CPU_UPDATE_INTERVAL {
             self.sys.refresh_cpu_usage();
             self.sys.refresh_memory();
             self.last_cpu = Instant::now();
-            self.has_sample = true;
-            self.cpu = self.sys.global_cpu_usage().clamp(0.0, 100.0).round() as u64;
+            // Discard an average spanning a long idle/resume gap. The packaged
+            // companion supplies a fresh bounded fallback until this native
+            // delta has warmed again; no background sampling is needed.
+            self.has_sample = elapsed <= MAX_CPU_SAMPLE_AGE;
+            if self.has_sample {
+                self.cpu = self.sys.global_cpu_usage().clamp(0.0, 100.0).round() as u64;
+            }
         }
         self.memory = percentage(
             self.sys
@@ -172,6 +179,17 @@ impl Backend for NativeMonitor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn long_idle_gap_never_reports_stale_cpu() {
+        let mut monitor = NativeMonitor::new();
+        monitor.last_cpu = Instant::now() - Duration::from_secs(6);
+        monitor.has_sample = true;
+        monitor.cpu = 42;
+        assert!(monitor.metrics()["cpu"].is_null());
+        assert!(monitor.metrics()["memory"].as_u64().is_some());
+        std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL + Duration::from_millis(10));
+        assert!(monitor.metrics()["cpu"].as_u64().is_some_and(|v| v<=100));
+    }
     #[test]
     fn only_home_volume_and_invalid_path() {
         let current = std::env::current_dir().unwrap();

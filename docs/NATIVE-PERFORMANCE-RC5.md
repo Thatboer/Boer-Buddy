@@ -18,7 +18,10 @@ isolated performance candidate, not a production release or a full Rust rewrite.
   no fabricated zero/instant answer is substituted for an unready native delta.
 - Legacy fallback measures CPU from shared aggregate counters once per 120 ms
   interval rather than blocking every request; RAM refresh is 200 ms and disk
-  refresh is 3 s (same scale as the native monitor). No background polling.
+  refresh is 3 s (same scale as the native monitor). Both native and legacy
+  CPU delta samplers rewarm after gaps longer than 5 s, avoiding a misleading
+  long-idle average. The first request after an idle gap pays only one fresh
+  interval. No background polling.
 - Windows explicit awareness requests reuse successful basename lookups only
   within a single snapshot and use the verified packaged Rust basename
   lookup when available. It uses the same already-discovered PID with limited
@@ -59,3 +62,45 @@ No provider account, screen capture, live media action, microphone, physical
 USB, cloud inference, or actual user private activity is part of this
 benchmark. Native media actions remain unchanged. Physical CrowPanel,
 real user Windows performance and final publisher trust remain release gates.
+
+## Initial measured results
+
+These are measurements of the initial optimized candidate `86bf9439e002403d5ac9fd6e951a7d88b7854a42`
+in [CI run 52980642968](https://github.com/Thatboer/Boer-Buddy/actions/runs/52980642968).
+The later 5-second freshness bound does not intentionally change the regular
+polling workload; rerun the same comparison when evaluating the follow-up.
+
+| Linux CI workload | Exact RC5 | Candidate |
+|---|---:|---:|
+| Legacy full status median | 121.620 ms | 0.531 ms |
+| Legacy overview median | 121.695 ms | 0.590 ms |
+| Legacy 25 requests, 4 concurrent threads | 3020.014 ms | 11.821 ms |
+| Native warmed full status median | 0.558 ms | 0.552 ms |
+| Native readiness from spawn | 306.888 ms | 102.201 ms |
+| Native first status **after readiness** | 1.261 ms | 112.733 ms |
+| Approximate combined native cold (ready + first) | 308.149 ms | 214.934 ms |
+| Legacy idle process RSS | 32.652 MiB | 32.770 MiB |
+| Native idle process RSS | 33.293 MiB | 33.305 MiB |
+| Idle CPU (all four source-process cases) | 0% | 0% |
+| Rust wire writes, 1,000 JSON replies | 14,005 | 3,001 |
+| Rust wire writes, 128 artwork replies | 37,888 | 6,400 |
+| 1 MiB synthetic line-noise scan median | 24.978 ms | 0.312 ms |
+| Synthetic loopback GET median | 286.304 µs | 283.791 µs |
+| Synthetic loopback POST median | 325.553 µs | 311.306 µs |
+| Synthetic loopback artwork median | 450.558 µs | 428.099 µs |
+| Worker CPU time for each 664-request workload | 0.120 s | 0.080 s |
+| Worker RSS | 2.426 MiB | 2.410 MiB |
+
+Source service fixture timings are not guarantees on Jesse's PC. Native
+steady-state status and memory are effectively unchanged. A first-use CPU
+interval is moved from launch to the first cold status when necessary; the
+combined cold interval is shorter but the first status after readiness is
+not. On the local test host the worker's binary-artwork median was slightly
+worse despite a lower p95 and fewer writes. The in-memory writer benchmark
+counts Write calls, not OS syscalls, and the additional frame copy can cost
+CPU even with fewer serial API calls. No real UART benchmark is claimed.
+
+A separate local experiment avoiding allocation of a full Rust JSON Value
+tree showed approximately 1 ms saved per synthetic 65 KiB request. It was
+deliberately not included: at physical serial speed the gain is small and
+existing malformed JSON semantics are more valuable than that optimization.
