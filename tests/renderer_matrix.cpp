@@ -493,6 +493,21 @@ void roomCreatorMatrix(){
         c.require(partial==render(cfg,2900,Mood::Idle,c),"preset animation agrees with full render");
         ppm(root/"evidence"/("room-preset-"+val(i)+".ppm"),custom);
     }
+    // Real LVGL descriptor and dirty region tests for native animated windows,
+    // including a far-right low pane outside the old avatar-only bounds.
+    for(int mode=1;mode<RoomEditor::weatherModes;mode++){
+        Case c("room-window-weather",RoomEditor::weatherNames[mode]);
+        RoomEditor::Layout l;l.count=2;l.items[0]={8,50,75,1,2};l.items[1]={8,350,138,5,2};
+        Scene::setCustomRoom(true,l);auto still=render(cfg,1000,Mood::Idle,c);
+        l.weather=mode;Scene::setCustomRoom(true,l);auto wet=render(cfg,1000,Mood::Idle,c);
+        c.require(diff(still,wet,0,0,180,220)>0&&diff(still,wet,620,170,800,280)>0,"both windows show weather");
+        auto next=animate(1700,Mood::Idle,Scene::render(1000,Mood::Idle,cfg.hour,cfg.minute,cfg.clock),c);
+        c.require(next==render(cfg,1700,Mood::Idle,c),"window weather incremental equals full render");
+        c.require(diff(wet,next,0,0,180,220)>0&&diff(wet,next,620,170,800,280)>0,"particles advance in both panes");
+        c.require(diff(still,wet,0,0,800,280)==diff(still,wet,0,0,180,220)+diff(still,wet,620,170,800,280),"weather does not overwrite other room pixels");
+        ppm(root/"evidence"/("room-window-weather-"+val(mode)+".ppm"),wet);
+        l.weather=0;Scene::setCustomRoom(true,l);c.require(render(cfg,1000,Mood::Idle,c)==still,"switching off returns exact original room");
+    }
     Case c("room-creator","decorated-studio");
     RoomEditor::Layout l;l.wall=4;l.floor=2;l.count=8;
     l.items[0]={8,75,55,1,2};l.items[1]={7,330,51,0,1};

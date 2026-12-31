@@ -1,5 +1,5 @@
 # Room creator (RC4 candidate)
-Open Settings → Display → Desk & clock → Room creator. This is a full custom background separate from the familiar presets. The original preset rooms, weather and desk details are preserved when Custom is off. On a custom room Buddy stays visible in front; the static interior does not receive animated weather.
+Open Settings → Display → Desk & clock → Room creator. This is a full custom background separate from the familiar presets. The original preset rooms, weather and desk details are preserved when Custom is off. On a custom room Buddy stays visible in front; choose optional animated window weather (Static, Rain, Snow, Fog, Storm or Clouds).
 - Three saved room layouts, ten independently placed furniture objects each.
 - Catalog: bed, desktop PC, chair, bookshelf, plant, floor lamp, speaker, poster, window, rug.
 - Add a type using the catalog arrows. Tap an object or drag it directly while retaining the grab offset. Use Sel to cycle all objects (including covered ones). Move then tap is still available as an accessible fallback; size/color change only the selected object. Up raises the layer one step. Delete removes one selected object.
@@ -15,3 +15,5 @@ Open Settings → Display → Desk & clock → Room creator. This is a full cust
 RC7 keeps Undo scoped to the exact edited room and layout; a newer web-applied layout cannot be overwritten by obsolete local Undo. Tap-to-move aligns the visible sprite center, including rugs, and clamps the object to the supported room area. Repeated Room Creator desktop shortcuts leave the current selection, preset preview and Undo intact.
 
 If Apply & exit cannot persist the complete settings document, RC7 remains in the editor, keeps the draft and Undo, and displays a save failure; the previous file remains intact. Resolve the write problem and retry Apply.
+
+- Animated window weather is independent per room, defaults to Static, and is applied only inside furniture windows. Existing window paint, foreground furniture, other rooms and original preset-room weather are preserved. A room without windows stays visually static. Native preview and browser animate the same integer RGB565 effects without a new device framebuffer. The room-only wire format accepts v1 or v2 (v2 adds exactly roomWeather: [0..5,0..5,0..5]); existing settings retain v1 geometry plus an optional weather field. An older connected PC editor can still edit static rooms; the bridge refuses v1 downgrade of weather-enabled layouts.

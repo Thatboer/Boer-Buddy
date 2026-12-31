@@ -438,6 +438,16 @@ void navTest() {
     click(110,369);check(decode(room,saved)&&room.rooms==roomBefore,"cancel leaves all rooms intact");
     click(725,369);click(680,170);click(580,369);
     check(decode(room,saved)&&room.rooms[1]==RoomEditor::preset(1)&&room.rooms[0]==roomBefore[0]&&room.rooms[2]==roomBefore[2],"preset replaces only selected room");
+    click(680,333);check(decode(room,saved)&&room.rooms[1].weather==1&&room.rooms[0].weather==0,"native window rain setting persists only selected slot");
+    click(680,333);check(decode(room,saved)&&room.rooms[1].weather==2,"native snow setting persists");
+    snap("Room-Weather-Snow");
+    click(616,369);check(decode(room,saved)&&room.rooms[1].weather==1,"weather undo restores rain");
+    // Restore the preset's original state via the real web response then
+    // reselect it so the normal one-edit preset undo can still be tested.
+    Settings clearWeather=room;clearWeather.rooms=roomBefore;
+    App::roomFixtureApply(encodeRooms(clearWeather));run(120);
+    click(725,369);click(680,170);click(580,369);
+
     click(616,369);check(decode(room,saved)&&room.rooms==roomBefore,"preset undo restores previous layout");
     click(725,369);click(680,170);click(580,369); // City right has a large rug at index two
     click(425,369);click(425,369);click(425,369); // select rug
@@ -731,6 +741,13 @@ int main(int argc, char** argv) {
     Settings roomApplied;roomApplied.model="unchanged";
     check(applyRooms(roomApplied,encodeRooms(roomFull))&&roomApplied.rooms==roomFull.rooms&&roomApplied.roomSlot==2&&roomApplied.customRoom&&roomApplied.model=="unchanged","strict web room-only round trip");
     const auto originalRooms=encodeRooms(roomApplied);
+    Settings weatherRooms=roomApplied,weatherLoaded;
+    weatherRooms.rooms[0].weather=2;weatherRooms.rooms[1].weather=5;
+    check(applyRooms(weatherLoaded,encodeRooms(weatherRooms))&&weatherLoaded.rooms==weatherRooms.rooms,"v2 room weather round trip");
+    check(decode(weatherLoaded,encode(weatherRooms))&&weatherLoaded.rooms==weatherRooms.rooms,"weather persists with rollback-safe v1 settings geometry");
+    check(!applyRooms(weatherLoaded,R"({"roomSchema":2,"customRoom":true,"roomSlot":0,"rooms":[[0,0],[0,0],[0,0]],"roomWeather":[0,6,0]})"),"reject invalid weather without modifying room");
+    check(applyRooms(weatherLoaded,originalRooms)&&weatherLoaded.rooms==roomApplied.rooms,"legacy v1 room import has static default");
+
     auto preservedRoomSettings=saved;
     Assistant roomRelay;roomRelay.cfg.model="unchanged";
     roomRelay.roomRequestId=77;roomRelay.roomPending=true;roomRelay.roomDeadline=lv_tick_get()+60000;

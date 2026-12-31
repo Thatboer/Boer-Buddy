@@ -59,7 +59,7 @@ uint32_t roomDragPaint=0;
 RoomEditor::Layout roomDragExpected{},roomDragOriginal{};
 int roomDragSlot=-1;
 void finishRoomDrag(bool repaint);
-Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr;
+Obj gallery=nullptr,volumeSlider=nullptr,weatherList=nullptr,roomWeatherArt=nullptr;
 Obj dialTicks[64]{};bool dialHeld=false;int dialStartX=0,dialSteps=0,dialPhase=0,weatherScroll=0;
 Obj focusProgress=nullptr,focusDial=nullptr,focusMinutes=nullptr,focusStatus=nullptr;
 #ifndef ARDUINO
@@ -1505,11 +1505,12 @@ void roomEditor(){
     if(roomPresetOpen){
         button(root,22,67,48,48,"",[]{roomPresetOpen=false;refresh();},panel,Icon::back);
         label(root,86,76,370,"Room layouts",24);
-        auto candidate=RoomEditor::preset(roomPresetPick);
+        auto candidate=RoomEditor::preset(roomPresetPick);candidate.weather=activeRoom().weather;
         Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
         Scene::setCustomRoom(true,candidate);
         auto canvas=rect(root,24,122,560,196,0x1e1830,0);
-        auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(0,Mood::Idle,12,0,false));
+        auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(lv_tick_get(),Mood::Idle,12,0,false));
+        if(RoomEditor::movingWeather(candidate))roomWeatherArt=image;
         lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
         for(int i=0;i<RoomEditor::presetCount;i++)
             button(root,594,122+i*33,182,30,RoomEditor::presetNames[i],[i]{roomPresetPick=i;refresh();},roomPresetPick==i?accent:panel,nullptr,fg,14);
@@ -1520,7 +1521,7 @@ void roomEditor(){
             roomPresetOpen=false;roomSelected=-1;roomMoving=false;refresh();
         },panel);
         button(root,404,348,372,40,"Replace Room "+to_string(cfg.roomSlot+1),[]{
-            auto next=RoomEditor::preset(roomPresetPick);
+            auto next=RoomEditor::preset(roomPresetPick);next.weather=activeRoom().weather;
             if(activeRoom()!=next){roomChange();activeRoom()=next;roomSave();}
             roomPresetOpen=false;roomSelected=-1;roomMoving=false;refresh();
         },accent);
@@ -1548,7 +1549,8 @@ void roomEditor(){
     Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
     Scene::setCustomRoom(true,room);
     auto canvas=rect(root,24,122,560,196,0x1e1830,0);
-    auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(0,Mood::Idle,12,0,false));
+    auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(lv_tick_get(),Mood::Idle,12,0,false));
+    if(RoomEditor::movingWeather(room))roomWeatherArt=image;
     lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
     lv_obj_clear_flag(image,LV_OBJ_FLAG_CLICKABLE);
     if(roomSelected>=room.count)roomSelected=-1;
@@ -1593,7 +1595,7 @@ void roomEditor(){
         uint32_t now=lv_tick_get();
         if(!roomDragPaint||now-roomDragPaint>=34u){
             Scene::setCustomRoom(true,room);
-            const auto* scene=Scene::render(0,Mood::Idle,12,0,false);
+            const auto* scene=Scene::render(now,Mood::Idle,12,0,false);
             if(scene){lv_image_cache_drop(scene);lv_image_set_src(image,scene);}
             lv_obj_invalidate(image);selection();roomDragPaint=now;
         }
@@ -1620,7 +1622,11 @@ void roomEditor(){
     button(root,594,284,182,34,string("Floor: ")+RoomEditor::floors[room.floor],[]{roomChange();activeRoom().floor=(activeRoom().floor+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
     auto selected=roomSelected>=0;
     string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - drag to move, or tap Next":room.count?"Tap furniture to select, then drag or edit":"Choose furniture from the catalog, then tap Add";
-    label(root,24,323,752,status,14,roomMoving?0xf0cc87:dim);
+    label(root,24,323,560,status,14,roomMoving?0xf0cc87:dim);
+    button(root,594,320,182,27,string("Window: ")+RoomEditor::weatherNames[room.weather],[]{
+        roomChange();auto& r=activeRoom();r.weather=(r.weather+1)%RoomEditor::weatherModes;roomSave();
+        if(r.weather&&!RoomEditor::movingWeather(r))ai.notify("Add a Window to see weather");
+    },room.weather?soft:panel,nullptr,fg,14);
     const int y=348,h=40;
     auto change=[selected](int action){
         if(!selected||roomSelected<0||roomSelected>=activeRoom().count||(action==2&&roomSelected+1>=activeRoom().count))return;
@@ -1823,7 +1829,7 @@ void draw() {
     if(gallery&&current==Appearance) avatarScroll=lv_obj_get_scroll_y(gallery);
     if(weatherList&&current==RoomStyle)weatherScroll=lv_obj_get_scroll_y(weatherList);
     root = reset();
-    gallery=volumeSlider=weatherList=nullptr;
+    gallery=volumeSlider=weatherList=roomWeatherArt=nullptr;
     focusProgress=focusDial=focusMinutes=focusStatus=nullptr;dialHeld=false;
     deskClockHour=deskClockMinute=deskClockShadow=deskDateShadow=deskContextLabel=nullptr;
     dirty = false;
@@ -2099,6 +2105,9 @@ void tick() {
         Scene::avatar(now, sceneMood());
         lv_obj_invalidate(mini);
         lastFrame = now;
+    }
+    if(roomWeatherArt&&!roomDragActive&&now-lastFrame>=100u){
+        Scene::animate(roomWeatherArt,now,Mood::Idle,true);lastFrame=now;
     }
     if (art && now - lastFrame >= 50) {
         Scene::animate(art, now, sceneMood());
