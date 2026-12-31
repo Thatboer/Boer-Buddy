@@ -1,0 +1,56 @@
+name: BOER Buddy awareness reliability
+on:
+  push:
+    branches: [feature/buddy-awareness-rc3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  companion:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install companion test dependencies
+        run: python -m pip install -r companion/requirements.txt
+      - name: Windows media dependencies
+        if: runner.os == 'Windows'
+        run: python -m pip install winrt-Windows.Media.Control winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media winrt-Windows.Media.Interop winrt-Windows.Storage.Streams "pycaw>=20240210"
+      - name: Run local-only awareness, review, relay and privacy checks
+        shell: python
+        run: |
+          import subprocess,sys
+          for path in ["tests/pc_awareness_test.py","tests/screen_awareness_test.py","tests/pc_regression_matrix.py","tests/usb_link_test.py","tests/integrations_test.py"]:
+              subprocess.run([sys.executable,path],check=True)
+      - name: Test actual Windows window enumeration and synthetic screen capture
+        if: runner.os == 'Windows'
+        run: python tests/windows_awareness_live_test.py
+
+  simulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build libcurl4-openssl-dev python3-psutil
+      - name: Compile real app and run UI/transport fixtures
+        run: |
+          cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-headless --parallel 4
+          ctest --test-dir build-headless --output-on-failure
+          python3 tests/fixture.py --test ./build-headless/BoerAI
+          python3 tests/bridge_test.py ./build-headless/BoerAI
+          g++ -std=c++17 -DARDUINO -Itests/usb_stubs -Iinclude tests/usb_transport_test.cpp src/transport.cpp -o /tmp/boer-usb-transport
+          /tmp/boer-usb-transport
+      - name: Compile the Windows-specific app entry point
+        run: |
+          cmake -S . -B build-preview -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-preview --parallel 4
+          file build-preview/BoerAI.exe | grep 'PE32+'

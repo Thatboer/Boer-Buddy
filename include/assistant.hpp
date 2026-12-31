@@ -22,6 +22,8 @@ struct Assistant {
     std::array<bool,8> managedApps{};
     bool screenPending=false;unsigned screenExpiry=0,screenRequestId=0x40000000u;
     std::string screenHandle,screenPreviewData,screenAnswer,screenIssue;
+    std::string screenQuestionDraft,screenTarget="primary",screenCapturedTarget;
+    bool openScreen=false;
     void screenCapture();void screenAsk(const std::string&);void screenDiscard();
     std::string voiceIssue="Checking microphone",sttEngine,ttsEngine,voicePackIssue;
     bool skinSyncPending=false;

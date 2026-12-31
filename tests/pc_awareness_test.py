@@ -56,6 +56,34 @@ class AwarenessTests(TestCase):
     def test_metadata_is_bounded_and_controls_removed(self):
         self.assertEqual(awareness.safe_text("ABC\n\x00def"),"ABC def")
         self.assertEqual(len(awareness.safe_text("a"*1000)),120)
+    def test_window_display_metadata_and_background(self):
+        rows=[dict(self.rows[0],display=1),dict(self.rows[1],display=2,minimized=True),dict(self.rows[2],display=2)]
+        self.assertIn("Display 2: Minecraft Java, Spotify",awareness.windows_answer(rows,"apps"))
+        self.assertNotIn("BOER Buddy",awareness.windows_answer(rows,"background"))
+        self.assertIn("All detected game windows are minimized",awareness.windows_answer(rows,"game"))
+        self.assertIn("Display 1.",awareness.windows_answer(rows,"foreground"))
+
+    def test_display_facts_no_capture(self):
+        rows=[{"number":1,"width":1920,"height":1080,"primary":True},{"number":2,"width":2560,"height":1440,"primary":False}]
+        with patch.object(awareness,"connected_displays",return_value=rows), patch.object(self.service.screen,"handle",side_effect=AssertionError("screen route forbidden")):
+            answer=self.service.handle("POST","/pc/awareness",{"intent":"displays"})["answer"]
+        self.assertIn("Connected displays: 2",answer)
+        self.assertIn("2560 x 1440",answer)
+
+    def test_empty_windows_session_does_not_hide_vlc(self):
+        async def no_sessions():return []
+        self.service.media.port=8778
+        self.service.media.status=Mock(return_value={"track":"VLC tune","playing":True})
+        with patch.object(awareness.sys,"platform","win32"),patch.object(awareness,"windows_media_facts",no_sessions):
+            self.assertEqual(awareness.media_answer(awareness.get_media_facts(self.service)),"Currently playing: VLC tune.")
+
+    def test_playing_without_track_is_not_mistaken_for_pause(self):
+        self.assertIn("active media",awareness.media_answer([{"track":"","playing":True}]))
+
+    def test_multiple_paused_sessions_are_not_guessed(self):
+        answer=awareness.media_answer([{"track":"One","playing":False},{"track":"Two","playing":False}])
+        self.assertIn("One; Two",answer)
+
     def test_system_usage(self):
         self.service.metrics=Mock(return_value={"cpu":17,"memory":23,"disk":44,"pc_activity":"active"})
         with patch.object(awareness.psutil,"sensors_battery",return_value=None):

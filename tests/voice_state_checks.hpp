@@ -76,6 +76,23 @@ void voiceStateChecks(Check check) {
     check(::PcAwareness::intent("What am I doing right now?")=="overview","natural PC overview");
     check(::PcAwareness::intent("How much RAM am I using?")=="system","natural system question");
     check(::PcAwareness::intent("What song should I listen to?").empty(),"recommendations remain AI questions");
+    check(::PcAwareness::intent("What’s open?")=="apps","smart apostrophe app intent");
+    check(::PcAwareness::intent("Who sings this song?")=="media","current song artist intent");
+    check(::PcAwareness::intent("Is Spotify open?")=="apps","named app availability");
+    check(::PcAwareness::intent("Am I playing a game?")=="game","current gameplay intent");
+    check(::PcAwareness::intent("What app is this?")=="foreground","current app intent");
+    check(::PcAwareness::intent("What’s on my screen?")=="screen","visual query enters review");
+    check(::PcAwareness::intent("What is my screen resolution?")=="displays","monitor facts without pixels");
+    check(::PcAwareness::intent("What game has the best story?").empty(),"game advice is not a PC fact");
+    check(::PcAwareness::intent("How do I share my screen?").empty(),"screen advice remains ordinary chat");
+    check(::PcAwareness::intent("Turn off my screen").empty(),"screen controls are not visual requests");
+    Assistant screen;screen.cfg.provider="ChatGPT";screen.cfg.demo=false;
+    screen.ask("What’s on my screen?");
+    check(screen.chat().size()==2&&screen.chat().back().localOnly&&!screen.screenPending&&!screen.busy,
+          "visual ask does not capture or send to cloud");
+    check(Net::prompt("test",screen.chat()).find("my screen")==std::string::npos,
+          "review guidance and visual question are excluded from AI history");
+
     Assistant facts;facts.cfg.demo=false;facts.cfg.provider="ChatGPT";facts.pcIntent="media";
     facts.pcAskPending=facts.busy=true;facts.chat().push_back({true,"What am I listening to?",true});
     facts.chat().push_back({false,"",true});

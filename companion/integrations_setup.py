@@ -482,7 +482,7 @@ class Manager:
         f = self.pages["screen"]
         self.title(f, "Screen awareness")
         self.text(f, "Off by default. Explicit captures require review and approval in Buddy. Only a locally hosted vision model may process the image.")
-        from screen_awareness import load_config, save_config
+        from screen_awareness import load_config, save_config, local_vision_status
         try: cfg=load_config()
         except Exception: cfg={}
         enabled=self.tk.BooleanVar(value=bool(cfg.get("enabled",False)))
@@ -492,14 +492,125 @@ class Manager:
         for label,var in (("Local API base",base),("Vision model",model)):
             r=self.row(f);self.ttk.Label(r,text=label,width=18).pack(side="left")
             self.ttk.Entry(r,textvariable=var,width=48).pack(side="left")
-        status=self.status_line(f,"Screen awareness enabled." if enabled.get() else "Screen awareness disabled.")
+        status=self.status_line(f,"Screen awareness configured; test local model below." if enabled.get() else "Screen awareness disabled.")
         def save():
             try:
                 save_config(enabled.get(),base.get().strip(),model.get().strip())
-                status.set("Settings saved. Capture still requires review." if enabled.get() else "Screen awareness disabled.")
+                status.set("Settings saved. Test your model below; capture still requires review." if enabled.get() else "Screen awareness disabled.")
             except ValueError as exc: status.set(str(exc))
             except Exception: status.set("Could not save screen settings.")
         r=self.row(f);self.btn(r,"Save screen settings",save)
+        def test():
+            endpoint,model_id=base.get().strip(),model.get().strip()
+            self.task("screen-check","Checking local model list (no screenshot)…",
+                      lambda: local_vision_status(endpoint,model_id),status)
+        self.btn(r,"Test local model",test)
+        self.text(f,"In Buddy, ask a screen question or open Chat > Screen. Choose Primary, Active (focused window's monitor), or All; capture and review before sending.")
+        self.text(f,"The panel's small review sends only its preview pixels. For fine text, review the exact higher-detail image locally here.")
+        target=self.tk.StringVar(value="Primary")
+        row=self.row(f)
+        self.ttk.Combobox(row,textvariable=target,values=("Primary","Active","All"),state="readonly",width=12).pack(side="left")
+        self.btn(row,"Detailed review (3-sec capture)",lambda:self.detailed_screen_review(target.get().lower(),status))
+
+    def detailed_screen_review(self,target,status):
+        """Explicit, one-time reviewed desktop capture; no temporary files."""
+        from screen_awareness import DetailedReview, ScreenError, EXPIRES_IN, load_config
+        from io import BytesIO
+        from PIL import Image, ImageTk
+        if "screen-detail" in self.jobs or "screen-detail-answer" in self.jobs:
+            return
+        if not load_config()["enabled"]:
+            status.set("Enable and save Screen awareness before capturing.")
+            return
+        if target not in ("primary","active","all"):
+            return
+        self.jobs.add("screen-detail")
+        review=DetailedReview()
+        status.set("Capturing the selected display in 3 seconds. Switch to the app you want to review.")
+        self.root.withdraw()
+        def begin():
+            if self.closing:
+                self.jobs.discard("screen-detail")
+                review.clear()
+                return
+            try:
+                review.capture(target)
+                with Image.open(BytesIO(review.preview())) as source:
+                    source.load()
+                    image=source.copy()
+            except ScreenError as exc:
+                self.jobs.discard("screen-detail");review.clear();self.root.deiconify();status.set(str(exc));return
+            except Exception:
+                self.jobs.discard("screen-detail");review.clear();self.root.deiconify();status.set("Detailed capture failed. Check the Windows desktop.");return
+            self.root.deiconify()
+            window=self.tk.Toplevel(self.root)
+            window.title("Review exact screen image • local only")
+            window.geometry("1050x720")
+            window.minsize(650,500)
+            window.transient(self.root)
+            self.text(window,"Selected display: "+target.capitalize()+". Scroll to review the exact image at native size. Nothing is sent until you approve; expires in 60 seconds.")
+            frame=self.ttk.Frame(window);frame.pack(fill="both",expand=True)
+            canvas=self.tk.Canvas(frame,background="#151021")
+            sx=self.ttk.Scrollbar(frame,orient="horizontal",command=canvas.xview)
+            sy=self.ttk.Scrollbar(frame,orient="vertical",command=canvas.yview)
+            canvas.configure(xscrollcommand=sx.set,yscrollcommand=sy.set)
+            canvas.grid(row=0,column=0,sticky="nsew");sy.grid(row=0,column=1,sticky="ns");sx.grid(row=1,column=0,sticky="ew")
+            frame.columnconfigure(0,weight=1);frame.rowconfigure(0,weight=1)
+            photo=ImageTk.PhotoImage(image,master=window)
+            canvas.photo=photo
+            canvas.create_image(0,0,image=photo,anchor="nw")
+            canvas.configure(scrollregion=(0,0,image.width,image.height))
+            image.close()
+            question=self.tk.StringVar(value="What is on my screen? Help me understand it.")
+            entry=self.ttk.Entry(window,textvariable=question);entry.pack(fill="x",padx=10,pady=6)
+            confirmed=self.tk.BooleanVar(value=False)
+            self.ttk.Checkbutton(window,text="I reviewed this exact image and approve sending it to my local model",variable=confirmed).pack(anchor="w",padx=10,pady=4)
+            result=self.tk.StringVar(value="Preview ready. No image sent.")
+            self.ttk.Label(window,textvariable=result,wraplength=950).pack(fill="x",padx=10,pady=4)
+            active={"value":True,"sent":False}
+            def close():
+                if active["value"]:
+                    active["value"]=False
+                    self.jobs.discard("screen-detail")
+                    review.clear()
+                    canvas.delete("all")
+                    canvas.photo=None
+                    window.destroy()
+            def expire():
+                if active["value"] and not active["sent"]:
+                    close()
+                    status.set("Detailed preview expired; capture again.")
+            def send():
+                if active["sent"]:
+                    return
+                q=question.get().strip()
+                if not q or len(q)>1500 or not confirmed.get():
+                    result.set("Enter a question and explicitly approve the reviewed image.")
+                    return
+                active["sent"]=True
+                # Remove the preview from the GUI immediately. DetailedReview
+                # consumes the JPEG before its one local model request.
+                canvas.delete("all");canvas.photo=None
+                entry.configure(state="disabled")
+                result.set("Asking your local model…")
+                status.set("Reviewed image submitted to the configured local model.")
+                def task():
+                    try:
+                        return review.ask(q,True)
+                    except ScreenError as exc:
+                        return str(exc)
+                    finally:
+                        review.clear()
+                self.task("screen-detail-answer","Asking your local model…",task,result,lambda _ok:status.set("Detailed request finished; the preview was discarded."))
+            controls=self.ttk.Frame(window);controls.pack(fill="x",padx=10,pady=6)
+            self.btn(controls,"Send reviewed image",send)
+            self.btn(controls,"Discard / close",close)
+            window.protocol("WM_DELETE_WINDOW",close)
+            window.after(EXPIRES_IN*1000,expire)
+            window.lift()
+            status.set("Detailed review opened. The local model has not received an image.")
+        self.root.after(3000,begin)
+
 
     def build_voice(self):
         from local_voice import STT, TTS, LocalSpeech, load_selection, save_selection, install, estimated_download, tts_available

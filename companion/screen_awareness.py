@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from array import array
 import base64
+import ctypes
 from dataclasses import dataclass
 from io import BytesIO
 import json
@@ -29,6 +30,8 @@ EXPIRES_IN = 60
 MAX_JPEG_BYTES = 400_000
 MAX_RESPONSE_BYTES = 65_536
 MAX_SCREEN_PIXELS = 33_554_432
+MAX_IMAGE_SIZE = (1920, 1080)
+TARGETS = frozenset(("primary", "active", "all"))
 MAX_QUESTION = 1500
 MAX_ANSWER = 2500
 DEFAULT_BASE = "http://127.0.0.1:1234/v1"
@@ -105,49 +108,139 @@ def save_config(enabled, base, model, store=None):
     return cfg
 
 
-def capture_primary():
+class _MonitorInfo(ctypes.Structure):
+    from ctypes import wintypes as _w
+    _fields_ = [("size", _w.DWORD), ("monitor", _w.RECT),
+                ("work", _w.RECT), ("flags", _w.DWORD)]
+
+
+def active_display_bounds():
+    """Find the focused window's display in physical pixels, not its title."""
+    from ctypes import wintypes
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    user.GetForegroundWindow.restype = wintypes.HWND
+    user.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user.MonitorFromWindow.restype = wintypes.HANDLE
+    user.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MonitorInfo)]
+    user.GetMonitorInfoW.restype = wintypes.BOOL
+    hwnd = user.GetForegroundWindow()
+    if not hwnd:
+        raise ScreenError(503, "No focused Windows display; choose Primary or All")
+    monitor = user.MonitorFromWindow(hwnd, 0)  # No silent fallback to another monitor.
+    info = _MonitorInfo()
+    info.size = ctypes.sizeof(info)
+    if not monitor or not user.GetMonitorInfoW(monitor, ctypes.byref(info)):
+        raise ScreenError(503, "Cannot locate focused display; choose Primary or All")
+    rect = info.monitor
+    return (rect.left, rect.top, rect.right, rect.bottom)
+
+
+def capture_display(target="primary"):
+    if target not in TARGETS:
+        raise ScreenError(400, "Choose Primary, Active or All displays")
     if sys.platform != "win32":
         raise ScreenError(503, "Screen capture requires a signed-in Windows desktop")
     from PIL import ImageGrab
+    restore_dpi = None
     try:
-        # Windows ImageGrab with all_screens=False captures the primary display.
-        # No clipboard or screen recording; the image is never stored on disk.
-        return ImageGrab.grab(all_screens=False)
+        # GetMonitorInfo and Pillow's all-screens capture use physical pixels
+        # including negative monitor origins. Set only this thread's DPI
+        # context, then restore it (never modify system settings).
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        set_context = getattr(user, "SetThreadDpiAwarenessContext", None)
+        if set_context is not None:
+            set_context.argtypes = [ctypes.c_void_p]
+            set_context.restype = ctypes.c_void_p
+            old = set_context(ctypes.c_void_p(-4))
+            if old:
+                restore_dpi = lambda: set_context(old)
+        if target in ("primary", "all"):
+            width, height = (user.GetSystemMetrics(0), user.GetSystemMetrics(1)) if target == "primary" else (user.GetSystemMetrics(78), user.GetSystemMetrics(79))
+            if width <= 0 or height <= 0 or width * height > MAX_SCREEN_PIXELS:
+                raise ScreenError(413, "Display is too large; choose a single display")
+            return ImageGrab.grab(all_screens=target == "all")
+        bounds = active_display_bounds()
+        if (bounds[2]-bounds[0])*(bounds[3]-bounds[1]) > MAX_SCREEN_PIXELS:
+            raise ScreenError(413, "Selected display is too large")
+        return ImageGrab.grab(bbox=bounds, all_screens=True)
+    except ScreenError:
+        raise
     except Exception:
-        raise ScreenError(503, "Unable to capture the Windows primary display") from None
+        raise ScreenError(503, "Unable to capture the selected Windows display") from None
+    finally:
+        if restore_dpi:
+            restore_dpi()
 
 
-def encode_frame(image):
-    """Return a low-resolution RGB565 preview and bounded JPEG of the same scene."""
-    from PIL import Image, ImageOps
+def capture_primary():
+    """Compatibility helper for existing integrations and tests."""
+    return capture_display("primary")
+
+
+def _validated_rgb(image, size):
+    from PIL import Image
     if not image or image.width <= 0 or image.height <= 0 or image.width * image.height > MAX_SCREEN_PIXELS:
         raise ScreenError(413, "Screen dimensions exceed the capture limit")
     rgb = image.convert("RGB")
+    rgb.thumbnail(size, Image.Resampling.LANCZOS)
+    return rgb
+
+
+def _jpeg(rgb):
+    from PIL import Image
+    # Scale down only when compression cannot fit the size limit. A detailed
+    # review displays the final JPEG itself, not the original image.
+    for size in ((1920,1080), (1600,900), (1280,720)):
+        rgb.thumbnail(size, Image.Resampling.LANCZOS)
+        for quality in (86,72,56,40,30):
+            with BytesIO() as out:
+                rgb.save(out, format="JPEG", quality=quality, optimize=True)
+                data=out.getvalue()
+            if 0 < len(data) <= MAX_JPEG_BYTES:
+                return data
+    raise ScreenError(413, "Screen image exceeds the capture limit")
+
+
+def encode_frame(image):
+    """Panel JPEG derives only from the exact RGB565 pixels shown for review.
+
+    The low-resolution bitmapped review must not conceal finer text that the
+    model would receive. For detailed on-PC review use DetailedReview instead.
+    """
+    from PIL import Image, ImageOps
+    rgb = _validated_rgb(image, (WIDTH, HEIGHT))
     try:
-        rgb.thumbnail((1280, 720), Image.Resampling.LANCZOS)
-        thumb = ImageOps.contain(rgb, (WIDTH, HEIGHT), Image.Resampling.LANCZOS)
         canvas = Image.new("RGB", (WIDTH, HEIGHT), (8, 8, 12))
         try:
-            canvas.paste(thumb, ((WIDTH - thumb.width) // 2, (HEIGHT - thumb.height) // 2))
-            # PIL 12 adds get_flattened_data; support older packaged Pillow
-            # releases while avoiding the deprecation warning where possible.
+            canvas.paste(rgb, ((WIDTH - rgb.width) // 2, (HEIGHT - rgb.height) // 2))
             data = canvas.get_flattened_data() if hasattr(canvas, "get_flattened_data") else canvas.getdata()
             pixels = array("H", (((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
                                  for r, g, b in data))
+            # Decode precisely the reviewed 16-bit display pixels, including
+            # letterbox padding, to prevent conveying unseen source detail.
+            restored = bytes(component for v in pixels for component in
+                         (((v >> 11) & 31) * 255 // 31,
+                          ((v >> 5) & 63) * 255 // 63, (v & 31) * 255 // 31))
+            model_image = Image.frombytes("RGB", (WIDTH, HEIGHT), restored)
+            try:
+                jpeg = _jpeg(model_image)
+            finally:
+                model_image.close()
             if sys.byteorder != "little":
                 pixels.byteswap()
             preview = pixels.tobytes()
         finally:
-            thumb.close()
             canvas.close()
-        for quality in (86, 72, 56, 40):
-            with BytesIO() as out:
-                # Re-encode from raw RGB: do not include metadata from the source.
-                rgb.save(out, format="JPEG", quality=quality, optimize=True)
-                jpg = out.getvalue()
-            if 0 < len(jpg) <= MAX_JPEG_BYTES:
-                return preview, jpg
-        raise ScreenError(413, "Screen image exceeds the capture limit")
+        return preview, jpeg
+    finally:
+        rgb.close()
+
+
+def encode_detailed(image):
+    """Exact, bounded JPEG for the local PC manager only (never panel routes)."""
+    rgb = _validated_rgb(image, MAX_IMAGE_SIZE)
+    try:
+        return _jpeg(rgb)
     finally:
         rgb.close()
 
@@ -157,6 +250,38 @@ class NoRedirect(HTTPRedirectHandler):
         # Never forward a screenshot (including on a 307/308) to another
         # endpoint, even on localhost.
         return None
+
+
+def local_vision_status(base, model):
+    """Explicit setup check; never captures pixels or sends an image."""
+    base = normalize_base(base)
+    if not isinstance(model, str) or not MODEL_PATTERN.fullmatch(model):
+        raise ValueError("Enter the exact local vision model ID first")
+    request = Request(base + "/models", headers={"Accept": "application/json"})
+    try:
+        with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=3) as response:
+            raw = response.read(MAX_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_RESPONSE_BYTES:
+            raise ValueError("Model list too large")
+        models = json.loads(raw)["data"]
+        if not isinstance(models, list):
+            raise ValueError("Invalid model list")
+        ids = {row.get("id") for row in models if isinstance(row, dict) and isinstance(row.get("id"), str)}
+    except HTTPError as error:
+        code = error.code
+        error.close()
+        if code in (401, 403):
+            return "Local server denied the model-list request. Check its local settings."
+        if code in (404, 405):
+            return "Local server reached, but it does not expose a model list. Verify the ID."
+        return "Local server declined the model-list request. Check its local settings."
+    except (URLError, OSError, TimeoutError):
+        return "Local vision server is offline. Start it and check the loopback port."
+    except (ValueError, KeyError, TypeError):
+        return "Local server returned an invalid model list. Check its OpenAI-compatible API."
+    if model not in ids:
+        return "Local server is reachable, but the selected model is not listed. Load it or correct its ID."
+    return "Local model is listed. Image support will be checked on an explicitly reviewed capture."
 
 
 def local_vision_answer(base, model, question, jpg):
@@ -216,6 +341,7 @@ class Snapshot:
     preview: bytes
     jpeg: bytes
     config: dict
+    target: str
     previewed: bool = False
 
 
@@ -227,9 +353,10 @@ class ScreenAwareness:
     """
 
     def __init__(self, store=None, grab=None, answer=None, clock=None,
-                 timer_factory=None):
+                 timer_factory=None, grab_display=None):
         self.store = store
         self.grab = grab if grab is not None else capture_primary
+        self.grab_display = grab_display if grab_display is not None else capture_display
         self.answer = answer if answer is not None else local_vision_answer
         self.clock = clock if clock is not None else time.monotonic
         self.timer_factory = timer_factory if timer_factory is not None else threading.Timer
@@ -279,15 +406,18 @@ class ScreenAwareness:
         return snapshot
 
     def _capture(self, body):
-        if body:
-            raise ScreenError(400, "Screen capture expects an empty request")
+        if set(body) not in (set(), {"target"}):
+            raise ScreenError(400, "Choose Primary, Active or All displays")
+        target = body.get("target", "primary")
+        if not isinstance(target, str) or target not in TARGETS:
+            raise ScreenError(400, "Choose Primary, Active or All displays")
         cfg = self._enabled()
         if not self._operation.acquire(blocking=False):
             raise ScreenError(409, "Screen capture or vision request already in progress")
         try:
             # Starting a new explicit capture replaces the previous snapshot.
             self.clear()
-            image = self.grab()
+            image = self.grab() if target == "primary" else self.grab_display(target)
             try:
                 preview, jpeg = encode_frame(image)
             finally:
@@ -297,11 +427,12 @@ class ScreenAwareness:
                 raise ScreenError(403, "Screen awareness configuration changed")
             handle = secrets.token_hex(16)
             with self._lock:
-                self._snapshot = Snapshot(handle, self.clock() + EXPIRES_IN, preview, jpeg, cfg)
+                self._snapshot = Snapshot(handle, self.clock() + EXPIRES_IN, preview, jpeg, cfg, target)
                 self._timer = self.timer_factory(EXPIRES_IN, self._expire, args=(handle,))
                 self._timer.daemon = True
                 self._timer.start()
-            return {"handle": handle, "expires_in": EXPIRES_IN, "width": WIDTH, "height": HEIGHT}
+            return {"handle": handle, "expires_in": EXPIRES_IN, "width": WIDTH, "height": HEIGHT,
+                    "target": target}
         finally:
             self._operation.release()
 
@@ -380,3 +511,92 @@ class ScreenAwareness:
             # Never include upstream data, exception text or desktop paths in
             # a response/log: those may contain confidential captured content.
             return 503, {"error": "Screen awareness failed; check the local PC setup"}
+
+
+class DetailedReview:
+    """Local GUI review of the exact high-detail JPEG, no network endpoint.
+
+    Owns at most one snapshot with a 60-second timer. Only the Windows PC
+    manager constructs this class. No panel route can retrieve the JPEG.
+    """
+    def __init__(self, store=None, grab=None, answer=None, clock=None, timer_factory=None):
+        self.store=store
+        self.grab=grab or capture_display
+        self.answer=answer or local_vision_answer
+        self.clock=clock or time.monotonic
+        self.timer_factory=timer_factory or threading.Timer
+        self._lock=threading.Lock()
+        self._snapshot=None
+        self._timer=None
+        self._viewed=False
+        self._generation=0
+
+    def _clear(self):
+        self._generation+=1
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer=None
+        self._snapshot=None
+        self._viewed=False
+
+    def clear(self):
+        with self._lock:
+            self._clear()
+
+    def _expire(self,generation):
+        with self._lock:
+            if generation==self._generation:
+                self._clear()
+
+    def _checked(self):
+        cfg=load_config(self.store)
+        if self._snapshot is None:
+            raise ScreenError(410, "Detailed preview expired; capture again")
+        deadline,jpeg,original=self._snapshot
+        if self.clock()>=deadline or cfg!=original or not cfg["enabled"]:
+            self._clear()
+            raise ScreenError(410, "Detailed preview expired or settings changed")
+        return jpeg,cfg
+
+    def capture(self,target):
+        if not isinstance(target,str) or target not in TARGETS:
+            raise ScreenError(400,"Choose Primary, Active or All displays")
+        with self._lock:
+            self._clear()
+            cfg=load_config(self.store)
+            if not cfg["enabled"]:
+                raise ScreenError(403,"Enable Screen awareness in the PC manager")
+            image=self.grab(target)
+            try:
+                jpeg=encode_detailed(image)
+            finally:
+                image.close()
+            if load_config(self.store)!=cfg:
+                raise ScreenError(403,"Screen awareness configuration changed")
+            self._snapshot=(self.clock()+EXPIRES_IN,jpeg,cfg)
+            self._timer=self.timer_factory(EXPIRES_IN,self._expire,args=(self._generation,))
+            self._timer.daemon=True
+            self._timer.start()
+
+    def preview(self):
+        with self._lock:
+            jpeg,_=self._checked()
+            self._viewed=True
+            return jpeg
+
+    def ask(self,question,reviewed):
+        if reviewed is not True:
+            raise ScreenError(400,"Review the exact image and approve it first")
+        if not isinstance(question,str) or not 0<len(question.strip()) or len(question)>MAX_QUESTION:
+            raise ScreenError(400,"Enter a screen question (up to 1500 characters)")
+        with self._lock:
+            jpeg,cfg=self._checked()
+            if not self._viewed:
+                raise ScreenError(409,"Review the detailed screenshot first")
+            self._clear()
+        if load_config(self.store)!=cfg:
+            raise ScreenError(403,"Screen awareness configuration changed")
+        result=self.answer(cfg["base"],cfg["model"],question.strip(),jpeg)
+        if not isinstance(result,str) or not result.strip():
+            raise ScreenError(503,"Local vision model did not return an answer")
+        return result.strip()[:MAX_ANSWER]
