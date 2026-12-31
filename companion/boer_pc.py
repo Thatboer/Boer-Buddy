@@ -398,6 +398,8 @@ class Service:
         self.bridge = bridge
         self.media = media
         self.deck = DeckLayout()
+        from room_bridge import RoomBridge
+        self.room_editor = RoomBridge()
         from ai_providers import AIProviderBridge
         self.ai_providers = AIProviderBridge()
         from screen_awareness import ScreenAwareness
@@ -469,6 +471,13 @@ class Service:
             )
 
     def handle(self, method, route, body):
+        if method == "POST" and route == "/room/editor/start":
+            try:
+                return self.room_editor.start(body)
+            except ValueError:
+                raise KeyError("Invalid room layout")
+        if method == "POST" and route == "/room/editor/pending":
+            return self.room_editor.poll(body)
         if method == "GET" and route == "/avatar/skin":
             from avatar_skin import saved_skin
             return saved_skin()

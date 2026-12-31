@@ -53,6 +53,8 @@ pub const POST_ROUTES: &[&str] = &[
     "/pc/awareness", "/screen/capture",
     "/screen/ask",
     "/screen/discard",
+    "/room/editor/start",
+    "/room/editor/pending",
 ];
 pub const UART_IDS: &[(u16, u16)] = &[
     (0x1a86, 0x7523),
