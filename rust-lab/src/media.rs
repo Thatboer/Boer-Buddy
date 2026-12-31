@@ -224,7 +224,7 @@ pub unsafe extern "C" fn boer_media_json(
     if s.contains('\0') {
         return 0;
     }
-    let Ok(bytes) = serde_json::to_vec(&request(cmd, s)) else {
+    let Ok(Ok(bytes)) = std::panic::catch_unwind(|| serde_json::to_vec(&request(cmd, s))) else {
         return 0;
     };
     if bytes.len() > capacity {

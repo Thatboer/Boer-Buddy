@@ -277,6 +277,9 @@ try:
             print("Packaged capture released; CI speech language unavailable",flush=True)
     # The independent API may be ready before the simulator finishes its retry/poll.
     # First verify controls from the packaged service itself, then test the real buttons.
+    if "--require-rust" in sys.argv:
+        core = call("/pc/status").get("native_core", {})
+        assert core.get("metrics") is True and core.get("media") is True, "Packaged Rust media/metrics not active"
     for command, track, state in (("next", 2, True), ("previous", 1, True), ("toggle", 1, False), ("toggle", 1, True)):
         answer = call("/media/" + command, {})
         print("Direct media control:", command, answer, flush=True)

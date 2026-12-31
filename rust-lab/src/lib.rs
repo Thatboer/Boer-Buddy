@@ -438,26 +438,35 @@ pub unsafe extern "C" fn boer_metrics_json(output: *mut u8, capacity: usize) -> 
     if output.is_null() || !(32..=4096).contains(&capacity) {
         return 0;
     }
-    static STATE: std::sync::OnceLock<std::sync::Mutex<monitor::NativeMonitor>> =
-        std::sync::OnceLock::new();
-    let state = STATE.get_or_init(|| std::sync::Mutex::new(monitor::NativeMonitor::new()));
-    let Ok(mut monitor) = state.lock() else {
-        return 0;
-    };
-    let mut metrics = monitor.metrics();
-    metrics["pc_activity"] = serde_json::json!(presence::activity());
-    let Ok(bytes) = serde_json::to_vec(&metrics) else {
-        return 0;
-    };
-    if bytes.len() > capacity {
-        return 0;
-    }
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len());
-    }
-    bytes.len()
+    std::panic::catch_unwind(|| {
+        static STATE: std::sync::OnceLock<std::sync::Mutex<monitor::NativeMonitor>> =
+            std::sync::OnceLock::new();
+        let state = STATE.get_or_init(|| std::sync::Mutex::new(monitor::NativeMonitor::new()));
+        let Ok(mut monitor) = state.lock() else {
+            return 0;
+        };
+        let mut metrics = monitor.metrics();
+        metrics["pc_activity"] = serde_json::json!(presence::activity());
+        let Ok(bytes) = serde_json::to_vec(&metrics) else {
+            return 0;
+        };
+        if bytes.len() > capacity {
+            return 0;
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), output, bytes.len());
+        }
+        bytes.len()
+    })
+    .unwrap_or(0)
 }
 
 pub mod media;
 
 pub mod presence;
+
+/// ABI contract for the packaged native core.
+#[unsafe(no_mangle)]
+pub extern "C" fn boer_core_abi_version() -> u32 {
+    1
+}

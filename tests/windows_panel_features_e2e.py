@@ -56,6 +56,8 @@ with tempfile.TemporaryDirectory(prefix="BOER Panel E2E ") as directory:
                 try:request(bad)
                 except HTTPError as error:assert error.code==404
                 else:raise AssertionError("Unexpected arbitrary-file route admitted")
+            if "--require-rust" in sys.argv:
+                assert request("/pc/status")["native_core"]["metrics"] is True
             status=request("/status")
             assert 1600000000<=status["clock_epoch"]<=2145916800
             assert -720<=status["clock_offset_minutes"]<=840

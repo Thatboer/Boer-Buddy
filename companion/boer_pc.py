@@ -404,6 +404,7 @@ class Service:
         self.screen = ScreenAwareness()
         self.usb = None
         self.native_metrics = None
+        self.packaged_native_core = False
         self.audio = audio
         self.audio_backend = audio_backend
         self.voice_error = voice_error
@@ -414,9 +415,13 @@ class Service:
         psutil.cpu_percent()
 
     def pc_status(self):
-        return {"protocol": 4, "voice_protocol": 3,
-                "usb_connected": bool(self.usb and self.usb.connected),
-                "usb_status": self.usb.status if self.usb else "USB disabled"}
+        result = {"protocol": 4, "voice_protocol": 3,
+                  "usb_connected": bool(self.usb and self.usb.connected),
+                  "usb_status": self.usb.status if self.usb else "USB disabled"}
+        if self.packaged_native_core:
+            result["native_core"] = {"abi": 1, "metrics": self.native_metrics is not None,
+                                     "media": self.media.native_media is not None}
+        return result
 
     def voice_status(self):
         try:
@@ -658,6 +663,8 @@ if __name__ == "__main__":
     p.add_argument("--parent-pid", type=int, help="Stop this private helper when the launching simulator exits")
     p.add_argument("--deck-apps", action="store_true", help="Allow local enrolled PC shortcuts and fixed OBS actions")
     p.add_argument("--usb-port", default="auto" if sys.platform == "win32" else "off", help="USB CrowPanel port: auto, off, or COMx")
+    p.add_argument("--legacy-pc-core", action="store_true", help="Use original PC metrics and media backends")
+    p.add_argument("--native-core-self-test", action="store_true", help="Verify the embedded Rust DLL without hardware, accounts or actions")
     p.add_argument("--rust-metrics", metavar="DLL", help="EXPERIMENTAL: explicit path to native Rust metrics library")
     p.add_argument("--rust-media", metavar="DLL", help="EXPERIMENTAL: opt in to native Windows media transport controls")
     p.add_argument("--rust-usb", metavar="EXE", help="EXPERIMENTAL: explicit path to the Rust USB worker; default uses stock Python transport")
@@ -678,6 +685,16 @@ if __name__ == "__main__":
         "--wake-model", help="Path to a local Vosk English model. Requires --speech"
     )
     args = p.parse_args()
+    if args.native_core_self_test:
+        from native_core import packaged_library, warm_metrics
+        path = packaged_library()
+        if path is None:
+            p.error("Native core self-test requires the frozen Windows package")
+        sample = warm_metrics(path).sample()
+        if not {"cpu", "memory"} <= sample.keys():
+            raise RuntimeError("Native core metrics incomplete")
+        print("BOER Buddy native core: PASS; bundled integrity, ABI and metrics verified", flush=True)
+        sys.exit(0)
     if args.voice_self_test or args.voice_bundle_self_test:
         from local_voice import self_test
         if args.voice_bundle_self_test:
@@ -721,6 +738,15 @@ if __name__ == "__main__":
         Media(args.vlc_port, args.deck_apps), audio, Bridge(args.boer_api) if args.boer_api else None,
         "windows" if args.windows_voice else "external", voice_error,
     )
+    if not args.legacy_pc_core:
+        from native_core import packaged_library, configure
+        try:
+            path = packaged_library()
+            if path:
+                configure(service, path, media=not args.vlc_port)
+                service.packaged_native_core = True
+        except Exception as error:
+            print("Packaged native core unavailable; original backends retained:", type(error).__name__, file=sys.stderr, flush=True)
     if args.rust_media:
         if sys.platform != "win32" or args.vlc_port:
             p.error("Rust media requires Windows native sessions (not VLC web mode)")
