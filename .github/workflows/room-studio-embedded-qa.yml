@@ -1,0 +1,131 @@
+name: Embedded Room Studio repeated browser QA
+on:
+  push:
+    branches:
+      - 'website/room-studio-embedded-qa'
+permissions:
+  contents: read
+jobs:
+  homepage-embed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 5382106bf05ea338daec2cc9fe1deadee44ddcc3
+          path: rc4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'playwright>=1.51,<2'
+      - run: python -m playwright install --with-deps chromium
+      - name: Repeated desktop homepage and direct editor regression
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import json,mimetypes,sys
+          from playwright.sync_api import sync_playwright,expect
+          root=Path.cwd();sys.path.insert(0,str(root/'rc4/companion'))
+          from room_bridge import RoomBridge, LOCAL, PUBLIC
+          base=PUBLIC+'/Boer-Buddy/';out=root/'embed-review';out.mkdir()
+          sample={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,2,[9,130,138,4,2],[8,70,74,1,1],[7,190,73,3,1],[3,35,120,7,1],[0,95,132,0,1],[1,195,115,6,1],[2,225,138,0,0],[5,288,129,3,1],[4,345,118,2,1]],[1,3],[5,1]]}
+          bridge=RoomBridge(open_browser=lambda url:False)
+          def route(r):
+              uri=urlsplit(r.request.url)
+              if uri.netloc!='thatboer.github.io' or not uri.path.startswith('/Boer-Buddy/'):return r.abort()
+              rel=uri.path.removeprefix('/Boer-Buddy/');candidate=(root/(rel or 'index.html')).resolve()
+              assert candidate.is_relative_to(root)
+              if candidate.is_dir():candidate=candidate/'index.html'
+              if not candidate.is_file():return r.fulfill(status=404,body='not found')
+              mime='application/wasm' if candidate.suffix=='.wasm' else mimetypes.guess_type(candidate)[0] or 'application/octet-stream'
+              return r.fulfill(status=200,path=str(candidate),content_type=mime)
+          def dimensions(page):
+              for _ in range(25):
+                  result=page.locator('#roomStudioFrame').evaluate("""f=>{const d=f.contentDocument,b=d.body;const inspector=d.querySelector('.inspector').getBoundingClientRect(),canvas=d.querySelector('#room').getBoundingClientRect();return {height:f.clientHeight,body:b.getBoundingClientRect().height,scrollY:f.contentWindow.scrollY,scrollHeight:d.documentElement.scrollHeight,scrollWidth:d.documentElement.scrollWidth,width:f.clientWidth,inspector:inspector.bottom,canvasRight:canvas.right,canvasWidth:canvas.width}}""")
+                  if result['height']>=result['body']-1 and result['height']<=result['body']+5:break
+                  page.wait_for_timeout(100)
+              assert result['height']>=result['body']-1 and result['height']<=result['body']+5,result
+              assert result['scrollHeight']<=result['height']+1 and result['scrollY']==0,result
+              assert result['scrollWidth']<=result['width']+1 and result['inspector']<=result['body']+1 and result['canvasRight']<=result['width']+1,result
+              assert result['canvasWidth']>300,result
+              return result
+          def exported(obj,page,target):
+              with page.expect_download() as info:target.locator('#export').click()
+              content=json.loads(Path(info.value.path()).read_text())
+              assert content==obj,content
+              return content
+          def upload(target,obj):
+              target.locator('#file').set_input_files({'name':'synthetic-room.json','mimeType':'application/json','buffer':json.dumps(obj).encode()})
+          try:
+              with sync_playwright() as p:
+                  browser=p.chromium.launch()
+                  for cycle in (1,2):
+                      for w,h in [(1280,800),(1440,900),(1920,1080)]:
+                          page=browser.new_page(viewport={'width':w,'height':h})
+                          local_requests=[];page.on('request',lambda r:local_requests.append(r.url) if r.url.startswith(LOCAL) else None)
+                          page.route(base+'**',route)
+                          page.goto(base,wait_until='domcontentloaded')
+                          expect(page.locator('header.topbar nav a[href="#room-studio-editor"]')).to_be_visible()
+                          expect(page.locator('a[href="downloads/windows.html?download=1"]')).to_have_count(1)
+                          page.locator('header.topbar nav a[href="#room-studio-editor"]').click()
+                          expect(page).to_have_url(base+'#room-studio-editor')
+                          frame=page.frame_locator('#roomStudioFrame')
+                          expect(frame.locator('#catalog button')).to_have_count(10)
+                          expect(frame.locator('#apply')).to_be_disabled()
+                          assert not local_requests,local_requests
+                          errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                          upload(frame,sample);expect(frame.locator('#count')).to_have_text('9 / 10 objects')
+                          frame.locator('#objects button').nth(5).click()
+                          expect(frame.locator('#object-title')).to_have_text('Desktop PC')
+                          dimensions(page)
+                          frame.locator('#save').click();expect(frame.locator('#status')).to_contain_text('Saved in this browser')
+                          exported(sample,page,frame)
+                          if cycle==1:
+                              page.locator('#room-studio-editor').screenshot(path=str(out/f'embedded-{w}.png'))
+                          # Dedicated full-window route retains the editor layout via same-origin storage.
+                          frame.locator('#fullEditor').click();expect(page).to_have_url(base+'room-studio/')
+                          expect(page.locator('#count')).to_have_text('9 / 10 objects')
+                          exported(sample,page,page)
+                          page.goto(base+'#room-studio-editor');frame=page.frame_locator('#roomStudioFrame')
+                          expect(frame.locator('#count')).to_have_text('9 / 10 objects')
+                          dimensions(page)
+                          assert not local_requests,local_requests
+                          # Explicit pairing in the actual iframe. No token is sent to the parent or put in frame URLs.
+                          session=bridge.start(sample)
+                          frame.locator('#connect').click();expect(frame.locator('#pair')).to_be_visible()
+                          frame.locator('#token').fill(session['url'].split('#')[1])
+                          frame.locator('#pairNow').click()
+                          try:
+                              expect(frame.locator('#connection')).to_have_text('PC connected',timeout=6500)
+                          except AssertionError:
+                              expect(frame.locator('#pairStatus')).to_contain_text('Could not connect.')
+                              expect(frame.locator('#local')).to_have_attribute('href',LOCAL+'/')
+                              frame.locator('#pair button.close').click()
+                              frame.locator('#fullEditor').click();expect(page).to_have_url(base+'room-studio/')
+                              expect(page.locator('#count')).to_have_text('9 / 10 objects')
+                              print(f'{w} cycle {cycle}: local-network permission restricted iframe pairing; dedicated view retains design and local fallback is visible')
+                              # Actual RC4 local editor uses same exported room schema, no browser permission workaround.
+                              page.goto(session['url']);expect(page.locator('#connection')).to_have_text('PC connected')
+                              upload(page,sample);page.locator('#apply').click()
+                              expect(page.locator('#status')).to_contain_text('Sent to Buddy')
+                              assert bridge.poll({'session':session['session']})['layout']==sample
+                          else:
+                              frame.locator('#apply').click()
+                              expect(frame.locator('#status')).to_contain_text('Sent to Buddy')
+                              assert bridge.poll({'session':session['session']})['layout']==sample
+                              print(f'{w} cycle {cycle}: embedded public pairing succeeded')
+                          bridge.close()
+                          assert not errors,errors
+                          page.close()
+                          print(f'PASS {w}x{h}, cycle {cycle}: homepage anchor, responsive non-scrolling frame, controls, direct editor state, explicit pairing and apply/fallback')
+                  browser.close()
+          finally:bridge.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: main-website-embedded-room-review
+          path: embed-review/
+          if-no-files-found: ignore
