@@ -814,6 +814,11 @@ void row(int i, string name, string value, Fn fn, Color color = violet) {
 }
 void settings() {
     title("Settings", Desk, true);
+#ifdef _WIN32
+    button(root,270,68,208,46,"Updates",[]{if(!Device::openIntegrations(false,true))ai.notify("PC manager missing");},panel,Icon::settings);
+#elif defined(ARDUINO)
+    label(root,270,83,208,"Updates on paired PC",16,dim,LV_TEXT_ALIGN_CENTER);
+#endif
     button(root,490,68,286,46,"Theme: "+string(themeName(cfg.theme)),[]{go(ThemePage);},soft,Icon::palette);
     const char* headings[]={"AI connections","Companions","Voice & PC link","Network","Display & clock","Diagnostics"};
     string values[]={cfg.demo?"Demo mode":ai.status,avatarName(cfg.character),
