@@ -193,6 +193,43 @@ class RoomTest(unittest.TestCase):
    expect(page.locator("#status")).to_contain_text("Sent to Buddy")
    self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"]["roomSchema"],1)
    browser.close()
+ def test_weather_draft_pairing_protection(self):
+  from playwright.sync_api import sync_playwright,expect
+  with sync_playwright() as p:
+   browser=p.chromium.launch()
+   for keep in (True,False):
+    self.s=self.b.start(layout)
+    page=browser.new_page(viewport={"width":1280,"height":800})
+    page.goto(LOCAL+"/")
+    page.locator("#roomWeather").select_option("2")
+    page.locator("#wall").select_option("5")
+    page.locator("[data-slot='1']").click();page.locator("#floor").select_option("4")
+    page.locator("[data-slot='0']").click()
+    page.locator("#save").click()
+    draft=page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v2'))")
+    page.locator("#connect").click()
+    page.locator("#token").fill(self.s["url"].split("#")[1])
+    page.once("dialog",lambda dlg:dlg.dismiss() if keep else dlg.accept())
+    page.locator("#pairNow").click()
+    expect(page.locator("#connection")).to_have_text("PC connected")
+    if keep:
+     expect(page.locator("#status")).to_contain_text("Browser draft kept")
+     expect(page.locator("#roomWeather")).to_have_value("2")
+     expect(page.locator("#undo")).to_be_enabled()
+     page.locator("#undo").click();expect(page.locator("[data-slot='1']")).to_have_attribute("aria-pressed","true")
+     page.locator("#redo").click()
+     page.locator("#apply").click()
+     expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+     self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"],draft)
+    else:
+     expect(page.locator("#roomWeather")).to_have_value("0")
+     expect(page.locator("#undo")).to_be_disabled()
+     expect(page.locator("#redo")).to_be_disabled()
+     page.locator("#apply").click()
+     expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+     self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"],layout)
+    page.close()
+   browser.close()
  def test_layer_selection_scroll(self):
   from playwright.sync_api import sync_playwright,expect
   rich={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,0]+[[4,x,112,2,0] for x in (40,85,130,175,220,265,310,355)],[1,2],[3,4]]}
