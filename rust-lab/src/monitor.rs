@@ -4,13 +4,12 @@ use crate::{Backend, Reply};
 use serde_json::{Value, json};
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use sysinfo::{Disks, MINIMUM_CPU_UPDATE_INTERVAL, System};
+use sysinfo::{MINIMUM_CPU_UPDATE_INTERVAL, System};
 pub struct NativeMonitor {
     sys: System,
-    disks: Disks,
     last_cpu: Instant,
     last_disk: Instant,
     home: PathBuf,
@@ -27,6 +26,46 @@ fn percentage(used: u64, total: u64) -> Option<u64> {
         Some((100.0 * (used.min(total) as f64) / (total as f64)).round() as u64)
     }
 }
+// Query only the volume containing HOME/USERPROFILE, not every mounted disk.
+// No directory traversal, file content, drive label, or process data is read.
+#[cfg(unix)]
+fn volume_usage(path: &Path) -> Option<u64> {
+    use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
+    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stats = MaybeUninit::<libc::statvfs>::uninit();
+    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let stats = unsafe { stats.assume_init() };
+    let total = stats.f_blocks as u64;
+    let available = stats.f_bavail as u64;
+    percentage(total.saturating_sub(available), total)
+}
+
+#[cfg(windows)]
+fn volume_usage(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{core::PCWSTR, Win32::Storage::FileSystem::GetDiskFreeSpaceExW};
+    let mut path: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if path.is_empty() || path.contains(&0) {
+        return None;
+    }
+    path.push(0);
+    let (mut available, mut total) = (0u64, 0u64);
+    unsafe {
+        GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut available), Some(&mut total), None)
+    }.ok()?;
+    percentage(total.saturating_sub(available), total)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn volume_usage(path: &Path) -> Option<u64> {
+    sysinfo::Disks::new_with_refreshed_list().iter()
+        .filter(|d| path.starts_with(d.mount_point()))
+        .max_by_key(|d| d.mount_point().as_os_str().len())
+        .and_then(|d| percentage(d.total_space().saturating_sub(d.available_space()), d.total_space()))
+}
+
 impl NativeMonitor {
     pub fn new() -> Self {
         let mut sys = System::new();
@@ -35,10 +74,8 @@ impl NativeMonitor {
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" }));
-        let disks = Disks::new_with_refreshed_list();
         let mut obj = Self {
             sys,
-            disks,
             last_cpu: Instant::now(),
             last_disk: Instant::now(),
             home,
@@ -52,17 +89,7 @@ impl NativeMonitor {
         obj
     }
     fn update_storage(&mut self) {
-        self.disk = self
-            .disks
-            .iter()
-            .filter(|d| self.home.starts_with(d.mount_point()))
-            .max_by_key(|d| d.mount_point().as_os_str().len())
-            .and_then(|d| {
-                percentage(
-                    d.total_space().saturating_sub(d.available_space()),
-                    d.total_space(),
-                )
-            });
+        self.disk = volume_usage(&self.home);
     }
     fn update(&mut self) {
         if self.last_cpu.elapsed() >= MINIMUM_CPU_UPDATE_INTERVAL {
@@ -79,7 +106,6 @@ impl NativeMonitor {
             self.sys.total_memory(),
         );
         if self.last_disk.elapsed() >= Duration::from_secs(3) {
-            self.disks.refresh(true);
             self.update_storage();
             self.last_disk = Instant::now();
         }
@@ -140,5 +166,17 @@ impl Backend for NativeMonitor {
         };
         let data = serde_json::to_vec(&value).map_err(|_| io::ErrorKind::InvalidData)?;
         r.answer(200, &data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_home_volume_and_invalid_path() {
+        let current = std::env::current_dir().unwrap();
+        assert!(volume_usage(&current).is_some_and(|v| v <= 100));
+        // Synthetically invalid path; never scan alternate volumes on failure.
+        assert_eq!(volume_usage(Path::new("")), None);
     }
 }

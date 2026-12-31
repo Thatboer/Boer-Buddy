@@ -1,0 +1,102 @@
+name: BOER Buddy native performance verification
+on:
+  push:
+    branches: [feature/buddy-native-performance-rc5]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  parity:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 323454a1e719c69746f81d8f453de4eb391d070b
+          path: baseline
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -r companion/requirements.txt
+      - name: Install native compiler
+        run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Build exact RC5 and optimized native core
+        shell: bash
+        run: |
+          set -e
+          (cd baseline/rust-lab && cargo +1.101.0 build --locked --release)
+          (cd rust-lab && cargo +1.101.0 build --locked --release)
+      - name: Deterministic before and after wire measurement
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir -p perf-reports
+          python -c "from pathlib import Path; Path('baseline/rust-lab/tests/perf_wire.rs').write_text(Path('rust-lab/tests/perf_wire.rs').read_text().split('#[test]\nfn exact_frame_count_and_byte_parity')[0])"
+          (cd baseline/rust-lab && cargo +1.101.0 test --locked --release --test perf_wire -- --nocapture) | tee perf-reports/base-wire.txt
+          (cd rust-lab && cargo +1.101.0 test --locked --release --test perf_wire -- --nocapture) | tee perf-reports/candidate-wire.txt
+      - if: runner.os == 'Linux'
+        name: Linux source-service benchmarks
+        shell: bash
+        run: |
+          python tests/performance_benchmark.py --repo . --lib rust-lab/target/release/libboer_buddy_rust_link.so --worker rust-lab/target/release/boer-buddy-rust-link --baseline-repo baseline --baseline-lib baseline/rust-lab/target/release/libboer_buddy_rust_link.so --baseline-worker baseline/rust-lab/target/release/boer-buddy-rust-link --rounds 3 --count 25 > perf-reports/pc-comparison.json
+          cat perf-reports/pc-comparison.json
+          python tests/performance_worker_benchmark.py --baseline baseline/rust-lab/target/release/boer-buddy-rust-link --candidate rust-lab/target/release/boer-buddy-rust-link --rounds 5 --count 300 > perf-reports/worker.json
+          cat perf-reports/worker.json
+      - if: runner.os == 'Windows'
+        name: Windows source-service and actual fixture-window benchmark
+        shell: pwsh
+        run: |
+          python tests/performance_benchmark.py --repo . --lib rust-lab/target/release/boer_buddy_rust_link.dll --worker rust-lab/target/release/boer-buddy-rust-link.exe --baseline-repo baseline --baseline-lib baseline/rust-lab/target/release/boer_buddy_rust_link.dll --baseline-worker baseline/rust-lab/target/release/boer-buddy-rust-link.exe --rounds 3 --count 25 | Out-File -Encoding utf8 perf-reports/pc-comparison.json
+          if ($LASTEXITCODE) { throw "Source service benchmark failed" }
+          Get-Content perf-reports/pc-comparison.json
+          python tests/windows_native_awareness_performance.py --library rust-lab/target/release/boer_buddy_rust_link.dll --baseline baseline | Out-File -Encoding utf8 perf-reports/native-awareness.json
+          if ($LASTEXITCODE) { throw "Native awareness benchmark failed" }
+          Get-Content perf-reports/native-awareness.json
+          python tests/performance_worker_benchmark.py --baseline baseline/rust-lab/target/release/boer-buddy-rust-link.exe --candidate rust-lab/target/release/boer-buddy-rust-link.exe --rounds 5 --count 300 | Out-File -Encoding utf8 perf-reports/worker.json
+          if ($LASTEXITCODE) { throw "Native loopback benchmark failed" }
+          Get-Content perf-reports/worker.json
+      - if: runner.os == 'Windows'
+        name: Install Windows production helper dependencies
+        run: python -m pip install "PyJWT[crypto]>=2.10,<3" "pyinstaller>=6.11,<7" winrt-Windows.Media.Control winrt-Windows.Foundation winrt-Windows.Foundation.Collections winrt-Windows.Media winrt-Windows.Media.Interop winrt-Windows.Storage.Streams "sounddevice>=0.5,<0.6" "pycaw>=20240210"
+      - name: Repeat parity and full regression gates
+        shell: bash
+        run: |
+          set -e
+          mkdir -p rust-lab/legacy/tests
+          cp -r companion rust-lab/legacy/
+          cp tests/usb_link_test.py rust-lab/legacy/tests/
+          if [ "$RUNNER_OS" = "Windows" ]; then export BOER_RUST_EXE="$(pwd)/rust-lab/target/release/boer-buddy-rust-link.exe"; else export BOER_RUST_EXE="$(pwd)/rust-lab/target/release/boer-buddy-rust-link"; fi
+          for round in 1 2 3; do
+            (cd rust-lab && cargo +1.101.0 test --locked --release)
+            python tests/performance_regression_test.py
+            python tests/pc_awareness_test.py
+            python tests/pc_regression_matrix.py
+            python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v
+            python -m unittest discover -s rust-lab/legacy/tests -p '*_test.py' -v
+          done
+          python tests/companion_test.py
+          python tests/manager_test.py
+          python tests/integrations_test.py
+          python tests/ai_providers_test.py
+          python tests/local_voice_test.py
+      - if: runner.os == 'Windows'
+        name: Build and verify actual packaged native helper
+        shell: pwsh
+        run: |
+          python tools/native_core_manifest.py rust-lab/target/release/boer_buddy_rust_link.dll rust-lab/target/release/boer-buddy-rust-link.exe
+          python -m PyInstaller --noconfirm --clean --onefile --name BOER-PC --noupx --add-data "companion/room_editor:room_editor" --add-binary "rust-lab/target/release/boer_buddy_rust_link.dll;native" --add-data "rust-lab/target/release/native-core.json;native" --add-data "rust-lab/target/release/boer-buddy-rust-link.exe;native" --add-data "rust-lab/target/release/native-worker.json;native" --collect-submodules websockets --collect-submodules serial --collect-submodules winrt --collect-data winrt --collect-all sounddevice --collect-all _sounddevice_data --collect-submodules pycaw --collect-submodules comtypes --hidden-import winrt.windows.media --hidden-import winrt.windows.media.control companion/boer_pc.py
+          python tests/windows_native_perf_packaged.py dist/BOER-PC.exe | Out-File -Encoding utf8 perf-reports/windows-package.json
+          if ($LASTEXITCODE) { throw "Packaged native helper failed" }
+          Get-Content perf-reports/windows-package.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: performance-evidence-${{ matrix.os }}
+          path: perf-reports/
+          retention-days: 14

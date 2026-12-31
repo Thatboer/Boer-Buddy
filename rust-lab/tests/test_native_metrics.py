@@ -10,15 +10,17 @@ class NativeMetricsTests(unittest.TestCase):
         self.svc=boer_pc.Service(boer_pc.Media());self.lib=EXE.parent/('boer_buddy_rust_link.dll' if os.name=='nt' else 'libboer_buddy_rust_link.so');self.svc.native_metrics=RustMetrics(self.lib)
     def test_native_real_metrics(self):
         time.sleep(.4)
-        with patch('boer_pc.psutil.cpu_percent',side_effect=AssertionError('CPU fallback used')),patch('boer_pc.psutil.virtual_memory',side_effect=AssertionError('RAM fallback used')):
+        with patch.object(self.svc.legacy_metrics,'sample',wraps=self.svc.legacy_metrics.sample) as fallback:
             res=self.svc.status()
+        for call in fallback.call_args_list:self.assertNotIn('cpu',call.args[0]);self.assertNotIn('memory',call.args[0])
         for k in ('cpu','memory','disk'):self.assertIsInstance(res[k],int);self.assertTrue(0<=res[k]<=100)
         self.assertTrue({'track','playing','voice_ready','deck_layout','screen_awareness','clock_epoch','protocol','pc_activity'}<=res.keys())
     def test_bad_metrics_falls_back(self):
         class Failed:
             def sample(self):raise RuntimeError('simulated unavailable native component')
         self.svc.native_metrics=Failed()
-        with patch('boer_pc.psutil.cpu_percent',return_value=32.1):self.assertEqual(self.svc.metrics()['cpu'],32)
+        with patch.object(self.svc.legacy_metrics,'sample',return_value={'cpu':32,'memory':40,'disk':50}) as fallback:
+            self.assertEqual(self.svc.metrics()['cpu'],32);fallback.assert_called_once_with({'cpu','memory','disk'})
     def test_ffi_bounds_and_type(self):
         lib=self.svc.native_metrics;import ctypes
         invalid=(ctypes.c_ubyte*16)();self.assertEqual(lib.fn(invalid,16),0);self.assertEqual(lib.fn(None,256),0)

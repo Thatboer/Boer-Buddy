@@ -162,7 +162,7 @@ def display_answer(rows):
     return f"Connected displays: {len(rows)}. " + "; ".join(labels) + "."
 
 
-def visible_windows():
+def visible_windows(native_lookup=None):
     """Get one snapshot of the current desktop; never retain a previous window."""
     if sys.platform != "win32":
         return None
@@ -200,6 +200,19 @@ def visible_windows():
     result = []
     inspected = 0
     seen = set()
+    names_by_pid = {}
+    def process_name(pid):
+        if pid in names_by_pid:
+            return names_by_pid[pid]
+        try:
+            name = native_lookup(pid) if native_lookup is not None else None
+        except Exception:
+            name = None
+        if not name:
+            name = psutil.Process(pid).name()
+        if len(names_by_pid) < 1024:
+            names_by_pid[pid] = name
+        return name
     excluded = {"shell_traywnd", "shell_secondarytraywnd", "progman", "workerw", "dv2controlhost"}
     @callback_type
     def visit(hwnd, _):
@@ -227,7 +240,7 @@ def visible_windows():
             pid = wintypes.DWORD()
             if not user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or not pid.value:
                 return True
-            executable = psutil.Process(pid.value).name()
+            executable = process_name(pid.value)
             # UWP windows can be hosted in ApplicationFrameHost; inspect
             # child window process names only, not titles or contents.
             if executable.casefold() == "applicationframehost.exe":
@@ -238,7 +251,7 @@ def visible_windows():
                         child_pid = wintypes.DWORD()
                         user.GetWindowThreadProcessId(child_hwnd, ctypes.byref(child_pid))
                         if child_pid.value and child_pid.value != pid.value and user.IsWindowVisible(child_hwnd):
-                            child_name = psutil.Process(child_pid.value).name()
+                            child_name = process_name(child_pid.value)
                             if child_name and child_name.casefold() != "applicationframehost.exe":
                                 candidates.append(child_name)
                     except (psutil.Error, OSError):
@@ -428,7 +441,8 @@ def answer(service, intent):
         except Exception:
             return display_answer(None)
     try:
-        rows = visible_windows()
+        native = getattr(getattr(service, "native_metrics", None), "process_name", None)
+        rows = visible_windows(native) if native is not None else visible_windows()
     except Exception:
         rows = None
     if intent != "overview":

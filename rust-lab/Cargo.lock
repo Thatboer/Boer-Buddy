@@ -34,6 +34,7 @@ name = "boer-buddy-rust-link"
 version = "0.39.0-rc.5"
 dependencies = [
  "chrono",
+ "libc",
  "serde_json",
  "serialport",
  "sysinfo",

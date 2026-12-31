@@ -30,6 +30,7 @@ from app_volume import executable_for_source
 from spotify_player import SpotifyVolume
 from obs_control import OBSControl, OBSError, COMMANDS as OBS_COMMANDS, open_obs
 from deck_layout import DeckLayout, DeckError
+from legacy_metrics import LegacyMetrics
 
 
 def clock_status():
@@ -395,6 +396,9 @@ class Media:
 
 class Service:
     def __init__(self, media, audio=None, bridge=None, audio_backend="external", voice_error=""):
+        # Start the aggregate fallback interval before setup work so that
+        # the first request can often use a real delta immediately.
+        self.legacy_metrics = LegacyMetrics()
         self.bridge = bridge
         self.media = media
         self.deck = DeckLayout()
@@ -414,7 +418,6 @@ class Service:
         self.chime_lock = threading.Lock()
         from weather import Weather
         self.weather = Weather()
-        psutil.cpu_percent()
 
     def pc_status(self):
         result = {"protocol": 4, "voice_protocol": 3,
@@ -442,11 +445,10 @@ class Service:
         if self.native_metrics:
             try: native = self.native_metrics.sample()
             except Exception: pass
-        result = {
-            "cpu": native["cpu"] if "cpu" in native else round(psutil.cpu_percent(interval=0.12)),
-            "memory": native["memory"] if "memory" in native else round(psutil.virtual_memory().percent),
-            "disk": native["disk"] if "disk" in native else round(psutil.disk_usage(str(Path.home())).percent),
-        }
+        names = ("cpu", "memory", "disk")
+        missing = {name for name in names if name not in native}
+        fallback = self.legacy_metrics.sample(missing) if missing else {}
+        result = {name: native[name] if name in native else fallback[name] for name in names}
 
         if include_activity:
             result["pc_activity"] = native.get("pc_activity") if native.get("pc_activity") in ("active", "idle", "unknown") else pc_activity()
