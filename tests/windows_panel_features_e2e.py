@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import psutil
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 
@@ -29,6 +30,38 @@ def request(path,payload=None):
         raw=response.read()
         return raw if response.headers.get_content_type()=="application/octet-stream" else json.loads(raw)
 
+# Browser launch is an intentional part of this frozen test. Windows may start
+# Edge outside the helper process tree, with the fixture's private LOCALAPPDATA.
+# Close only newly started browser processes proven to belong to this exact
+# synthetic profile; never terminate a previously running/user browser.
+def close_fixture_browser(directory, before):
+    root=os.path.normcase(os.path.abspath(directory))
+    browser_names={"msedge.exe","msedgewebview2.exe","chrome.exe","firefox.exe","brave.exe"}
+    deadline=time.monotonic()+10
+    while time.monotonic()<deadline:
+        matches=[]
+        for candidate in psutil.process_iter(["name","create_time","cmdline"]):
+            try:
+                if candidate.info["name"].lower() not in browser_names or (candidate.pid,candidate.info["create_time"]) in before:
+                    continue
+                args=candidate.info["cmdline"] or []
+                env=candidate.environ()
+                local=next((v for k,v in env.items() if k.lower()=="localappdata"),"")
+                inherited=bool(local) and os.path.normcase(os.path.abspath(local))==root
+                explicit=any(a.lower().startswith("--user-data-dir=") and os.path.normcase(os.path.abspath(a.split("=",1)[1].strip('"'))).startswith(root+os.sep) for a in args)
+                if inherited or explicit:
+                    matches.append(candidate)
+            except (psutil.Error, OSError, AttributeError):
+                continue
+        if not matches:
+            return
+        for candidate in matches:
+            try: candidate.kill()
+            except psutil.Error: pass
+        psutil.wait_procs(matches,timeout=3)
+        time.sleep(.2)
+
+before_browsers={(p.pid,p.info["create_time"]) for p in psutil.process_iter(["create_time"])}
 with tempfile.TemporaryDirectory(prefix="BOER Panel E2E ") as directory:
     profile=Path(directory)
     state=profile/"BOER-AI"
@@ -108,3 +141,4 @@ with tempfile.TemporaryDirectory(prefix="BOER Panel E2E ") as directory:
             if proc.poll() is None:
                 subprocess.run(["taskkill","/PID",str(proc.pid),"/T","/F"],capture_output=True,check=False)
                 proc.wait(timeout=15)
+            close_fixture_browser(directory,before_browsers)
