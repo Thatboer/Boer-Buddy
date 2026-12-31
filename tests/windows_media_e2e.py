@@ -8,6 +8,7 @@ import io
 from ctypes import wintypes
 import concurrent.futures
 import json
+import os
 import pathlib
 import queue
 import socket
@@ -44,6 +45,15 @@ user32.SetWindowPos.argtypes=(wintypes.HWND,wintypes.HWND,ctypes.c_int,ctypes.c_
 user32.SetWindowPos.restype=wintypes.BOOL
 user32.GetClientRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
 user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+user32.PostMessageW.restype = wintypes.BOOL
+user32.ClientToScreen.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
+user32.ClientToScreen.restype = wintypes.BOOL
+user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
+user32.SetCursorPos.restype = wintypes.BOOL
+user32.GetCursorPos.argtypes = (ctypes.POINTER(wintypes.POINT),)
+user32.GetCursorPos.restype = wintypes.BOOL
+user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+user32.SetForegroundWindow.restype = wintypes.BOOL
 hwnd = user32.GetAncestor(root.winfo_id(), 2)
 smtc = get_for_window(hwnd)
 smtc.is_enabled = True
@@ -218,6 +228,17 @@ def click(x, y):
     scale = min(w/800, h/480)
     x = int((w-800*scale)/2+x*scale)
     y = int((h-480*scale)/2+y*scale)
+    # Match the real desktop cursor to the synthetic client-coordinate event.
+    # SetCapture can generate WM_MOUSEMOVE at the physical cursor during a
+    # posted click; without moving it first, LVGL sees an unrelated drag/tap.
+    cursor = wintypes.POINT(x, y)
+    assert user32.ClientToScreen(panel, ctypes.byref(cursor))
+    user32.SetForegroundWindow(panel)
+    assert user32.SetCursorPos(cursor.x, cursor.y), "Unable to position CI pointer"
+    time.sleep(.08)
+    actual = wintypes.POINT()
+    assert user32.GetCursorPos(ctypes.byref(actual))
+    assert (actual.x, actual.y) == (cursor.x, cursor.y), "CI pointer moved unexpectedly"
     point = (y << 16) | x
     assert user32.PostMessageW(panel, 0x201, 1, point)
     time.sleep(.16)
@@ -246,10 +267,19 @@ try:
     settle(.4)
     capture("Avatars")
     click(300, 207)
+    def duck_saved():
+        try:
+            saved = pathlib.Path(os.environ["LOCALAPPDATA"]) / "BOER-AI" / "settings.json"
+            return json.loads(saved.read_text(encoding="utf-8")).get("character") == 1
+        except (OSError, ValueError, KeyError):
+            return False
+    wait_for(duck_saved, 5, "Yellow Duck selection was not saved; check Windows input navigation")
     click(590, 375)
     settle(.5)
     capture("Yellow-Duck")
     click(466, 447)  # music tab must start its packaged companion
+    settle(.4)
+    capture("Music-Entry")
     initial = find_track(1, True)
     print("Actual media backend:", initial["backend"], flush=True)
     voice = call("/voice/status")
