@@ -84,7 +84,7 @@ class RoomTest(unittest.TestCase):
     page.locator("#undo").click()
     # Catalog is a placement tool, not an automatic pile at the center.
     page.get_by_role("button",name="Plant").click()
-    expect(page.locator("#placement")).to_be_visible()
+    expect(page.locator("#placement")).to_have_attribute("data-active","true")
     expect(page.locator("#count")).to_have_text("1 / 10 objects")
     page.locator("#cancelPlace").click();expect(page.locator("#count")).to_have_text("1 / 10 objects")
     page.get_by_role("button",name="Plant").click()
