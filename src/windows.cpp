@@ -215,7 +215,7 @@ void shellAction(HWND w,DesktopShell::Action action){
     case DesktopShell::Desk:App::desktopShortcut(1);break;
     case DesktopShell::Room:App::desktopShortcut(2);break;
     case DesktopShell::Manager:Device::openIntegrations(false,false);break;
-    case DesktopShell::Updates:Device::openIntegrations(false,true);break;
+    case DesktopShell::Updates:App::desktopShortcut(3);break;
     case DesktopShell::Compact:toggleDesktopShell(w);break;
     case DesktopShell::Display:displayMenu=true;InvalidateRect(w,nullptr,FALSE);break;
     case DesktopShell::Back:displayMenu=false;InvalidateRect(w,nullptr,FALSE);break;

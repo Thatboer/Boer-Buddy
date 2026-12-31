@@ -503,7 +503,37 @@ void Assistant::openRoomEditor(){
     if(!roomPending)notify("Connect the PC companion first");
 #endif
 }
+void Assistant::updateAction(const string& action,const string& channel){
+#ifdef _WIN32
+    if(updatesPending)return;
+    string body;
+    if(!action.empty()){JsonDocument d;d["action"]=action;d["channel"]=channel;serializeJson(d,body);}
+    updatesPending=submit({Updates,++updatesId,pcBase(cfg)+(action.empty()?"/updates/status":"/updates/action"),body});
+    if(!updatesPending){updatesMessage="PC helper unavailable";changed=true;}
+#else
+    updatesMessage="Update checking is available in the Windows app.";
+    changed=true;
+#endif
+}
 void Assistant::handle(Event e) {
+    if(e.kind==Updates){
+        if(!updatesPending||e.id!=updatesId)return;
+        updatesPending=false;
+        JsonDocument d;
+        if(e.status!=200||e.data.size()>12000||deserializeJson(d,e.data)){
+            updatesMessage="PC helper unavailable or incompatible. Retry.";
+            updatesBusy=updatesVerify=updatesInstall=false;changed=true;return;
+        }
+        auto prev=updatesMessage, oldPhase=updatesPhase, oldLatest=updatesLatest,oldCurrent=updatesCurrent,oldNotes=updatesNotes,oldChannel=updatesChannel;
+        auto oldProgress=updatesProgress;auto wasBusy=updatesBusy,wasVerify=updatesVerify,wasInstall=updatesInstall;
+        updatesCurrent=d["current"]|"";updatesLatest=d["latest"]|"";
+        updatesMessage=d["message"]|"";updatesNotes=d["notes"]|"";
+        updatesPhase=d["phase"]|"";updatesChannel=d["channel"]|"stable";
+        updatesProgress=std::clamp(d["progress"]|0,0,100);
+        updatesBusy=d["busy"]|false;updatesVerify=d["verify"]|false;updatesInstall=d["install"]|false;
+        if(prev!=updatesMessage||oldPhase!=updatesPhase||oldLatest!=updatesLatest||oldCurrent!=updatesCurrent||oldNotes!=updatesNotes||oldChannel!=updatesChannel||oldProgress!=updatesProgress||wasBusy!=updatesBusy||wasVerify!=updatesVerify||wasInstall!=updatesInstall)changed=true;
+        return;
+    }
     if(e.kind==RoomEditorStart||e.kind==RoomEditorPoll){
         if(e.id!=roomRequestId||!roomPending)return;
         roomPending=false;

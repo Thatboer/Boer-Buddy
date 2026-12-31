@@ -104,6 +104,11 @@ def configure(service, path, *, media=True):
         service.native_metrics = start_metrics(path)
     except Exception as error:
         print("Rust metrics unavailable; original metrics retained:", type(error).__name__, file=sys.stderr, flush=True)
+    try:
+        from artwork import NativeArtwork
+        service.media.native_artwork=NativeArtwork(path)
+    except Exception as error:
+        print("Rust artwork unavailable; original conversion retained:",type(error).__name__,file=sys.stderr,flush=True)
     if media:
         from rust_media import RustMedia
         try:

@@ -1,0 +1,61 @@
+name: Embedded updater and native artwork QA
+on:
+  push:
+    branches: [feature/buddy-embedded-updates-rc7]
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build libcurl4-openssl-dev
+      - run: cmake -S . -B build-preview -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release && cmake --build build-preview --parallel 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-update-test-app
+          path: build-preview/BoerAI.exe
+          retention-days: 1
+  windows-ui:
+    needs: app
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: embedded-update-test-app
+          path: stage
+      - run: python -m pip install Pillow
+      - run: python tests/windows_embedded_updates_e2e.py stage/BoerAI.exe
+  tests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r companion/requirements.txt
+      - run: rustup toolchain install 1.101.0 --profile minimal
+      - run: cargo +1.101.0 build --manifest-path rust-lab/Cargo.toml --locked --release
+      - run: cargo +1.101.0 test --manifest-path rust-lab/Cargo.toml --locked
+      - run: python tests/app_updates_test.py -v
+      - run: python tests/embedded_updates_test.py -v
+      - run: python tests/companion_test.py
+      - run: python rust-lab/tests/test_packaged_core.py
+      - if: runner.os == 'Windows'
+        run: python rust-lab/tests/test_native_artwork.py
+        env:
+          BOER_ARTWORK_LIB: rust-lab/target/release/boer_buddy_rust_link.dll
+      - if: runner.os == 'Linux'
+        run: python rust-lab/tests/test_native_artwork.py
+        env:
+          BOER_ARTWORK_LIB: rust-lab/target/release/libboer_buddy_rust_link.so

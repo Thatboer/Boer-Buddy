@@ -448,7 +448,7 @@ bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
     bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake||j.kind==VoicePrefs||j.kind==VoicePreview;
-    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness||j.kind==RoomEditorStart||j.kind==RoomEditorPoll)?mediaJobs:jobs;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness||j.kind==RoomEditorStart||j.kind==RoomEditorPoll||j.kind==Updates)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif

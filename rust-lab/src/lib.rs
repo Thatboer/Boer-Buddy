@@ -485,3 +485,22 @@ pub mod presence;
 pub extern "C" fn boer_core_abi_version() -> u32 {
     1
 }
+
+
+// Fixed 220x220 RGB888 to little-endian RGB565. Pillow still performs all
+// image decoding, aspect scaling and EXIF handling; no native image parser.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn boer_artwork_rgb565(input: *const u8, len: usize, output: *mut u8, capacity: usize) -> usize {
+    if input.is_null() || output.is_null() || len != 220*220*3 || capacity != MAX_ARTWORK {
+        return 0;
+    }
+    // Caller supplies initialized input and non-overlapping output buffers.
+    let src = unsafe { std::slice::from_raw_parts(input, len) };
+    let dst = unsafe { std::slice::from_raw_parts_mut(output, capacity) };
+    for (rgb, pixel) in src.chunks_exact(3).zip(dst.chunks_exact_mut(2)) {
+        let value = ((u16::from(rgb[0]) >> 3) << 11)
+            | ((u16::from(rgb[1]) >> 2) << 5) | (u16::from(rgb[2]) >> 3);
+        pixel.copy_from_slice(&value.to_le_bytes());
+    }
+    capacity
+}

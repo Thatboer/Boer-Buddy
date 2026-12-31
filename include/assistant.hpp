@@ -30,6 +30,11 @@ struct Assistant {
     std::string skinSyncNote;
     void requestSkin();
     void openRoomEditor();
+    bool updatesPending=false,updatesBusy=false,updatesVerify=false,updatesInstall=false;
+    unsigned updatesId=0x50000000u;
+    int updatesProgress=0;
+    std::string updatesCurrent,updatesLatest,updatesNotes,updatesMessage,updatesPhase,updatesChannel="stable";
+    void updateAction(const std::string& action="",const std::string& channel="stable");
     std::string roomSession,roomSnapshot,roomBase;
     bool roomPending=false;
     unsigned roomAt=0,roomDeadline=0,roomRequestId=0;
