@@ -30,6 +30,7 @@ POST_ROUTES = frozenset((
     "/focus/chime", "/deck/launch",
     "/v1/chat/completions", "/gemini/v1/chat/completions", "/claude/v1/chat/completions",
     "/pc/awareness", "/screen/capture", "/screen/ask", "/screen/discard",
+    "/room/editor/start", "/room/editor/pending",
 ))
 ARTWORK = re.compile(r"/media/artwork/[0-9a-f]{64}")
 PREVIEW = re.compile(r"/screen/preview/[0-9a-f]{32}")

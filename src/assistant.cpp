@@ -498,8 +498,8 @@ void Assistant::openRoomEditor(){
 #ifdef _WIN32
     Device::startCompanion();
 #endif
-    roomSnapshot=encodeRooms(cfg);
-    roomPending=submit({RoomEditorStart,++roomRequestId,pcBase(cfg)+"/room/editor/start",roomSnapshot});
+    roomSnapshot=encodeRooms(cfg);roomBase=pcBase(cfg);
+    roomPending=submit({RoomEditorStart,++roomRequestId,roomBase+"/room/editor/start",roomSnapshot});
     if(!roomPending)notify("Connect the PC companion first");
 #endif
 }
@@ -507,7 +507,7 @@ void Assistant::handle(Event e) {
     if(e.kind==RoomEditorStart||e.kind==RoomEditorPoll){
         if(e.id!=roomRequestId||!roomPending)return;
         roomPending=false;
-        if(due(roomDeadline)){roomSession.clear();return;}
+        if(due(roomDeadline)||(!roomBase.empty()&&roomBase!=pcBase(cfg))){roomSession.clear();roomSnapshot.clear();return;}
         JsonDocument d;
         bool ok=e.status==200&&e.data.size()<=2400&&!deserializeJson(d,e.data);
         if(e.kind==RoomEditorStart){
@@ -882,9 +882,9 @@ void Assistant::tick(bool wantHost, bool wantArtwork) {
     Event event{};
     while (poll(event))
         handle(std::move(event));
-    if(!roomSession.empty()&&due(roomDeadline)){roomSession.clear();roomPending=false;++roomRequestId;}
+    if(!roomSession.empty()&&(due(roomDeadline)||roomBase!=pcBase(cfg))){roomSession.clear();roomSnapshot.clear();roomPending=false;++roomRequestId;}
     if(!roomSession.empty()&&!roomPending&&due(roomAt)){
-        roomPending=submit({RoomEditorPoll,roomRequestId,pcBase(cfg)+"/room/editor/pending",string("{\"session\":\"")+roomSession+"\"}"});
+        roomPending=submit({RoomEditorPoll,roomRequestId,roomBase+"/room/editor/pending",string("{\"session\":\"")+roomSession+"\"}"});
         roomAt=now()+2000;
     }
     if(!pcIntent.empty()&&!pcAskPending&&due(pcAskAt)){

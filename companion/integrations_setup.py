@@ -18,6 +18,7 @@ from spotify_player import connect, REDIRECT, SpotifyError, SpotifyVolume
 from obs_control import OBSControl, OBSError
 from deck_layout import ACTIONS, COLORS, DeckLayout, DeckError, default_tiles
 from ai_providers import ProviderError
+from update_view import UpdateView
 
 TITLE = "BOER Buddy PC Manager"
 LOCAL_PORT = 8768
@@ -106,12 +107,13 @@ class HelperManager:
 
 
 class Manager:
-    def __init__(self, root, *, initial="", test=False, wake_event=None):
+    def __init__(self, root, *, initial="", test=False, wake_event=None, wake_updates=None):
         import tkinter as tk
         from tkinter import ttk
         self.root, self.tk, self.ttk = root, tk, ttk
         self.test = test
         self.wake_event = wake_event
+        self.wake_updates = wake_updates
         self.events = queue.Queue()
         self.jobs = set()
         self.cancel_spotify = threading.Event()
@@ -159,7 +161,7 @@ class Manager:
         self.tabs.pack(fill="both", expand=True, padx=10, pady=9)
         self.pages = {}
         for key, title in (("home","Overview"), ("spotify","Spotify"), ("deck","Quick Deck"),
-                           ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen"), ("voice","Voice")):
+                           ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen"), ("voice","Voice"), ("updates","Updates")):
             f = ttk.Frame(self.tabs, padding=14)
             self.tabs.add(f, text=title)
             self.pages[key] = f
@@ -170,6 +172,7 @@ class Manager:
         self.build_ai()
         self.build_screen()
         self.build_voice()
+        self.updates = UpdateView(self, self.pages["updates"])
         self.tabs.select(self.pages.get(initial, self.pages["home"]))
         if not test:
             root.after(100, self.events_tick)
@@ -221,6 +224,9 @@ class Manager:
         if self.wake_event:
             import ctypes
             if ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(self.wake_event), 0) == 0:
+                self.show()
+            if self.wake_updates and ctypes.windll.kernel32.WaitForSingleObject(ctypes.c_void_p(self.wake_updates), 0) == 0:
+                self.tabs.select(self.pages["updates"])
                 self.show()
         while True:
             try: event = self.events.get_nowait()
@@ -295,6 +301,7 @@ class Manager:
     def quit(self):
         self.closing = True
         self.cancel_spotify.set()
+        self.updates.close()
         if self.tray:
             try: self.tray.stop()
             except Exception: pass
@@ -324,7 +331,7 @@ class Manager:
         self.text(f, "BOER Buddy is free. The PC link enables Windows media controls and paired CrowPanel features. Spotify native volume, OBS, AI providers and screen awareness are optional.")
         for tab, label in (("spotify","Spotify • connect only for direct volume"), ("deck","Quick Deck • choose tile actions and applications"),
                            ("obs","OBS Studio • configure and test connection"), ("ai","AI providers • choose optional credentials"),
-                           ("screen","Screen awareness • review and approve local captures"), ("voice","Voice • Whisper and natural offline speech")):
+                           ("screen","Screen awareness • review and approve local captures"), ("voice","Voice • Whisper and natural offline speech"), ("updates","Updates • verify official releases")):
             self.ttk.Button(f, text=label, command=lambda tab=tab: self.tabs.select(self.pages[tab])).pack(fill="x", pady=5)
         self.text(f, "Close this window to keep the manager in your Windows tray. Use the tray menu to reopen or exit.", style="Muted.TLabel")
         r = self.row(f)
@@ -677,7 +684,7 @@ class Manager:
         readiness()
 
 
-def single_instance():
+def single_instance(updates=False):
     """A second launch signals the existing manager to reveal its window."""
     import ctypes
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -693,8 +700,13 @@ def single_instance():
     if not wake_event:
         kernel.CloseHandle(ctypes.c_void_p(handle))
         raise RuntimeError("Unable to initialize the PC Manager window")
+    wake_updates = kernel.CreateEventW(None, False, False, "Local\\BOERBuddyPCUpdates")
+    if not wake_updates:
+        kernel.CloseHandle(ctypes.c_void_p(wake_event))
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+        raise RuntimeError("Unable to initialize the update window")
     if existed:
-        kernel.SetEvent(ctypes.c_void_p(wake_event))
+        kernel.SetEvent(ctypes.c_void_p(wake_updates if updates else wake_event))
         user32 = ctypes.windll.user32
         user32.FindWindowW.restype = ctypes.c_void_p
         user32.FindWindowW.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p)
@@ -702,10 +714,11 @@ def single_instance():
         if hwnd:
             user32.ShowWindow(ctypes.c_void_p(hwnd), 9)
             user32.SetForegroundWindow(ctypes.c_void_p(hwnd))
+        kernel.CloseHandle(ctypes.c_void_p(wake_updates))
         kernel.CloseHandle(ctypes.c_void_p(wake_event))
         kernel.CloseHandle(ctypes.c_void_p(handle))
         return None
-    return handle, wake_event
+    return handle, wake_event, wake_updates
 
 
 def main():
@@ -714,6 +727,7 @@ def main():
     group.add_argument("--spotify", action="store_true")
     group.add_argument("--obs", action="store_true")
     group.add_argument("--voice", action="store_true")
+    group.add_argument("--updates", action="store_true")
     group.add_argument("--self-test",action="store_true",help="Check packaged UI dependencies without services or accounts")
     args=parser.parse_args()
     if sys.platform!="win32":
@@ -730,19 +744,22 @@ def main():
         root=tk.Tk()
         root.withdraw()
         try:
-            Manager(root,test=True)
+            manager = Manager(root,test=True, initial="updates")
+            assert manager.pages["updates"] and manager.tabs.select() == str(manager.pages["updates"])
+            manager.updates.close()
             root.update_idletasks()
         finally:
             root.destroy()
         return 0
-    instance=single_instance()
+    instance=single_instance(args.updates)
     if instance is None:
         return 0
-    mutex, wake_event=instance
+    mutex, wake_event, wake_updates=instance
     root=tk.Tk()
-    Manager(root,initial="spotify" if args.spotify else "obs" if args.obs else "voice" if args.voice else "",wake_event=wake_event)
+    Manager(root,initial="spotify" if args.spotify else "obs" if args.obs else "voice" if args.voice else "updates" if args.updates else "",wake_event=wake_event,wake_updates=wake_updates)
     root.mainloop()
     import ctypes
+    ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(wake_updates))
     ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(wake_event))
     ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(mutex))
     return 0

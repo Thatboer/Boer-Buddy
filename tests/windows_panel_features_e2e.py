@@ -69,6 +69,29 @@ with tempfile.TemporaryDirectory(prefix="BOER Panel E2E ") as directory:
                 try: request("/pc/awareness",body)
                 except HTTPError as error: assert error.code==404
                 else: raise AssertionError("PC awareness accepted arbitrary action")
+            # Test the actual frozen room bridge and bundled browser assets using synthetic room data.
+            layout={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,0,[1,100,110,2,1]],[1,2],[3,4]]}
+            session=request("/room/editor/start",layout)
+            assert session["url"].startswith("http://127.0.0.1:8766/#") and len(session["session"])==32
+            key=session["url"].split("#",1)[1]
+            assert request("/room/editor/pending",{"session":session["session"]})=={"pending":False}
+            local="http://127.0.0.1:8766"
+            with opener.open(local+"/",timeout=5) as page:
+                assert b"Room Studio" in page.read()
+            with opener.open(local+"/studio.js",timeout=5) as script:
+                assert script.headers.get_content_type()=="text/javascript" and len(script.read())>100
+            room_headers={"X-Boer-Room-Key":key,"Origin":local,"Content-Type":"application/json"}
+            with opener.open(Request(local+"/room/current",headers=room_headers),timeout=5) as reply:
+                assert json.load(reply)["layout"]==layout
+            layout["roomSlot"]=2
+            layout["rooms"][2].append([4,150,120,3,1])
+            with opener.open(Request(local+"/room/apply",data=json.dumps(layout).encode(),headers=room_headers),timeout=5) as reply:
+                assert reply.status==200
+            assert request("/room/editor/pending",{"session":session["session"]})=={"pending":True,"layout":layout}
+            try: request("/room/editor/pending",{"session":session["session"]})
+            except HTTPError as error: assert error.code==404
+            else: raise AssertionError("Room session reused")
+            print("PASS frozen PC room editor: bundled website assets, scoped authorized update and one-shot native handoff")
             voices=request("/voice/preferences")
             assert voices["selected"]=="pocket_alba" and voices["supported"]
             assert len(voices["voices"])==7 and all(v["ready"] for v in voices["voices"])

@@ -481,6 +481,15 @@ void roomCreatorMatrix(){
         Scene::setCustomRoom(false,l);c.require(render(cfg,1200,Mood::Idle,c)==preset,"disabled creator reproduces original preset exactly");
         if(color==0&&size==1)ppm(root/"evidence"/("room-creator-"+val(type)+".ppm"),custom);
     }
+    Case c("room-creator","decorated-studio");
+    RoomEditor::Layout l;l.wall=4;l.floor=2;l.count=8;
+    l.items[0]={8,75,55,1,2};l.items[1]={7,330,51,0,1};
+    l.items[2]={3,350,138,7,2};l.items[3]={0,60,135,4,2};
+    l.items[4]={9,205,138,1,2};l.items[5]={5,125,136,3,2};
+    l.items[6]={1,281,136,1,2};l.items[7]={4,22,103,2,0};
+    l=RoomEditor::sanitize(l);
+    Scene::setCustomRoom(true,l);auto scene=render(cfg,1200,Mood::Idle,c);c.h=hash(scene);
+    c.require(isDoubled(scene),"complete decorated studio renders");ppm(root/"evidence"/"room-creator-studio.ppm",scene);
     Scene::setCustomRoom(false,{});
 }
 int main(int argc,char** argv){

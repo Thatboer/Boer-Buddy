@@ -815,6 +815,11 @@ void row(int i, string name, string value, Fn fn, Color color = violet) {
 }
 void settings() {
     title("Settings", Desk, true);
+#ifdef _WIN32
+    button(root,270,68,208,46,"Updates",[]{if(!Device::openIntegrations(false,true))ai.notify("PC manager missing");},panel,Icon::settings);
+#elif defined(ARDUINO)
+    label(root,270,83,208,"Updates on paired PC",16,dim,LV_TEXT_ALIGN_CENTER);
+#endif
     button(root,490,68,286,46,"Theme: "+string(themeName(cfg.theme)),[]{go(ThemePage);},soft,Icon::palette);
     const char* headings[]={"AI connections","Companions","Voice & PC link","Network","Display & clock","Diagnostics"};
     string values[]={cfg.demo?"Demo mode":ai.status,avatarName(cfg.character),
@@ -1475,13 +1480,13 @@ void roomSave(){activeRoom()=RoomEditor::sanitize(activeRoom());save();refresh()
 void roomEditor(){
     title("Room creator",DeskStyle,true);
 #if defined(_WIN32)||defined(ARDUINO)
-    button(root,300,68,92,46,"Web editor",[]{ai.openRoomEditor();},panel,nullptr,fg,14);
+    button(root,300,68,92,46,"Web edit",[]{ai.openRoomEditor();},panel,nullptr,fg,14);
 #endif
     button(root,400,68,116,46,"Room "+to_string(cfg.roomSlot+1),[]{
         cfg.roomSlot=(cfg.roomSlot+1)%RoomEditor::slots;roomSelected=-1;roomMoving=false;roomUndoAvailable=false;save();refresh();
     },panel,nullptr,fg,14);
     button(root,526,68,132,46,cfg.customRoom?"Custom: ON":"Custom: OFF",[]{cfg.customRoom=!cfg.customRoom;save();refresh();},cfg.customRoom?accent:panel,nullptr,fg,14);
-    button(root,668,68,108,46,"Use room",[]{cfg.customRoom=true;save();go(Desk);},soft,Icon::desk,fg,14);
+    button(root,668,68,108,46,"Use room",[]{cfg.customRoom=true;save();go(Desk);},soft,nullptr,fg,14);
     auto& room=activeRoom();
     // 800x280 room image is scaled to 560x196 with a touch overlay.
     Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);

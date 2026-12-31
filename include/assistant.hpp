@@ -30,7 +30,7 @@ struct Assistant {
     std::string skinSyncNote;
     void requestSkin();
     void openRoomEditor();
-    std::string roomSession,roomSnapshot;
+    std::string roomSession,roomSnapshot,roomBase;
     bool roomPending=false;
     unsigned roomAt=0,roomDeadline=0,roomRequestId=0;
     bool voicePrefsReady=false,voicePrefsPending=false;

@@ -1,0 +1,26 @@
+name: Buddy Room Studio QA
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'feature/buddy-room-*'
+    paths:
+      - 'companion/room_bridge.py'
+      - 'companion/room_editor/**'
+      - 'tests/room_bridge_test.py'
+      - '.github/workflows/buddy-room-studio-qa.yml'
+permissions:
+  contents: read
+jobs:
+  room-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'playwright>=1.51,<2'
+      - run: python -m playwright install --with-deps chromium
+      - run: python tests/room_bridge_test.py -v
+      - run: node --check companion/room_editor/studio.js
