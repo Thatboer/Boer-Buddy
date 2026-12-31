@@ -12,14 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install compilers
-        run: sudo apt-get update && sudo apt-get install -y g++ ninja-build libcurl4-openssl-dev g++-mingw-w64-x86-64-posix
+        run: sudo apt-get update && sudo apt-get install -y g++ ninja-build libcurl4-openssl-dev g++-mingw-w64-x86-64-posix python3-psutil python3-pil
       - name: Build and test LVGL app and room creator
         run: |
           cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-headless --parallel 4
           ctest --test-dir build-headless --output-on-failure
-          python3 tests/fixture.py --test ./build-headless/BoerAI
-          python3 tests/bridge_test.py ./build-headless/BoerAI
+          /usr/bin/python3 tests/fixture.py --test ./build-headless/BoerAI
+          /usr/bin/python3 tests/bridge_test.py ./build-headless/BoerAI
       - name: Build Windows simulator
         run: |
           cmake -S . -B build-preview -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release
