@@ -47,6 +47,26 @@ class AwarenessTests(TestCase):
         with patch.object(awareness,"get_media_facts",side_effect=[[{"track":"One","playing":True}],[{"track":"Two","playing":True}]]):
             self.assertIn("One",self.service.handle("POST","/pc/awareness",{"intent":"media"})["answer"])
             self.assertIn("Two",self.service.handle("POST","/pc/awareness",{"intent":"media"})["answer"])
+    def test_window_snapshots_are_fresh_each_request(self):
+        current = [{"name":"New foreground fixture","game":"","foreground":True}]
+        with patch.object(awareness,"visible_windows",side_effect=[self.rows,current]) as scan:
+            first=awareness.answer(self.service,"foreground")
+            second=awareness.answer(self.service,"foreground")
+        self.assertIn("BOER Buddy",first)
+        self.assertIn("New foreground fixture",second)
+        self.assertEqual(scan.call_count,2)
+        self.assertEqual(scan.call_args.args,())
+
+    def test_active_media_lock_never_replays_control_or_waits_unbounded(self):
+        self.service.media_lock = Mock()
+        self.service.media_lock.acquire.return_value = False
+        self.service.media.status = Mock(side_effect=AssertionError("media status must not run"))
+        with patch.object(awareness.sys,"platform","linux"):
+            self.assertIsNone(awareness.get_media_facts(self.service))
+        self.service.media_lock.acquire.assert_called_once_with(timeout=0.25)
+        self.service.media.status.assert_not_called()
+        self.service.media_lock.release.assert_not_called()
+
     def test_no_extra_fields_or_arbitrary_commands(self):
         for body in ({}, {"intent":"media","path":"secret"}, {"intent":"shell"}, {"intent":1}, {"intent":"apps","command":"run"}):
             with self.assertRaises(KeyError):

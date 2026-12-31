@@ -70,6 +70,17 @@ def packaged_library():
     return path
 
 
+def start_metrics(path):
+    # Start native CPU delta sampling immediately, but do not delay service
+    # readiness waiting for a complete interval. On-demand legacy metrics
+    # supply the missing CPU field until the native sample becomes available.
+    from rust_metrics import RustMetrics
+    metrics = RustMetrics(path)
+    if "memory" not in metrics.sample():
+        raise ValueError("Incomplete native metrics")
+    return metrics
+
+
 def warm_metrics(path):
     from rust_metrics import RustMetrics
     metrics = RustMetrics(path)
@@ -90,7 +101,7 @@ def configure(service, path, *, media=True):
     rust_media never repeats it using a different backend.
     """
     try:
-        service.native_metrics = warm_metrics(path)
+        service.native_metrics = start_metrics(path)
     except Exception as error:
         print("Rust metrics unavailable; original metrics retained:", type(error).__name__, file=sys.stderr, flush=True)
     if media:

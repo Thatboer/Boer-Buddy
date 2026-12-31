@@ -3,6 +3,7 @@ Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2, v0.39.0
 RC6 adds adjustable desktop output resolution, optional aspect-locked fullscreen and Escape restore, no visible Deck navigation (legacy settings preserved), fit-to-monitor windows, real scaled keyboard/pointer navigation, native room status clarity and scrollable PC Manager tabs. Desktop workspace follows the official website signature style while preserving the actual panel renderer; see DESKTOP-WORKSPACE.md.
 Room creator is independently saved, with room-only website handoff explicitly started by the user; see ROOM-CREATOR.md.
 Desk customizations are independent local settings; the default desk is unchanged. See DESK-CUSTOMIZATION.md.
+Measured native and legacy metrics performance is covered by NATIVE-PERFORMANCE-RC5.md, with exact wire parity and repeated packaged awareness startup gates.
 The frozen Windows companion embeds the Rust library and its build-time SHA-256
 manifest; ABI and integrity are checked before automatic load. Missing, stale,
 or incompatible native libraries use the original backends. No global DLL

@@ -81,19 +81,22 @@ impl Backend for LocalBackend {
         let mut sock = TcpStream::connect_timeout(&addr.into(), Duration::from_secs(2))?;
         sock.set_read_timeout(Some(DEFAULT_READ_TIMEOUT))?;
         sock.set_write_timeout(Some(Duration::from_secs(3)))?;
-        write!(
-            sock,
+        // Small loopback calls should not wait for a delayed TCP ACK.
+        sock.set_nodelay(true)?;
+        use std::fmt::Write as _;
+        let mut header = format!(
             "{m} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nX-Boer-Panel-Key: {}\r\n",
             self.port, self.key
-        )?;
+        );
         if m == "POST" {
             write!(
-                sock,
+                header,
                 "Content-Type: application/json\r\nContent-Length: {}\r\n",
                 body.len()
-            )?;
+            ).map_err(|_| bad())?;
         }
-        sock.write_all(b"\r\n")?;
+        header.push_str("\r\n");
+        sock.write_all(header.as_bytes())?;
         sock.write_all(body)?;
         sock.flush()?;
         let mut r = BufReader::with_capacity(4096, BackendReader { socket: sock, deadline });

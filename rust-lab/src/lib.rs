@@ -1,5 +1,5 @@
 use serde_json::Value;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const BAUD: u32 = 460800;
@@ -118,41 +118,40 @@ impl<R: Read> WireReader<R> {
         }
     }
     pub fn line(&mut self, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
-        let mut byte = [0u8; 1];
+        // Scan the bounded read-ahead buffer, not one byte/clock read at a
+        // time. Keep the same partial-line and noise-discard semantics.
         while Instant::now() < deadline {
-            match self.inner.read(&mut byte) {
-                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-                Ok(_) => {
-                    if byte[0] == b'\n' {
-                        let mut line = std::mem::take(&mut self.partial);
-                        while line.last() == Some(&b'\r') {
-                            line.pop();
-                        }
-                        let discard = self.discard || line.len() > MAX_LINE;
-                        self.discard = false;
-                        if !discard {
-                            return Ok(Some(line));
-                        }
-                    } else if !self.discard {
-                        if self.partial.len() == MAX_LINE + 1 {
-                            self.partial.clear();
-                            self.discard = true;
-                        } else {
-                            self.partial.push(byte[0]);
-                        }
-                    }
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::TimedOut
-                            | io::ErrorKind::WouldBlock
-                            | io::ErrorKind::Interrupted
-                    ) =>
-                {
-                    continue;
-                }
+            let chunk = match self.inner.fill_buf() {
+                Ok([]) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(chunk) => chunk,
+                Err(e) if matches!(e.kind(), io::ErrorKind::TimedOut
+                    | io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted) => continue,
                 Err(e) => return Err(e),
+            };
+            if Instant::now() >= deadline {
+                return Ok(None);
+            }
+            let newline = chunk.iter().position(|&byte| byte == b'\n');
+            let length = newline.unwrap_or(chunk.len());
+            if !self.discard {
+                if length > MAX_LINE + 1 - self.partial.len() {
+                    self.partial.clear();
+                    self.discard = true;
+                } else {
+                    self.partial.extend_from_slice(&chunk[..length]);
+                }
+            }
+            self.inner.consume(length + usize::from(newline.is_some()));
+            if newline.is_some() {
+                while self.partial.last() == Some(&b'\r') {
+                    self.partial.pop();
+                }
+                let discard = self.discard || self.partial.len() > MAX_LINE;
+                self.discard = false;
+                if !discard {
+                    return Ok(Some(std::mem::take(&mut self.partial)));
+                }
+                self.partial.clear();
             }
         }
         Ok(None)
@@ -239,6 +238,25 @@ fn parse_request(line: &[u8]) -> Option<Request<'_>> {
         size: len.parse().ok()?,
     })
 }
+// Serial Write::write_fmt may emit each formatted fragment separately.
+// Assemble one bounded frame and flush once, preserving streaming boundaries.
+fn write_frame<W: Write>(
+    out: &mut W,
+    header: std::fmt::Arguments<'_>,
+    body: &[u8],
+) -> io::Result<()> {
+    let mut bytes = [0u8; MAX_LINE + MAX_FRAME + 1];
+    if body.len() > MAX_FRAME {
+        return Err(invalid());
+    }
+    let mut frame = io::Cursor::new(&mut bytes[..]);
+    frame.write_fmt(header)?;
+    frame.write_all(body)?;
+    let length = frame.position() as usize;
+    out.write_all(&bytes[..length])?;
+    out.flush()
+}
+
 pub struct Reply<'a, W: Write> {
     out: &'a mut W,
     token: String,
@@ -265,8 +283,7 @@ impl<'a, W: Write> Reply<'a, W> {
         if code != 200 {
             self.limit = MAX_ERROR;
         }
-        writeln!(self.out, "BUSB1 HEAD {} {code}", self.token)?;
-        self.out.flush()?;
+        write_frame(self.out, format_args!("BUSB1 HEAD {} {code}\n", self.token), &[])?;
         self.started = true;
         Ok(())
     }
@@ -276,9 +293,7 @@ impl<'a, W: Write> Reply<'a, W> {
         }
         self.total += data.len();
         for chunk in data.chunks(MAX_FRAME) {
-            writeln!(self.out, "BUSB1 DATA {} {}", self.token, chunk.len())?;
-            self.out.write_all(chunk)?;
-            self.out.flush()?;
+            write_frame(self.out, format_args!("BUSB1 DATA {} {}\n", self.token, chunk.len()), chunk)?;
         }
         Ok(())
     }
@@ -286,15 +301,13 @@ impl<'a, W: Write> Reply<'a, W> {
         if !self.started || self.finished {
             return Err(invalid());
         }
-        writeln!(self.out, "BUSB1 END {}", self.token)?;
-        self.out.flush()?;
+        write_frame(self.out, format_args!("BUSB1 END {}\n", self.token), &[])?;
         self.finished = true;
         Ok(())
     }
     pub fn fail(&mut self, code: u16) -> io::Result<()> {
         if !self.finished {
-            writeln!(self.out, "BUSB1 FAIL {} {code}", self.token)?;
-            self.out.flush()?;
+            write_frame(self.out, format_args!("BUSB1 FAIL {} {code}\n", self.token), &[])?;
             self.finished = true;
         }
         Ok(())
@@ -334,8 +347,7 @@ impl Session {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        writeln!(out, "BUSB1 READY {nonce} {epoch}")?;
-        out.flush()
+        write_frame(out, format_args!("BUSB1 READY {nonce} {epoch}\n"), &[])
     }
     pub fn process<R: Read, W: Write, B: Backend>(
         &mut self,
@@ -466,6 +478,7 @@ pub unsafe extern "C" fn boer_metrics_json(output: *mut u8, capacity: usize) -> 
 pub mod media;
 
 pub mod presence;
+
 
 /// ABI contract for the packaged native core.
 #[unsafe(no_mangle)]

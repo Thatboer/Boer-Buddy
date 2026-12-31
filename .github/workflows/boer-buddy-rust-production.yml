@@ -50,7 +50,9 @@ jobs:
           mkdir -p rust-lab/legacy/tests
           cp -r companion rust-lab/legacy/
           cp tests/usb_link_test.py rust-lab/legacy/tests/
+          export BOER_RUST_EXE="$(pwd)/rust-lab/target/release/boer-buddy-rust-link"
           for round in 1 2 3; do
+            /tmp/buddy-tests/bin/python tests/performance_regression_test.py
             /tmp/buddy-tests/bin/python tests/pc_awareness_test.py -v
             /tmp/buddy-tests/bin/python tests/screen_awareness_test.py
             /tmp/buddy-tests/bin/python tests/pc_regression_matrix.py
@@ -167,7 +169,12 @@ jobs:
           $env:BOER_RUST_EXE = (Resolve-Path rust-lab/target/release/boer-buddy-rust-link.exe).Path
           New-Item -ItemType Directory -Force rust-lab/legacy | Out-Null
           Copy-Item companion rust-lab/legacy/companion -Recurse
-          1..3 | ForEach-Object { python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v }
+          1..3 | ForEach-Object {
+            python tests/performance_regression_test.py
+            python tests/pc_awareness_test.py
+            python tests/pc_regression_matrix.py
+            python -m unittest discover -s rust-lab/tests -p 'test_*.py' -v
+          }
           & $env:BOER_RUST_EXE --media-self-test
       - name: Build local PC music link
         run: python -m PyInstaller --noconfirm --clean --onefile --name BOER-PC --noupx --add-data "companion/room_editor:room_editor" --add-binary "rust-lab/target/release/boer_buddy_rust_link.dll;native" --add-data "rust-lab/target/release/native-core.json;native" --add-data "rust-lab/target/release/boer-buddy-rust-link.exe;native" --add-data "rust-lab/target/release/native-worker.json;native" --collect-submodules websockets --collect-submodules serial --collect-submodules winrt --collect-data winrt --collect-all sounddevice --collect-all _sounddevice_data --collect-submodules pycaw --collect-submodules comtypes --hidden-import winrt.windows.media --hidden-import winrt.windows.media.control companion/boer_pc.py
@@ -197,6 +204,7 @@ jobs:
           Copy-Item docs/DESKTOP-WORKSPACE.md package/
           Copy-Item docs/ROOM-STUDIO.md package/
           Copy-Item docs/IN-APP-UPDATES.md package/
+          Copy-Item docs/NATIVE-PERFORMANCE-RC5.md package/
           Copy-Item docs/USB-LINK.md package/
           Copy-Item docs/GETTING-STARTED.md package/
           Copy-Item docs/VIDEO-REVIEW.md package/
@@ -239,6 +247,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           & (Resolve-Path package/BOER-PC.exe) --native-core-self-test
           & (Resolve-Path package/BOER-PC.exe) --native-usb-self-test
+      - name: Repeat frozen native PC helper and awareness startup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          1..3 | ForEach-Object {
+            Write-Host "Frozen native performance smoke $_/3"
+            python tests/windows_native_perf_packaged.py package/BOER-PC.exe
+          }
       - name: Smoke test packaged integration setup
         shell: pwsh
         run: |

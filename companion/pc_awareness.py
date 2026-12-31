@@ -200,6 +200,14 @@ def visible_windows():
     result = []
     inspected = 0
     seen = set()
+    names_by_pid = {}
+    def process_name(pid):
+        if pid in names_by_pid:
+            return names_by_pid[pid]
+        name = psutil.Process(pid).name()
+        if len(names_by_pid) < 1024:
+            names_by_pid[pid] = name
+        return name
     excluded = {"shell_traywnd", "shell_secondarytraywnd", "progman", "workerw", "dv2controlhost"}
     @callback_type
     def visit(hwnd, _):
@@ -227,7 +235,7 @@ def visible_windows():
             pid = wintypes.DWORD()
             if not user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or not pid.value:
                 return True
-            executable = psutil.Process(pid.value).name()
+            executable = process_name(pid.value)
             # UWP windows can be hosted in ApplicationFrameHost; inspect
             # child window process names only, not titles or contents.
             if executable.casefold() == "applicationframehost.exe":
@@ -238,7 +246,7 @@ def visible_windows():
                         child_pid = wintypes.DWORD()
                         user.GetWindowThreadProcessId(child_hwnd, ctypes.byref(child_pid))
                         if child_pid.value and child_pid.value != pid.value and user.IsWindowVisible(child_hwnd):
-                            child_name = psutil.Process(child_pid.value).name()
+                            child_name = process_name(child_pid.value)
                             if child_name and child_name.casefold() != "applicationframehost.exe":
                                 candidates.append(child_name)
                     except (psutil.Error, OSError):

@@ -107,9 +107,18 @@ class PackagedCoreTests(unittest.TestCase):
             self.assertIs(warm_metrics(self.library), native)
         self.assertEqual(native.sample.call_count, 2)
 
+    def test_start_metrics_does_not_wait_for_cpu_delta(self):
+        from native_core import start_metrics
+        native = Mock()
+        native.sample.return_value = {"memory": 40}
+        with patch("rust_metrics.RustMetrics", return_value=native), patch("native_core.time.sleep") as sleep:
+            self.assertIs(start_metrics(self.library), native)
+            sleep.assert_not_called()
+        native.sample.assert_called_once_with()
+
     def test_fallback_on_initialization_failure(self):
         service = SimpleNamespace(native_metrics=None, media=SimpleNamespace(native_media=None))
-        with patch("native_core.warm_metrics", side_effect=ValueError("bad core")), patch("rust_media.RustMedia", side_effect=OSError("bad core")):
+        with patch("native_core.start_metrics", side_effect=ValueError("bad core")), patch("rust_media.RustMedia", side_effect=OSError("bad core")):
             configure(service, self.library)
         self.assertIsNone(service.native_metrics)
         self.assertIsNone(service.media.native_media)
@@ -118,7 +127,7 @@ class PackagedCoreTests(unittest.TestCase):
         service = SimpleNamespace(native_metrics=None, media=SimpleNamespace(native_media=None))
         media = Mock()
         media.request.return_value = {"available": True}
-        with patch("native_core.warm_metrics", return_value="metrics"), patch("rust_media.RustMedia", return_value=media):
+        with patch("native_core.start_metrics", return_value="metrics"), patch("rust_media.RustMedia", return_value=media):
             configure(service, self.library)
         self.assertEqual(service.native_metrics, "metrics")
         self.assertIs(service.media.native_media, media)
