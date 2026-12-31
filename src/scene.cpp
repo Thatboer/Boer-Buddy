@@ -55,6 +55,8 @@ int roomTheme=-1, requestedTheme=0, roomBackground=-1, requestedBackground=0;
 int roomStyle=-1, requestedRoomStyle=0;
 bool roomLamp=false;
 DeskDecor::Options roomDecor{},requestedDecor{};
+bool customRoom=false,requestedCustom=false;
+RoomEditor::Layout cachedLayout{},requestedLayout{};
 constexpr int weatherX0=0, weatherX1=341, weatherY1=109;
 constexpr int weatherWidth=weatherX1-weatherX0;
 uint8_t weatherMask[(weatherWidth*weatherY1+7)/8]{};
@@ -188,6 +190,63 @@ void book(int x, int y, int w, int h, C c) {
     box(x + 2, y + 3, w - 3, h - 5, 0xcdb4d3);
     box(x + 2, y + 3, w / 2, h - 5, 0x82648d);
 }
+void customRoomArt(const RoomEditor::Layout& scene) {
+    constexpr C wall[]={0x38314d,0xc4c9ce,0x415d54,0xc58b81,0x456b88,0x39424c};
+    constexpr C floor[]={0x95664a,0x535969,0xd0af81,0x573b3b,0x986778,0x4b7a79};
+    constexpr C paint[]={0xb38aff,0x65b6df,0x85b78c,0xe2b465,0xe7889f,0xe8dfc9,0x757f96,0x8b6252};
+    C wc=wall[scene.wall], fc=floor[scene.floor], trim=mix(wc,0x242333,125);
+    for(int y=0;y<108;y++)box(0,y,W,1,mix(wc,0x19182a,y/2));
+    for(int x=4;x<W;x+=48)box(x,0,1,105,mix(wc,trim,75));
+    box(0,103,W,5,trim);box(0,103,W,1,mix(wc,0xffffff,70));
+    for(int y=108;y<H;y++)box(0,y,W,1,mix(fc,0x211928,(y-108)*2));
+    for(int y=112;y<H;y+=7)box(0,y,W,1,mix(fc,0x221f2a,85));
+    for(int x=-130;x<500;x+=51)line(200+(x-200)/2,108,x,139,1,mix(fc,0x28232b,90));
+    // Each object is hand-drawn in a fixed logical box, then scaled by its own size.
+    // List order is the layer order and the avatar always remains visible in front.
+    for(int k=0;k<scene.count;k++){
+        const auto& o=scene.items[k]; C c=paint[o.color],dark=mix(c,0x161923,170),light=mix(c,0xfff8ee,100);
+        int scale=150+o.size*50;
+        auto X=[&](int v){return o.x+v*scale/200;};
+        auto Y=[&](int v){return o.y+v*scale/200;};
+        auto b=[&](int x,int y,int w,int h,C k){box(X(x),Y(y),std::max(1,X(x+w)-X(x)),std::max(1,Y(y+h)-Y(y)),k);};
+        auto l=[&](int x,int y,int x2,int y2,int t,C k){line(X(x),Y(y),X(x2),Y(y2),t,k);};
+        switch(o.type){
+        case 0: // Bed
+            b(-30,-36,7,34,dark);b(-29,-34,4,22,c);b(-30,-24,60,20,dark);b(-30,-22,58,12,light);
+            b(-26,-21,14,10,0xf5ebdf);b(-9,-22,37,17,c);b(-9,-12,37,4,light);
+            b(-28,-4,4,4,dark);b(24,-4,4,4,dark);break;
+        case 1: // Desk + desktop tower
+            b(-27,-16,54,4,dark);b(-24,-12,3,12,dark);b(22,-12,3,12,dark);
+            b(-18,-38,30,20,dark);b(-16,-36,26,16,0x193043);b(-14,-34,20,2,c);
+            b(-13,-29,13,2,light);b(-5,-18,4,3,dark);b(-10,-15,14,2,dark);
+            b(16,-34,10,18,dark);b(18,-31,6,2,c);b(19,-25,4,4,light);break;
+        case 2:
+            b(-13,-35,26,21,dark);b(-11,-33,22,17,c);b(-15,-12,30,5,light);b(-2,-7,4,6,dark);
+            l(0,-3,-12,0,2,dark);l(0,-3,12,0,2,dark);b(-13,-2,4,2,0x20222b);b(10,-2,4,2,0x20222b);break;
+        case 3:
+            b(-23,-38,46,38,dark);b(-21,-36,42,34,mix(c,0x252735,100));
+            for(int y=-35;y<-5;y+=12){b(-20,y+10,40,2,light);for(int n=0;n<5;n++)b(-18+n*7,y+1+(n%3),5,9-(n%3),paint[(o.color+n+1)%8]);}break;
+        case 4:
+            b(-9,-14,18,12,c);b(-10,-15,20,3,light);b(-7,-2,14,2,dark);l(0,-13,0,-32,2,0x6eaa7f);
+            for(int j=0;j<4;j++){l(0,-16-j*4,(j%2?1:-1)*(7+j),-23-j*4,5,j%2?0x7ba98a:0x457961);}break;
+        case 5:
+            b(-12,-3,24,3,dark);b(-1,-28,2,26,light);b(-13,-39,26,12,c);b(-15,-29,30,3,light);
+            glow(X(0),Y(-22),20,light,150);break;
+        case 6:
+            b(-12,-32,24,32,dark);b(-10,-30,20,28,c);b(-7,-26,14,11,dark);
+            b(-8,-12,16,10,dark);b(-4,-23,8,5,light);b(-4,-9,8,5,light);break;
+        case 7:
+            b(-20,-34,40,34,dark);b(-18,-32,36,30,light);b(-15,-28,30,22,c);
+            l(-14,-9,-3,-23,3,dark);l(-3,-23,8,-10,3,dark);l(8,-10,14,-19,3,dark);break;
+        case 8:
+            b(-30,-36,60,36,dark);b(-27,-33,54,30,mix(c,0xadcbe1,175));b(-27,-21,54,18,c);
+            b(-2,-33,4,30,dark);b(-27,-19,54,3,dark);b(-31,-3,62,3,light);break;
+        case 9:
+            b(-30,-13,60,13,dark);b(-27,-12,54,10,c);b(-23,-10,46,6,light);b(-20,-9,40,4,c);break;
+        }
+    }
+}
+
 void room(int atmosphere, int style, bool lamp) {
     seed = 713;
     // Full-width window: atmosphere crosses all panes, including behind the clock.
@@ -1122,7 +1181,7 @@ void animateWeather(uint32_t t,int atmosphere){
 }
 void live(uint32_t t, Mood state) {
     int ms=t%120000;
-    bool wet=movingSky(roomBackground);
+    bool wet=!customRoom&&movingSky(roomBackground);
     int left=wet?weatherX0:105,right=wet?weatherX1:270;
     for(int y=0;y<132;y++)
         memcpy(work+y*W+left,base+y*W+left,(right-left)*sizeof(Pixel));
@@ -1145,7 +1204,7 @@ void live(uint32_t t, Mood state) {
             }break;
         default:break;
     }
-    if(!requestedDecor[DeskDecor::DeskObject])for(int k=0;k<2;k++)for(int i=0;i<9;i++){
+    if(!customRoom&&!requestedDecor[DeskDecor::DeskObject])for(int k=0;k<2;k++)for(int i=0;i<9;i++){
         int u=ms/160%10;
         dot(115+k*6+int(1.7*sinf((i+u)*.7f)),103-i-u/3,0xd9b3ef);
     }
@@ -1158,6 +1217,7 @@ void setPresence(Presence::Frame frame){presence=frame;}
 void setTheme(int theme){requestedTheme=theme;}
 void setBackground(int mode){requestedBackground=std::clamp(mode,0,14);}
 void setRoomStyle(int style){requestedRoomStyle=std::clamp(style,0,4);}
+void setCustomRoom(bool enabled,RoomEditor::Layout layout){requestedCustom=enabled;requestedLayout=RoomEditor::sanitize(layout);}
 void setDeskDecor(DeskDecor::Options options){requestedDecor=DeskDecor::sanitize(options);}
 void setCharacter(int selected) {
     character = selected==3&&!textureHeight?0:std::clamp(selected,0,11);
@@ -1205,10 +1265,11 @@ const lv_image_dsc_t* render(uint32_t ms, Mood state, int hour, int minute, bool
     bool lamp=requestedDecor[DeskDecor::Lighting]==2||
         (requestedDecor[DeskDecor::Lighting]==0&&(nightSky(atmosphere)||atmosphere==Sunset));
     clockVisible=showTime;clockHour=std::clamp(hour,0,23);clockMinute=std::clamp(minute,0,59);
-    if(roomTheme!=requestedTheme||roomBackground!=atmosphere||roomStyle!=requestedRoomStyle||roomLamp!=lamp||roomDecor!=requestedDecor){
-        room(atmosphere,requestedRoomStyle,lamp);roomTheme=requestedTheme;roomBackground=atmosphere;
+    if(roomTheme!=requestedTheme||roomBackground!=atmosphere||roomStyle!=requestedRoomStyle||roomLamp!=lamp||roomDecor!=requestedDecor||customRoom!=requestedCustom||(requestedCustom&&cachedLayout!=requestedLayout)){
+        customRoom=requestedCustom;cachedLayout=requestedLayout;
+        if(customRoom)customRoomArt(cachedLayout);else room(atmosphere,requestedRoomStyle,lamp);roomTheme=requestedTheme;roomBackground=atmosphere;
         roomStyle=requestedRoomStyle;roomLamp=lamp;roomDecor=requestedDecor;
-        if(roomTheme && atmosphere==Night)for(int i=0;i<W*H;i++){
+        if(!customRoom&&roomTheme && atmosphere==Night)for(int i=0;i<W*H;i++){
             unsigned v=work[i];C c=((v&0xf800)<<8)|((v&0x7e0)<<5)|((v&31)<<3);
             work[i]=rgb(UI::themeColor(c));
         }
@@ -1273,7 +1334,7 @@ void animate(lv_obj_t* view, uint32_t ms, Mood state) {
     live(ms, state);
     lv_area_t area;
     lv_obj_get_coords(view, &area);
-    bool wet=movingSky(roomBackground);
+    bool wet=!customRoom&&movingSky(roomBackground);
     area.x2=area.x1+(wet?weatherX1*2-1:539);
     area.x1+=wet?weatherX0*2:210;
     area.y2 = area.y1 + 263;

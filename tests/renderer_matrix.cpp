@@ -464,6 +464,25 @@ void deskDecorMatrix(){
     }
     Scene::setDeskDecor({});
 }
+void roomCreatorMatrix(){
+    Config cfg;cfg.room=0;cfg.weather=9;cfg.clock=false;cfg.character=2;cfg.hour=12;
+    for(int type=0;type<RoomEditor::types;type++)for(int color=0;color<RoomEditor::colors;color++)for(int size=0;size<3;size++){
+        Case c("room-creator","type="+val(type)+"/color="+val(color)+"/size="+val(size));
+        Scene::setCustomRoom(false,{});auto preset=render(cfg,1200,Mood::Idle,c);
+        RoomEditor::Layout l;l.wall=color%6;l.floor=type%6;
+        Scene::setCustomRoom(true,l);auto empty=render(cfg,1200,Mood::Idle,c);
+        l.count=1;l.items[0]={type,65,110,color,size};
+        Scene::setCustomRoom(true,l);auto custom=render(cfg,1200,Mood::Idle,c);c.h=hash(custom);
+        c.require(isDoubled(custom)&&diff(empty,custom)>12,"every object/color/size creates distinct native art");
+        auto partial=animate(2900,Mood::Idle,Scene::render(1200,Mood::Idle,cfg.hour,cfg.minute,cfg.clock),c);
+        c.require(partial==render(cfg,2900,Mood::Idle,c),"incremental after custom room agrees with full render");
+        l.items[0].x=330;Scene::setCustomRoom(true,l);auto moved=render(cfg,1200,Mood::Idle,c);
+        c.require(diff(moved,custom)>12,"move updates pixels without stale cache");
+        Scene::setCustomRoom(false,l);c.require(render(cfg,1200,Mood::Idle,c)==preset,"disabled creator reproduces original preset exactly");
+        if(color==0&&size==1)ppm(root/"evidence"/("room-creator-"+val(type)+".ppm"),custom);
+    }
+    Scene::setCustomRoom(false,{});
+}
 int main(int argc,char** argv){
     root=argc>1?argv[1]:".";std::filesystem::create_directories(root/"evidence");
     csv.open(root/"renderer-results.csv");csv<<"group,case,status,assertions,failures,render_hash,ms,detail\n";
@@ -474,10 +493,11 @@ int main(int argc,char** argv){
     if(mode=="all"||mode=="skin")skinMatrix();
     if(mode=="all"||mode=="geometry")geometryMatrix();
     if(mode=="all"||mode=="decor")deskDecorMatrix();
+    if(mode=="all"||mode=="room")roomCreatorMatrix();
     if(mode=="all"||mode=="edges"){themeMatrix();clockEdges();wrapMatrix();poseEdges();}
     csv.flush();
     std::ofstream report(root/"renderer-summary.txt");
-    report<<"BOER Buddy Build35 isolated renderer QA\nDistinct cases: "<<cases<<"\nPassed: "<<passed<<"\nFailed: "<<failed<<"\nExecuted assertions: "<<asserts<<"\n";
+    report<<"BOER Buddy isolated renderer QA\nDistinct cases: "<<cases<<"\nPassed: "<<passed<<"\nFailed: "<<failed<<"\nExecuted assertions: "<<asserts<<"\n";
     for(auto& [g,n]:groupStats)report<<g<<": "<<n[1]<<"/"<<n[0]<<" passed\n";
     for(auto& e:failures)report<<"FAIL "<<e<<"\n";
     std::cout<<"RENDERER MATRIX: "<<passed<<"/"<<cases<<" passed, "<<failed<<" failed, "<<asserts<<" assertions\n";

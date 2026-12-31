@@ -491,7 +491,44 @@ void Assistant::chooseVoice(int index,bool preview) {
     voicePrefsNote=voicePrefsPending?(preview?"Playing a short sample on your PC...":"Saving voice on your PC..."):"PC request unavailable; refresh link";
     changed=true;
 }
+void Assistant::openRoomEditor(){
+#if defined(_WIN32)||defined(ARDUINO)
+    if(roomPending){notify("Room editor is connecting");return;}
+    roomSession.clear();roomDeadline=now()+600000u;roomAt=now();
+#ifdef _WIN32
+    Device::startCompanion();
+#endif
+    roomSnapshot=encodeRooms(cfg);
+    roomPending=submit({RoomEditorStart,++roomRequestId,pcBase(cfg)+"/room/editor/start",roomSnapshot});
+    if(!roomPending)notify("Connect the PC companion first");
+#endif
+}
 void Assistant::handle(Event e) {
+    if(e.kind==RoomEditorStart||e.kind==RoomEditorPoll){
+        if(e.id!=roomRequestId||!roomPending)return;
+        roomPending=false;
+        if(due(roomDeadline)){roomSession.clear();return;}
+        JsonDocument d;
+        bool ok=e.status==200&&e.data.size()<=2400&&!deserializeJson(d,e.data);
+        if(e.kind==RoomEditorStart){
+            string session=ok?string(d["session"]|""):"";
+            if(session.size()!=32||!std::all_of(session.begin(),session.end(),[](char c){return (c>='a'&&c<='f')||(c>='0'&&c<='9');})){notify("Website editor unavailable - check PC link");return;}
+#ifdef _WIN32
+            if(!(d["opened"]|false)&&!Device::openRoomEditor(d["url"]|"")){notify("Could not open local editor");return;}
+#else
+            if(!(d["opened"]|false)){notify("PC browser did not open; check PC");return;}
+#endif
+            roomSession=session;roomAt=now()+2000;notify("Edit your room on the PC browser");
+        }else if(ok&&(d["pending"]|false)){
+            if(encodeRooms(cfg)!=roomSnapshot){roomSession.clear();notify("Room changed locally; reopen web editor");return;}
+            string layout;serializeJson(d["layout"],layout);Settings next=cfg;
+            if(applyRooms(next,layout)&&Device::save(next)){cfg=std::move(next);roomSession.clear();notify("Website room applied");changed=true;}
+            else {roomSession.clear();notify("Invalid room or settings could not be saved");}
+        }else if(e.status==404||e.status==410||e.status==401||e.status==403){roomSession.clear();notify("Website editor session ended");}
+        else roomAt=now()+2000;
+        return;
+    }
+
     bool screenKind=e.kind==ScreenCapture||e.kind==ScreenPreviewData||e.kind==ScreenAsk||e.kind==ScreenDiscard;
     if(e.id!=(screenKind?screenRequestId:generation))return;
     bool ok = e.status == 200;
@@ -845,6 +882,11 @@ void Assistant::tick(bool wantHost, bool wantArtwork) {
     Event event{};
     while (poll(event))
         handle(std::move(event));
+    if(!roomSession.empty()&&due(roomDeadline)){roomSession.clear();roomPending=false;++roomRequestId;}
+    if(!roomSession.empty()&&!roomPending&&due(roomAt)){
+        roomPending=submit({RoomEditorPoll,roomRequestId,pcBase(cfg)+"/room/editor/pending",string("{\"session\":\"")+roomSession+"\"}"});
+        roomAt=now()+2000;
+    }
     if(!pcIntent.empty()&&!pcAskPending&&due(pcAskAt)){
         if(due(pcAskDeadline))finishPcAsk("The PC companion hasn't responded. Check the PC link and try again.");
         else startPcAsk();

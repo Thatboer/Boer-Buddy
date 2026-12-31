@@ -278,6 +278,12 @@ bool openIntegrations(bool voice) {
     auto exe=dir+L"\\BOER-Integrations.exe";
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",exe.c_str(),voice?L"--voice":nullptr,dir.c_str(),SW_SHOWNORMAL))>32;
 }
+bool openRoomEditor(const std::string& url) {
+    const std::string prefix="http://127.0.0.1:8766/";
+    if(url.size()>240||url.rfind(prefix,0)!=0||!std::all_of(url.begin()+prefix.size(),url.end(),[](unsigned char c){return (c>='0'&&c<='9')||(c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='/'||c=='?'||c=='='||c=='-'||c=='_'||c=='.'||c=='#'||c=='&';}))return false;
+    std::wstring wide(url.begin(),url.end());
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",wide.c_str(),nullptr,nullptr,SW_SHOWNORMAL))>32;
+}
 bool openNetworkSettings() {
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr,L"open",L"ms-settings:network-status",nullptr,nullptr,SW_SHOWNORMAL))>32;
 }

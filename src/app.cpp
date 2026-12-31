@@ -36,11 +36,11 @@ enum Page {
     Saver,
     Appearance,
     Backends,
-    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices, DeskDecorPage
+    SkinEditor, ThemePage, DeckPage, DeckEdit, DeskStyle, ScreenPreview, DeskClockStyle, SaverStyle, RoomStyle, ChimeSettings, VoiceChoices, DeskDecorPage, RoomEditorPage
 };
 const char* names[] = {"Desk",    "Chat",      "Focus",  "Music",   "System",      "Settings",
                        "AI connections", "Companion", "Wi-Fi",  "Display", "Diagnostics", "History",
-                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices", "Desk details"};
+                       "Models",  "States",    "Editor", "Sleep",   "Saver", "Characters", "AI backends", "Skin preview", "Theme", "Deck", "Edit deck", "Desk & clock", "Screen preview", "Desk clock", "Screensaver style", "Room style", "Focus sounds", "Voices", "Desk details", "Room creator"};
 const char* characters[] = {"BOER Robot", "Yellow Duck", "Moon Cat", "Custom skin", "Copper Fox", "Mint Frog", "Honey Bear", "Night Owl", "Pearl Bunny", "Indigo Penguin", "Ember Red Panda", "Ocean Turtle"};
 const char* moods[] = {"Idle", "Listening", "Processing", "Speaking", "Disconnected", "Error"};
 Image tabs[] = {Icon::desk, Icon::chat, Icon::focus, Icon::music, Icon::monitor};
@@ -234,6 +234,7 @@ void updateClock(bool paint) {
     }
 }
 void scene() {
+    Scene::setCustomRoom(cfg.customRoom,cfg.rooms[cfg.roomSlot]);
     Scene::setRoomStyle(cfg.roomStyle);
     Scene::setDeskDecor(cfg.deskDecor);
     Scene::setBackground(cfg.background==5?ai.weatherBackground:cfg.background);
@@ -262,7 +263,7 @@ void scene() {
         dateLabel=label(root,32,y,201,"",20,0xf9f6ff);
     }
     int wy=cfg.deskClockStyle==3?93:cfg.deskClockStyle==2?218:200;
-    string weather=cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background];
+    string weather=cfg.customRoom?("Custom room "+to_string(cfg.roomSlot+1)):cfg.background==5?(ai.weatherReady?ai.weatherLabel:"Weather pending / clock fallback"):backgroundNames[cfg.background];
     label(root,33,wy+1,250,weather,14,0x151225);
     label(root,32,wy,250,weather,14,0xf9f6ff);
 }
@@ -1444,6 +1445,7 @@ void display() {
         panel, Icon::focus);
     button(root,532,342,244,51,"Screen off",[]{sleep(false);},soft,Icon::moon);
 }
+void beginRoomEdit();
 void deskStyle(){
     title("Desk & clock",Display,true);
     label(root,475,87,300,"Make Buddy yours",14,dim,LV_TEXT_ALIGN_RIGHT);
@@ -1459,8 +1461,82 @@ void deskStyle(){
         label(tile,62,60,290,values[i],16,dim);icon(tile,336,79,Icon::right,dim);
         bind(tile,[p=pages[i]]{go(p);});
     }
-    button(root,24,369,752,42,"Desk details  /  accessories & character aura",[]{deskDetailsReturn=DeskStyle;go(DeskDecorPage);},accent,Icon::spark,fg,16);
+    button(root,24,369,370,42,"Room creator",[]{beginRoomEdit();},accent,Icon::desk,fg,16);
+    button(root,406,369,370,42,"Desk details / aura",[]{deskDetailsReturn=DeskStyle;go(DeskDecorPage);},panel,Icon::spark,fg,16);
 }
+int roomSelected=-1, roomCatalog=0;
+bool roomMoving=false,roomUndoAvailable=false;
+RoomEditor::Layout roomUndo{};
+int undoRoomSlot=-1;
+RoomEditor::Layout& activeRoom(){return cfg.rooms[cfg.roomSlot];}
+void beginRoomEdit(){roomSelected=-1;roomMoving=false;roomUndoAvailable=false;go(RoomEditorPage);}
+void roomChange(){roomUndo=activeRoom();roomUndoAvailable=true;undoRoomSlot=cfg.roomSlot;}
+void roomSave(){activeRoom()=RoomEditor::sanitize(activeRoom());save();refresh();}
+void roomEditor(){
+    title("Room creator",DeskStyle,true);
+#if defined(_WIN32)||defined(ARDUINO)
+    button(root,300,68,92,46,"Web editor",[]{ai.openRoomEditor();},panel,nullptr,fg,14);
+#endif
+    button(root,400,68,116,46,"Room "+to_string(cfg.roomSlot+1),[]{
+        cfg.roomSlot=(cfg.roomSlot+1)%RoomEditor::slots;roomSelected=-1;roomMoving=false;roomUndoAvailable=false;save();refresh();
+    },panel,nullptr,fg,14);
+    button(root,526,68,132,46,cfg.customRoom?"Custom: ON":"Custom: OFF",[]{cfg.customRoom=!cfg.customRoom;save();refresh();},cfg.customRoom?accent:panel,nullptr,fg,14);
+    button(root,668,68,108,46,"Use room",[]{cfg.customRoom=true;save();go(Desk);},soft,Icon::desk,fg,14);
+    auto& room=activeRoom();
+    // 800x280 room image is scaled to 560x196 with a touch overlay.
+    Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
+    Scene::setCustomRoom(true,room);
+    auto canvas=rect(root,24,122,560,196,0x1e1830,0);
+    auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(0,Mood::Idle,12,0,false));
+    lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
+    lv_obj_clear_flag(image,LV_OBJ_FLAG_CLICKABLE);
+    if(roomSelected>=room.count)roomSelected=-1;
+    if(roomSelected>=0){auto o=room.items[roomSelected];auto marker=rect(canvas,(o.x-RoomEditor::span(o))*7/5,(o.y-RoomEditor::height(o))*7/5,RoomEditor::span(o)*14/5,RoomEditor::height(o)*7/5,clear,2);
+        lv_obj_set_style_bg_opa(marker,LV_OPA_TRANSP,0);lv_obj_set_style_border_width(marker,2,0);
+        lv_obj_set_style_border_color(marker,col(0xe6d5ff),0);lv_obj_clear_flag(marker,LV_OBJ_FLAG_CLICKABLE);}
+    bind(canvas,[]{
+        auto in=lv_indev_active();if(!in)return;lv_point_t p{};lv_indev_get_point(in,&p);
+        int x=(p.x-24)*5/7,y=(p.y-122)*5/7;
+        auto& room=activeRoom();
+        if(roomMoving&&roomSelected>=0&&roomSelected<room.count){
+            roomChange();auto& o=room.items[roomSelected];o.x=x;o.y=y+RoomEditor::height(o)/2;roomMoving=false;roomSave();return;
+        }
+        roomSelected=RoomEditor::hit(room,x,y);roomMoving=false;refresh();
+    });
+    label(root,594,124,180,"Furniture catalog",16,fg);
+    button(root,594,148,49,43,"<",[]{roomCatalog=(roomCatalog+RoomEditor::types-1)%RoomEditor::types;refresh();},panel);
+    button(root,727,148,49,43,">",[]{roomCatalog=(roomCatalog+1)%RoomEditor::types;refresh();},panel);
+    label(root,645,152,80,RoomEditor::furniture[roomCatalog],14,violet,LV_TEXT_ALIGN_CENTER,true);
+    button(root,594,199,182,42,"+ Add ("+to_string(room.count)+"/10)",[]{
+        auto& r=activeRoom();if(r.count>=RoomEditor::capacity){ai.notify("Room is full. Remove an object first.");return;}
+        roomChange();roomSelected=r.count++;r.items[roomSelected]={roomCatalog,65+(roomSelected%5)*68,roomCatalog==7||roomCatalog==8?72:135,0,1};roomMoving=false;roomSave();
+    },accent,nullptr,fg,16);
+    button(root,594,247,182,32,string("Wall: ")+RoomEditor::walls[room.wall],[]{roomChange();activeRoom().wall=(activeRoom().wall+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
+    button(root,594,284,182,34,string("Floor: ")+RoomEditor::floors[room.floor],[]{roomChange();activeRoom().floor=(activeRoom().floor+1)%RoomEditor::surfaces;roomSave();},panel,nullptr,fg,14);
+    auto selected=roomSelected>=0;
+    string status=roomMoving?"Tap where the selected item should move":selected?string(RoomEditor::furniture[room.items[roomSelected].type])+" selected - use Move or Sel for next item":"Tap furniture or Sel to cycle - Add from catalog";
+    label(root,24,323,752,status,14,roomMoving?0xf0cc87:dim);
+    const int y=348,h=40;
+    auto change=[selected](int action){
+        if(!selected||roomSelected<0||roomSelected>=activeRoom().count)return;
+        roomChange();auto& r=activeRoom();auto& o=r.items[roomSelected];
+        if(action==0)o.color=(o.color+1)%RoomEditor::colors;
+        if(action==1)o.size=(o.size+1)%3;
+        if(action==2&&roomSelected+1<r.count){std::swap(o,r.items[roomSelected+1]);roomSelected++;}
+        if(action==3){for(int i=roomSelected;i<r.count-1;i++)r.items[i]=r.items[i+1];r.items[--r.count]={};roomSelected=-1;roomMoving=false;}
+        roomSave();
+    };
+    button(root,24,y,112,h,roomMoving?"Cancel move":"Move",[selected]{if(selected){roomMoving=!roomMoving;refresh();}},roomMoving?accent:panel,nullptr,selected?fg:dim,14);
+    button(root,142,y,112,h,selected?RoomEditor::palette[room.items[roomSelected].color]:"Color",[change]{change(0);},panel,nullptr,selected?fg:dim,14);
+    button(root,260,y,88,h,selected?string("Size ")+to_string(room.items[roomSelected].size+1):"Size",[change]{change(1);},panel,nullptr,selected?fg:dim,14);
+    button(root,354,y,48,h,"Up",[change]{change(2);},panel,nullptr,selected?fg:dim,14);
+    button(root,406,y,48,h,"Sel",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
+    button(root,460,y,100,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
+    button(root,566,y,100,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
+    button(root,672,y,104,h,"Reset room",[]{roomChange();activeRoom()={};roomSelected=-1;roomMoving=false;roomSave();},panel,nullptr,dim,14);
+    label(root,24,393,752,"Saved locally per room  |  Custom room keeps original presets intact",12,dim);
+}
+
 void deskDecor(){
     title("Desk details",deskDetailsReturn,true);
     button(root,470,68,146,46,"Preview desk",[]{go(Desk);},soft,Icon::desk,fg,14);
@@ -1715,6 +1791,7 @@ void draw() {
         case DeskStyle:deskStyle();break;
         case DeskClockStyle:deskClockStyle();break;
         case DeskDecorPage:deskDecor();break;
+        case RoomEditorPage:roomEditor();break;
         case RoomStyle:roomStyle();break;
         case SaverStyle:saverStyle();break;
         case ChimeSettings:chimeSettings();break;
@@ -1742,6 +1819,7 @@ void draw() {
 } // namespace
 void start() {
     Device::load(cfg);timer.load();
+    Scene::setCustomRoom(cfg.customRoom,cfg.rooms[cfg.roomSlot]);
     UI::setTheme(cfg.theme);Scene::setTheme(cfg.theme);Scene::setBackground(cfg.background==5?4:cfg.background);
 #ifndef ARDUINO
     Device::loadSkin();

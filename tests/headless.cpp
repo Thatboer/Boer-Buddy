@@ -300,13 +300,36 @@ void navTest() {
     click(396, 244, "Display");
     check(brightness == 80, "wake");
     click(620,90,"Desk & clock");snap("Settings-Categories");
-    click(400,389,"Desk details");snap("Desk-Details");
+    click(590,389,"Desk details");snap("Desk-Details");
     for(int i=0;i<DeskDecor::Count;i++)click(735,145+i*57);
     Settings decor;check(decode(decor,saved)&&decor.deskDecor==DeskDecor::Options{{1,1,1,1,1}},"independent desk choices persist");
     snap("Desk-Details-Custom");click(545,91,"Desk");snap("Customized-Desk");
-    click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");click(400,389,"Desk details");
+    click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");click(590,389,"Desk details");
     click(330,145);check(decode(decor,saved)&&decor.deskDecor[0]==0&&decor.deskDecor[2]==1,"single choice cycles without changing others");
     click(702,91);check(decode(decor,saved)&&decor.deskDecor==DeskDecor::Options{},"reset restores defaults");
+    click(44,90,"Desk & clock");
+    click(200,389,"Room creator");
+    click(684,219); // bed
+    click(751,170);click(684,219); // desktop PC
+    Settings room;
+    check(decode(room,saved)&&room.rooms[0].count==2&&room.rooms[0].items[1].type==1,"add different furniture");
+    click(200,369);click(300,369); // color and size
+    check(decode(room,saved)&&room.rooms[0].items[1].color==1&&room.rooms[0].items[1].size==2,"object color and size");
+    click(80,369);click(472,269); // move to new anchored location
+    check(decode(room,saved)&&room.rooms[0].items[1].x>300,"touch placement");
+    snap("Room-Creator");
+    click(680,261);click(680,301); // wall floor
+    check(decode(room,saved)&&room.rooms[0].wall==1&&room.rooms[0].floor==1,"wall and floor choices");
+    click(456,91);click(684,219);
+    check(decode(room,saved)&&room.roomSlot==1&&room.rooms[0].count==2&&room.rooms[1].count==1,"independent room layouts");
+    click(510,369);check(decode(room,saved)&&room.rooms[1].count==0,"delete furniture");
+    click(616,369);check(decode(room,saved)&&room.rooms[1].count==1,"undo delete");
+    click(725,369);check(decode(room,saved)&&room.rooms[1].count==0,"reset room");
+    click(456,91);click(456,91);click(591,91);
+    check(decode(room,saved)&&room.roomSlot==0&&room.customRoom,"activate custom room");
+    click(722,91,"Desk");snap("Custom-Room");
+    click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");click(200,389,"Room creator");click(591,91);
+    check(decode(room,saved)&&!room.customRoom&&room.rooms[0].count==2,"original presets restored without deleting layouts");
     click(44,90,"Desk & clock");
     click(200,180,"Room style");click(350,235);
     Settings style;check(decode(style,saved)&&style.background==1,"day backdrop persisted");
@@ -545,6 +568,16 @@ int main(int argc, char** argv) {
     defaults.focusSeconds={{1200,420}};
     check(decode(focusRoundTrip,encode(defaults))&&focusRoundTrip.focusSeconds==defaults.focusSeconds,"independent focus preset persistence");
     check(decode(focusRoundTrip,"{\"focusSeconds\":[0,90000]}")&&focusRoundTrip.focusSeconds[0]==10&&focusRoundTrip.focusSeconds[1]==5700,"unsafe timer presets clamped");
+    Settings roomMigration;check(decode(roomMigration,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":99,\"rooms\":[[99,-99,[999,-40,900,999,99]],[],[]]}")&&roomMigration.customRoom&&roomMigration.roomSlot==2&&roomMigration.rooms[0].wall==5&&roomMigration.rooms[0].floor==0&&roomMigration.rooms[0].items[0]==RoomEditor::Item{9,40,138,7,2},"room input bounds");
+    check(decode(roomMigration,"{\"roomSchema\":9,\"customRoom\":true,\"rooms\":[[0,0,[0,0,0,0,0]]]}")&&!roomMigration.customRoom&&roomMigration.rooms[0].count==0,"unknown schema safely ignored");
+    Settings roomFull;roomFull.customRoom=true;roomFull.roomSlot=2;roomFull.model="preserve-model";
+    for(auto& r:roomFull.rooms){r.count=RoomEditor::capacity;for(int i=0;i<r.count;i++)r.items[i]={i,40+i*30,138,i%8,2};}
+    Settings roomApplied;roomApplied.model="unchanged";
+    check(applyRooms(roomApplied,encodeRooms(roomFull))&&roomApplied.rooms==roomFull.rooms&&roomApplied.roomSlot==2&&roomApplied.customRoom&&roomApplied.model=="unchanged","strict web room-only round trip");
+    const auto originalRooms=encodeRooms(roomApplied);
+    check(!applyRooms(roomApplied,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":0,\"rooms\":[[0,0,[0,-1,100,0,1]],[0,0],[0,0]]}")&&encodeRooms(roomApplied)==originalRooms,"reject unsafe web coordinates atomically");
+    check(!applyRooms(roomApplied,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":0,\"rooms\":[[0,0],[0,0],[0,0]],\"panelKey\":\"no\"}")&&encodeRooms(roomApplied)==originalRooms,"reject extra settings from website");
+    check(encode(roomFull).size()<4096,"all 30 objects fit existing settings cap");
     Settings decorMigration;check(decode(decorMigration,"{\"deskDecor\":[90,-7,2,1,99]}")&&decorMigration.deskDecor==DeskDecor::Options{{3,0,2,1,3}},"out of range desk choices are clamped");
     check(decode(decorMigration,"{}")&&decorMigration.deskDecor==DeskDecor::Options{},"legacy settings default to original desk");
     Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=10;themeTest.roomStyle=4;themeTest.chimeVolume=35;

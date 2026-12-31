@@ -13,6 +13,26 @@
 #include <chrono>
 #endif
 using std::string;
+string encodeRooms(const Settings& s) {
+    JsonDocument j; j["roomSchema"]=1;j["customRoom"]=s.customRoom;j["roomSlot"]=s.roomSlot;
+    auto rooms=j["rooms"].to<JsonArray>();
+    for(auto raw:s.rooms){auto room=RoomEditor::sanitize(raw);auto row=rooms.add<JsonArray>();row.add(room.wall);row.add(room.floor);for(int i=0;i<room.count;i++){auto o=room.items[i];auto obj=row.add<JsonArray>();obj.add(o.type);obj.add(o.x);obj.add(o.y);obj.add(o.color);obj.add(o.size);}}
+    string out;serializeJson(j,out);return out;
+}
+bool applyRooms(Settings& s,const string& text) {
+    if(text.size()>2048)return false;
+    JsonDocument j;if(deserializeJson(j,text)||!j.is<JsonObject>()||j.size()!=4||!j["roomSchema"].is<int>()||j["roomSchema"].as<int>()!=1||!j["customRoom"].is<bool>()||!j["roomSlot"].is<int>()||!j["rooms"].is<JsonArray>()||j["rooms"].size()!=RoomEditor::slots)return false;
+    int slot=j["roomSlot"].as<int>();if(slot<0||slot>=RoomEditor::slots)return false;
+    std::array<RoomEditor::Layout,RoomEditor::slots> layouts{};
+    for(int k=0;k<RoomEditor::slots;k++){
+        auto row=j["rooms"][k].as<JsonArray>();auto &l=layouts[k];
+        if(row.size()<2||row.size()>2+RoomEditor::capacity||!row[0].is<int>()||!row[1].is<int>())return false;
+        l.wall=row[0].as<int>();l.floor=row[1].as<int>();if(l.wall<0||l.wall>=RoomEditor::surfaces||l.floor<0||l.floor>=RoomEditor::surfaces)return false;
+        for(size_t n=2;n<row.size();n++){auto a=row[n].as<JsonArray>();if(a.size()!=5)return false;for(auto x:a)if(!x.is<int>())return false;
+            RoomEditor::Item item{a[0].as<int>(),a[1].as<int>(),a[2].as<int>(),a[3].as<int>(),a[4].as<int>()};if(!(item==RoomEditor::sanitize(item)))return false;l.items[l.count++]=item;}
+    }
+    s.rooms=layouts;s.roomSlot=slot;s.customRoom=j["customRoom"].as<bool>();return true;
+}
 string encode(const Settings& s) {
     JsonDocument j;
     j["server"] = s.server;
@@ -36,6 +56,9 @@ string encode(const Settings& s) {
     j["background"]=s.background; j["roomStyle"]=s.roomStyle; j["clockStyle"]=s.clockStyle;j["deskClockStyle"]=s.deskClockStyle;
     auto decor=j["deskDecor"].to<JsonArray>();
     for(int option:s.deskDecor)decor.add(option);
+    j["roomSchema"]=1;j["customRoom"]=s.customRoom;j["roomSlot"]=s.roomSlot;
+    auto rooms=j["rooms"].to<JsonArray>();
+    for(auto raw:s.rooms){auto room=RoomEditor::sanitize(raw);auto row=rooms.add<JsonArray>();row.add(room.wall);row.add(room.floor);for(int i=0;i<room.count;i++){auto o=room.items[i];auto obj=row.add<JsonArray>();obj.add(o.type);obj.add(o.x);obj.add(o.y);obj.add(o.color);obj.add(o.size);}}
     j["saverBrightness"]=s.saverBrightness; j["chimeVolume"]=s.chimeVolume;
     auto durations=j["focusSeconds"].to<JsonArray>();
     for(int duration:s.focusSeconds)durations.add(duration);
@@ -99,6 +122,15 @@ bool decode(Settings& s, const string& text) {
     s.deskDecor={};
     if(j["deskDecor"].is<JsonArray>()&&j["deskDecor"].size()==DeskDecor::Count)
         for(size_t i=0;i<DeskDecor::Count;i++)s.deskDecor[i]=DeskDecor::sanitize(i,j["deskDecor"][i]|0);
+    const bool roomSchema=(j["roomSchema"]|0)==1;
+    s.customRoom=roomSchema&&(j["customRoom"]|false);s.roomSlot=std::clamp(j["roomSlot"]|0,0,RoomEditor::slots-1);s.rooms={};
+    if(roomSchema&&j["rooms"].is<JsonArray>())for(int k=0;k<RoomEditor::slots;k++){
+        auto arr=j["rooms"][k].as<JsonArray>();if(arr.isNull()||arr.size()<2)continue;
+        auto& room=s.rooms[k];room.wall=arr[0]|0;room.floor=arr[1]|0;
+        for(size_t i=2;i<arr.size()&&room.count<RoomEditor::capacity;i++){auto obj=arr[i].as<JsonArray>();if(obj.size()!=5)continue;bool valid=true;for(auto v:obj)valid&=v.is<int>();if(!valid)continue;
+            room.items[room.count++]={obj[0]|0,obj[1]|0,obj[2]|0,obj[3]|0,obj[4]|1};}
+        room=RoomEditor::sanitize(room);
+    }
     s.saverBrightness=std::clamp(j["saverBrightness"]|48,10,100);
     s.chimeVolume=std::clamp(j["chimeVolume"]|28,0,100);
     s.focusSeconds={{1500,300}};
@@ -416,7 +448,7 @@ bool enqueue(Job j) {
     std::lock_guard<std::mutex> guard(lock);
 #ifndef ARDUINO
     bool voice = j.kind==Record||j.kind==Transcribe||j.kind==Speak||j.kind==VoiceStatus||j.kind==Wake||j.kind==VoicePrefs||j.kind==VoicePreview;
-    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness)?mediaJobs:jobs;
+    auto& queue=voice?voiceJobs:(j.kind==Status||j.kind==Media||j.kind==Artwork||j.kind==Weather||j.kind==ScreenCapture||j.kind==ScreenPreviewData||j.kind==ScreenDiscard||j.kind==AvatarSkin||j.kind==Net::PcAwareness||j.kind==RoomEditorStart||j.kind==RoomEditorPoll)?mediaJobs:jobs;
 #else
     auto& queue=jobs;
 #endif
