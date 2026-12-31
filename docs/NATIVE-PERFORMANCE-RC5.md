@@ -22,10 +22,9 @@ isolated performance candidate, not a production release or a full Rust rewrite.
   CPU delta samplers rewarm after gaps longer than 5 s, avoiding a misleading
   long-idle average. The first request after an idle gap pays only one fresh
   interval. No background polling.
-- Windows explicit awareness requests reuse successful basename lookups only
-  within a single snapshot and use the verified packaged Rust basename
-  lookup when available. It uses the same already-discovered PID with limited
-  query rights, discards the path, and falls back to the existing Python call.
+- Windows explicit awareness requests reuse successful existing basename
+  lookups only within a single snapshot. The experimental native FFI basename
+  lookup was measured and removed because it was slower than psutil.
   Window enumeration, focus, titles/game marker, display policy, and all
   media and privacy boundaries remain unchanged. No cache spans questions.
 - Native USB remains opt-in, and no physical device behavior is claimed here.
@@ -104,3 +103,42 @@ A separate local experiment avoiding allocation of a full Rust JSON Value
 tree showed approximately 1 ms saved per synthetic 65 KiB request. It was
 deliberately not included: at physical serial speed the gain is small and
 existing malformed JSON semantics are more valuable than that optimization.
+
+## Actual Windows CI evidence and deliberately discarded optimization
+
+The same initial candidate's Windows job also passed all three 2161-case PC
+regressions, three 55-case native integrations, and the actual packaged
+BOER-PC.exe native/USB self-tests and live system-awareness check with USB
+disabled. The helper's measured readiness was approximately 2.01 s on that
+runner; there is no comparable packaged RC5 startup measurement in this run.
+
+| Windows CI source/worker workload | Exact RC5 | Initial candidate |
+|---|---:|---:|
+| Legacy full status median | 136.008 ms | 12.636 ms |
+| Legacy overview median | 135.608 ms | 11.748 ms |
+| Legacy 25-request concurrent batch | 3040.184 ms | 47.347 ms |
+| Native startup readiness | 739.914 ms | 545.067 ms |
+| Native first status after readiness | 12.714 ms | 12.234 ms |
+| Approximate combined native cold | 752.628 ms | 557.301 ms |
+| Native warmed status median | 1.518 ms | 13.928 ms |
+| Native warmed status p95 | 16.187 ms | 17.297 ms |
+| Native concurrent batch | 62.933 ms | 62.626 ms |
+| Native RSS | 39.379 MiB | 39.363 MiB |
+| Legacy RSS | 34.109 MiB | 34.102 MiB |
+| Idle CPU all cases | 0% | 0% |
+| Worker artwork median | 1720.6 µs | 1463.8 µs |
+| Worker CPU time per 664-request workload | 0.281 s | 0.234 s |
+| Worker RSS | 7.172 MiB | 7.156 MiB |
+
+Windows source timings show scheduler/timer jitter even on identical
+pc/status paths. Native steady-state latency did **not** improve reliably;
+only the faster cold path and unchanged concurrent batch are supported.
+
+Most importantly, the experimental Rust basename FFI was **slower** than
+the existing psutil call (26.843 vs 9.586 µs per fixture PID). The initial
+eight-window snapshot's total scan improved from 550.013 to 508.133 µs
+because repeated queries for the same PID dropped from 8 to 1. The final
+candidate removes that FFI and preserves only the existing basename lookup
+with a bounded request-local cache. Actual Windows cache-only measurements
+are collected by the final branch workflow. No user process names, paths,
+screen pixels or window titles are stored in performance reports.

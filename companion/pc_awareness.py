@@ -162,7 +162,7 @@ def display_answer(rows):
     return f"Connected displays: {len(rows)}. " + "; ".join(labels) + "."
 
 
-def visible_windows(native_lookup=None):
+def visible_windows():
     """Get one snapshot of the current desktop; never retain a previous window."""
     if sys.platform != "win32":
         return None
@@ -204,12 +204,7 @@ def visible_windows(native_lookup=None):
     def process_name(pid):
         if pid in names_by_pid:
             return names_by_pid[pid]
-        try:
-            name = native_lookup(pid) if native_lookup is not None else None
-        except Exception:
-            name = None
-        if not name:
-            name = psutil.Process(pid).name()
+        name = psutil.Process(pid).name()
         if len(names_by_pid) < 1024:
             names_by_pid[pid] = name
         return name
@@ -441,8 +436,7 @@ def answer(service, intent):
         except Exception:
             return display_answer(None)
     try:
-        native = getattr(getattr(service, "native_metrics", None), "process_name", None)
-        rows = visible_windows(native) if native is not None else visible_windows()
+        rows = visible_windows()
     except Exception:
         rows = None
     if intent != "overview":

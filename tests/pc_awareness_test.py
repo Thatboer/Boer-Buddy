@@ -47,9 +47,7 @@ class AwarenessTests(TestCase):
         with patch.object(awareness,"get_media_facts",side_effect=[[{"track":"One","playing":True}],[{"track":"Two","playing":True}]]):
             self.assertIn("One",self.service.handle("POST","/pc/awareness",{"intent":"media"})["answer"])
             self.assertIn("Two",self.service.handle("POST","/pc/awareness",{"intent":"media"})["answer"])
-    def test_native_lookup_does_not_cache_window_snapshots(self):
-        native = Mock()
-        self.service.native_metrics = native
+    def test_window_snapshots_are_fresh_each_request(self):
         current = [{"name":"New foreground fixture","game":"","foreground":True}]
         with patch.object(awareness,"visible_windows",side_effect=[self.rows,current]) as scan:
             first=awareness.answer(self.service,"foreground")
@@ -57,7 +55,7 @@ class AwarenessTests(TestCase):
         self.assertIn("BOER Buddy",first)
         self.assertIn("New foreground fixture",second)
         self.assertEqual(scan.call_count,2)
-        self.assertEqual(scan.call_args.args,(native.process_name,))
+        self.assertEqual(scan.call_args.args,())
 
     def test_active_media_lock_never_replays_control_or_waits_unbounded(self):
         self.service.media_lock = Mock()

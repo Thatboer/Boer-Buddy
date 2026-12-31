@@ -479,7 +479,6 @@ pub mod media;
 
 pub mod presence;
 
-pub mod process_name;
 
 /// ABI contract for the packaged native core.
 #[unsafe(no_mangle)]

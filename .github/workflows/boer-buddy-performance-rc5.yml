@@ -55,7 +55,7 @@ jobs:
           python tests/performance_benchmark.py --repo . --lib rust-lab/target/release/boer_buddy_rust_link.dll --worker rust-lab/target/release/boer-buddy-rust-link.exe --baseline-repo baseline --baseline-lib baseline/rust-lab/target/release/boer_buddy_rust_link.dll --baseline-worker baseline/rust-lab/target/release/boer-buddy-rust-link.exe --rounds 3 --count 25 | Out-File -Encoding utf8 perf-reports/pc-comparison.json
           if ($LASTEXITCODE) { throw "Source service benchmark failed" }
           Get-Content perf-reports/pc-comparison.json
-          python tests/windows_native_awareness_performance.py --library rust-lab/target/release/boer_buddy_rust_link.dll --baseline baseline | Out-File -Encoding utf8 perf-reports/native-awareness.json
+          python tests/windows_native_awareness_performance.py --baseline baseline | Out-File -Encoding utf8 perf-reports/native-awareness.json
           if ($LASTEXITCODE) { throw "Native awareness benchmark failed" }
           Get-Content perf-reports/native-awareness.json
           python tests/performance_worker_benchmark.py --baseline baseline/rust-lab/target/release/boer-buddy-rust-link.exe --candidate rust-lab/target/release/boer-buddy-rust-link.exe --rounds 5 --count 300 | Out-File -Encoding utf8 perf-reports/worker.json
