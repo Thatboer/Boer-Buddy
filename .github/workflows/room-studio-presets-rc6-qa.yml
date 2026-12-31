@@ -1,0 +1,119 @@
+name: RC6 homepage and standalone preset compatibility
+on:
+  push:
+    branches:
+      - 'website/room-studio-presets-rc6-qa'
+permissions:
+  contents: read
+jobs:
+  presets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 323454a1e719c69746f81d8f453de4eb391d070b
+          path: rc5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'playwright>=1.51,<2'
+      - run: python -m playwright install --with-deps chromium
+      - name: Browser preset, undo and RC5 compatibility
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          import json,mimetypes,sys,re,copy
+          from playwright.sync_api import sync_playwright,expect
+          root=Path.cwd();sys.path.insert(0,str(root/'rc5/companion'))
+          from room_bridge import RoomBridge,LOCAL,PUBLIC
+          base=PUBLIC+'/Boer-Buddy/';out=root/'rc6-review';out.mkdir()
+          presets=json.loads(re.search(r'const presets=(\[.*?\]);', (root/'room-studio/room-art.js').read_text()).group(1))
+          assert len(presets)==6
+          sample={'roomSchema':1,'customRoom':True,'roomSlot':1,'rooms':[[0,1,[4,80,110,2,1]],[2,2,[1,120,110,6,1]],[3,4,[3,200,120,7,1]]]}
+          bridge=RoomBridge(open_browser=lambda url:False)
+          def route(r):
+              uri=urlsplit(r.request.url)
+              if uri.netloc!='thatboer.github.io' or not uri.path.startswith('/Boer-Buddy/'):return r.abort()
+              rel=uri.path.removeprefix('/Boer-Buddy/');candidate=(root/(rel or 'index.html')).resolve()
+              assert candidate.is_relative_to(root)
+              if candidate.is_dir():candidate=candidate/'index.html'
+              if not candidate.is_file():return r.fulfill(status=404,body='not found')
+              mime='application/wasm' if candidate.suffix=='.wasm' else mimetypes.guess_type(candidate)[0] or 'application/octet-stream'
+              return r.fulfill(status=200,path=str(candidate),content_type=mime)
+          def export(page,target):
+              with page.expect_download() as info:target.locator('#export').click()
+              return json.loads(Path(info.value.path()).read_text())
+          def upload(target,obj):target.locator('#file').set_input_files({'name':'synthetic.json','mimeType':'application/json','buffer':json.dumps(obj).encode()})
+          def fit(page):
+              for _ in range(25):
+                  v=page.locator('#roomStudioFrame').evaluate("f=>({h:f.clientHeight,b:f.contentDocument.body.getBoundingClientRect().height,s:f.contentDocument.documentElement.scrollHeight,y:f.contentWindow.scrollY,w:f.clientWidth,sw:f.contentDocument.documentElement.scrollWidth})")
+                  if v['h']>=v['b']-1 and v['h']<=v['b']+5:break
+                  page.wait_for_timeout(100)
+              assert v['h']>=v['b']-1 and v['h']<=v['b']+5 and v['s']<=v['h']+1 and v['y']==0 and v['sw']<=v['w']+1,v
+          try:
+              with sync_playwright() as p:
+                  browser=p.chromium.launch()
+                  for mode,w,h in [('homepage',1280,800),('standalone',1440,900),('homepage',1920,1080),('standalone',1280,800)]:
+                      page=browser.new_page(viewport={'width':w,'height':h})
+                      errors=[];local=[];page.on('pageerror',lambda e:errors.append(str(e)));page.on('request',lambda r:local.append(r.url) if r.url.startswith(LOCAL) else None)
+                      page.route(base+'**',route)
+                      if mode=='homepage':
+                          page.goto(base+'#room-studio-editor');target=page.frame_locator('#roomStudioFrame')
+                      else:
+                          page.goto(base+'room-studio/');target=page
+                      expect(target.locator('#preset option')).to_have_count(6)
+                      upload(target,sample);expect(target.locator('[data-slot="1"]')).to_have_attribute('aria-pressed','true')
+                      target.locator('#preset').select_option('2')
+                      page.once('dialog',lambda d:d.dismiss());target.locator('#usePreset').click()
+                      assert export(page,target)==sample
+                      page.once('dialog',lambda d:d.accept());target.locator('#usePreset').click()
+                      expect(target.locator('#status')).to_contain_text('Preset applied')
+                      applied=copy.deepcopy(sample);applied['rooms'][1]=presets[2]['room']
+                      assert export(page,target)==applied
+                      target.locator('#undo').click();assert export(page,target)==sample
+                      target.locator('#redo').click();assert export(page,target)==applied
+                      target.locator('#objects button').first.click();target.locator('#paint').select_option('4')
+                      expected=copy.deepcopy(applied);expected['rooms'][1][2][3]=4
+                      assert export(page,target)==expected
+                      assert not local,local
+                      if mode=='homepage':
+                          fit(page)
+                          page.locator('#room-studio-editor').evaluate("e=>e.scrollIntoView({block:'start',behavior:'instant'})")
+                          page.screenshot(path=str(out/f'presets-home-{w}.png'))
+                          target.locator('#fullEditor').click();expect(page).to_have_url(base+'room-studio/')
+                          target=page;assert export(page,target)==expected
+                      else:page.screenshot(path=str(out/f'presets-direct-{w}.png'),full_page=True)
+                      # Old RC5 bridge accepts v1 preset layouts and updated object data.
+                      s=bridge.start(sample);target.locator('#connect').click();expect(target.locator('#pair')).to_be_visible()
+                      target.locator('#readCurrent').uncheck()
+                      target.locator('#token').fill(s['url'].split('#')[1]);target.locator('#pairNow').click()
+                      try:
+                          expect(target.locator('#connection')).to_have_text('PC connected',timeout=6500)
+                      except AssertionError:
+                          expect(target.locator('#pairStatus')).to_contain_text('Could not connect.')
+                          expect(target.locator('#local')).to_have_attribute('href',LOCAL+'/')
+                          # No workaround: the old local editor is opened using its authenticated URL.
+                          page.goto(s['url']);expect(page.locator('#connection')).to_have_text('PC connected')
+                          upload(page,expected);page.locator('#apply').click()
+                          expect(page.locator('#status')).to_contain_text('Sent to Buddy')
+                          print(f'{mode} {w}: public local-network permission restricted; same schema applied from RC5 local editor')
+                      else:
+                          target.locator('#apply').click();expect(target.locator('#status')).to_contain_text('Sent to Buddy')
+                          print(f'{mode} {w}: public browser paired and applied to RC5 bridge')
+                      assert bridge.poll({'session':s['session']})['layout']==expected
+                      bridge.close()
+                      assert not errors,errors
+                      page.close()
+                      print(f'PASS {mode} {w}x{h}: six presets, cancellation, one-slot replace, undo/redo, editable objects, full-window handoff and old bridge apply')
+                  browser.close()
+          finally:bridge.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc6-presets-website-review
+          path: rc6-review/
+          if-no-files-found: ignore
