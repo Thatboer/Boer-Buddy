@@ -167,6 +167,10 @@ class RoomTest(unittest.TestCase):
    page.locator("#redo").click();expect(page.locator("#roomWeather")).to_have_value("2")
    page.locator("[data-slot='1']").click();expect(page.locator("#roomWeather")).to_have_value("0")
    page.locator("[data-slot='0']").click();expect(page.locator("#roomWeather")).to_have_value("2")
+   page.evaluate("localStorage.setItem('boer-room-studio-v1',JSON.stringify("+json.dumps(windowed)+"))")
+   page.locator("#save").click()
+   self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v1'))"),windowed)
+   self.assertEqual(page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v2')).roomWeather"),[2,0,0])
    import os
    if os.environ.get("ROOM_QA_SCREENSHOTS"):
     target=Path(os.environ["ROOM_QA_SCREENSHOTS"]);target.mkdir(parents=True,exist_ok=True)

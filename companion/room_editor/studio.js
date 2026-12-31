@@ -13,7 +13,7 @@ function valid(d){
  return d.rooms.every(r=>Array.isArray(r)&&r.length>=2&&r.length<=12&&int(r[0],0,5)&&int(r[1],0,5)&&r.slice(2).every(o=>Array.isArray(o)&&o.length===5&&int(o[0],0,9)&&int(o[3],0,7)&&int(o[4],0,2)&&int(o[1],24+8*o[4],375-8*o[4])&&int(o[2],30+10*o[4],138)));
 }
 let state=initial(),selected=-1,undoStack=[],redoStack=[],drag=null,placing=null,token='',connected=false,paintFrame=0,pairedLayout=null,weatherSupported=false;
-try{let saved=JSON.parse(localStorage.getItem('boer-room-studio-v1'));if(valid(saved))state=saved}catch{}
+try{for(const key of ['boer-room-studio-v2','boer-room-studio-v1']){let saved=JSON.parse(localStorage.getItem(key));if(valid(saved)){state=saved;break}}}catch{}
 const layout=()=>state.rooms[state.roomSlot], obj=()=>selected>=0?layout()[selected+2]:null;
 const notice=msg=>{$('status').textContent=msg};
 function remember(snapshot=copy(state)){undoStack.push(snapshot);if(undoStack.length>50)undoStack.shift();redoStack=[]}
@@ -45,7 +45,7 @@ $('remove').onclick=()=>mutate(()=>{if(selected>=0)layout().splice(selected+2,1)
 function shiftLayer(d){let n=selected+d;if(n<0||n>=layout().length-2)return;mutate(()=>{[layout()[selected+2],layout()[n+2]]=[layout()[n+2],layout()[selected+2]];selected=n})}
 $('back').onclick=()=>shiftLayer(-1);$('forward').onclick=()=>shiftLayer(1);
 $('reset').onclick=()=>{if(layout().length>2&&confirm('Remove all furniture from this room?'))mutate(()=>{state.rooms[state.roomSlot]=layout().slice(0,2);selected=-1})};
-$('save').onclick=()=>{try{localStorage.setItem('boer-room-studio-v1',JSON.stringify(state));notice('Saved in this browser.')}catch{notice('Local storage unavailable. Export a room file instead.')}};
+$('save').onclick=()=>{try{if(state.roomSchema===2){localStorage.setItem('boer-room-studio-v2',JSON.stringify(state))}else{localStorage.setItem('boer-room-studio-v1',JSON.stringify(state));localStorage.removeItem('boer-room-studio-v2')}notice('Saved in this browser.')}catch{notice('Local storage unavailable. Export a room file instead.')}};
 $('export').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='BOER-Buddy-Rooms.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);notice('Room layout exported.')};
 $('import').onclick=()=>$('file').click();
 $('file').onchange=async()=>{const f=$('file').files[0];$('file').value='';if(!f)return;try{if(f.size>8192)throw Error();const v=JSON.parse(await f.text());if(!valid(v))throw Error();mutate(()=>{state=v;selected=-1;placing=null});notice('Room layouts imported.')}catch{notice('Invalid room file. Only the BOER room schema is accepted.')}};
