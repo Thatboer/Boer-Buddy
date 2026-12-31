@@ -113,6 +113,9 @@ bool moving(int mode,int hour){
 int explicitMode(int mode,int hour){
     if(mode==2)return hour>=6&&hour<18?7:8;
     if(mode==6)return hour>=6&&hour<18?9:10;
+    if(mode==11)return hour>=6&&hour<18?15:16;
+    if(mode==12)return hour>=6&&hour<18?17:18;
+    if(mode==14)return hour>=6&&hour<18?19:20;
     if(mode==4||mode==5)return hour>=5&&hour<7?13:hour>=7&&hour<17?1:hour>=17&&hour<20?3:0;
     return -1;
 }
@@ -145,7 +148,7 @@ Image framebufferSlice(int x,int y,int ww,int hh){
 
 void sceneMatrix(){
     const std::array<int,12> hours={0,4,5,6,7,12,16,17,18,19,20,23};
-    for(int room=0;room<5;room++)for(int mode=0;mode<15;mode++)for(int hi=0;hi<int(hours.size());hi++){
+    for(int room=0;room<5;room++)for(int mode=0;mode<21;mode++)for(int hi=0;hi<int(hours.size());hi++){
         const int hour=hours[hi],minute=(room*17+mode*19+hi*7)%60,theme=(room*5+mode*3+hi)%12,ci=(room*11+mode*7+hi)%11;
         uint32_t t=1000+room*271u+mode*313u+hi*137u,t2=t+1900;
         Mood m=Mood((room+mode+hi)%6);
@@ -165,7 +168,7 @@ void sceneMatrix(){
         if(wet)c.require(diff(withClock,full,0,0,210,218)+diff(withClock,full,540,0,682,218)>0,"weather animates outside companion region");
         // Repaint a different scene to force cache changes; revisiting the exact
         // original room/clock/theme/time must recreate byte-identical output.
-        Config alternate{(room+2)%5,(mode+7)%15,(theme+5)%12,characters[(ci+4)%11],(hour+9)%24,(minute+13)%60,false,Pose::Welcome,500};
+        Config alternate{(room+2)%5,(mode+7)%21,(theme+5)%12,characters[(ci+4)%11],(hour+9)%24,(minute+13)%60,false,Pose::Welcome,500};
         (void)render(alternate,t2+77,Mood::Speaking,c);
         auto repeat=render(cfg,t,m,c);c.require(repeat==withClock,"scene and theme cache rebuild deterministic");
         int force=explicitMode(mode,hour);
@@ -480,6 +483,15 @@ void roomCreatorMatrix(){
         c.require(diff(moved,custom)>12,"move updates pixels without stale cache");
         Scene::setCustomRoom(false,l);c.require(render(cfg,1200,Mood::Idle,c)==preset,"disabled creator reproduces original preset exactly");
         if(color==0&&size==1)ppm(root/"evidence"/("room-creator-"+val(type)+".ppm"),custom);
+    }
+    for(int i=0;i<RoomEditor::presetCount;i++){
+        Case c("room-creator-preset",RoomEditor::presetNames[i]);
+        auto l=RoomEditor::preset(i);
+        Scene::setCustomRoom(true,l);auto custom=render(cfg,1200,Mood::Idle,c);c.h=hash(custom);
+        c.require(isDoubled(custom)&&l.count>0,"editable preset renders");
+        auto partial=animate(2900,Mood::Idle,Scene::render(1200,Mood::Idle,cfg.hour,cfg.minute,cfg.clock),c);
+        c.require(partial==render(cfg,2900,Mood::Idle,c),"preset animation agrees with full render");
+        ppm(root/"evidence"/("room-preset-"+val(i)+".ppm"),custom);
     }
     Case c("room-creator","decorated-studio");
     RoomEditor::Layout l;l.wall=4;l.floor=2;l.count=8;

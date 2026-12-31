@@ -356,7 +356,14 @@ void navTest() {
     check(decode(room,saved)&&room.roomSlot==1&&room.rooms[0].count==2&&room.rooms[1].count==1,"independent room layouts");
     click(510,369);check(decode(room,saved)&&room.rooms[1].count==0,"delete furniture");
     click(616,369);check(decode(room,saved)&&room.rooms[1].count==1,"undo delete");
-    click(725,369);check(decode(room,saved)&&room.rooms[1].count==0,"reset room");
+    auto roomBefore=room.rooms;
+    click(725,369);snap("Room-Layouts");click(680,170); // preview City right
+    check(decode(room,saved)&&room.rooms==roomBefore,"preset preview does not modify saved rooms");
+    click(110,369);check(decode(room,saved)&&room.rooms==roomBefore,"cancel leaves all rooms intact");
+    click(725,369);click(680,170);click(580,369);
+    check(decode(room,saved)&&room.rooms[1]==RoomEditor::preset(1)&&room.rooms[0]==roomBefore[0]&&room.rooms[2]==roomBefore[2],"preset replaces only selected room");
+    click(616,369);check(decode(room,saved)&&room.rooms==roomBefore,"preset undo restores previous layout");
+    click(725,369);click(300,369);check(decode(room,saved)&&room.rooms[1].count==0,"reset room");
     click(456,91);click(456,91);click(591,91);
     check(decode(room,saved)&&room.roomSlot==0&&room.customRoom,"activate custom room");
     click(722,91,"Desk");snap("Custom-Room");
@@ -842,6 +849,13 @@ int main(int argc, char** argv) {
     check(sceneRegion(1000,7,0)!=sceneRegion(1000,8,0),"rain day and night differ");
     check(sceneRegion(1000,9,0)!=sceneRegion(1000,10,0),"snow day and night differ");
     check(sceneRegion(1000,11,0)!=sceneRegion(1600,11,0),"fog animation");
+    for(int mode=15;mode<=20;mode++){
+        Settings weather,restored;weather.background=mode;
+        check(decode(restored,encode(weather))&&restored.background==mode,"manual weather ID persists");
+        check(sceneRegion(1000,mode,0)!=sceneRegion(1600,mode,0),"manual weather animates");
+    }
+    for(int mode=15;mode<=19;mode+=2)
+        check(sceneRegion(1000,mode,0)!=sceneRegion(1000,mode+1,0),"manual day/night weather differs");
     check(sceneRegion(1000,1,3)!=sceneRegion(1000,1,4),"new rooms differ");
     Scene::setRoomStyle(0);Scene::setBackground(0);
     if (argc > 1)

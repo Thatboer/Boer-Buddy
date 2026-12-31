@@ -1,7 +1,7 @@
 name: BOER Buddy room creator checks
 on:
   push:
-    branches: [feature/buddy-room-creator-rc4]
+    branches: [feature/buddy-room-creator-rc4, feature/buddy-room-presets-rc6]
   workflow_dispatch:
 permissions:
   contents: read
