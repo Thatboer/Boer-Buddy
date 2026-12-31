@@ -239,6 +239,7 @@ try:
     assert room[:len(initial_room)]==initial_room,"Previously saved furniture must survive launch and real edit"
     assert len(room)==len(initial_room)+1,"Scaled Add must persist one actual furniture item"
     item=room[-1]
+    capture("RC6-Scaled-Room-Selected")
     # Test actual drag through scaled window coordinates; the new object is a bed.
     gx=20+24+item[1]*7//5
     gy=94+122+(item[2]-15)*7//5

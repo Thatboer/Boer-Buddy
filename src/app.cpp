@@ -1622,14 +1622,14 @@ void roomEditor(){
         if(action==3){for(int i=roomSelected;i<r.count-1;i++)r.items[i]=r.items[i+1];r.items[--r.count]={};roomSelected=-1;roomMoving=false;}
         roomSave();
     };
-    button(root,24,y,112,h,roomMoving?"Cancel move":"Move",[selected]{if(selected){roomMoving=!roomMoving;refresh();}},roomMoving?accent:panel,nullptr,selected?fg:dim,14);
-    button(root,142,y,112,h,selected?RoomEditor::palette[room.items[roomSelected].color]:"Color",[change]{change(0);},panel,nullptr,selected?fg:dim,14);
-    button(root,260,y,88,h,selected?string("Size ")+to_string(room.items[roomSelected].size+1):"Size",[change]{change(1);},panel,nullptr,selected?fg:dim,14);
-    button(root,354,y,48,h,"Front",[change]{change(2);},panel,nullptr,selected&&roomSelected+1<room.count?fg:dim,12);
-    button(root,406,y,48,h,"Next",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
-    button(root,460,y,100,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
-    button(root,566,y,100,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
-    button(root,672,y,104,h,"Layouts",[]{roomPresetOpen=true;roomPresetPick=0;refresh();},soft,nullptr,fg,14);
+    button(root,24,y,94,h,roomMoving?"Cancel":"Move",[selected]{if(selected){roomMoving=!roomMoving;refresh();}},roomMoving?accent:panel,nullptr,selected?fg:dim,14);
+    button(root,124,y,94,h,selected?RoomEditor::palette[room.items[roomSelected].color]:"Color",[change]{change(0);},panel,nullptr,selected?fg:dim,14);
+    button(root,224,y,80,h,selected?string("Size ")+to_string(room.items[roomSelected].size+1):"Size",[change]{change(1);},panel,nullptr,selected?fg:dim,14);
+    button(root,310,y,76,h,"Front",[change]{change(2);},panel,nullptr,selected&&roomSelected+1<room.count?fg:dim,14);
+    button(root,392,y,70,h,"Next",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
+    button(root,468,y,92,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
+    button(root,566,y,92,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
+    button(root,664,y,110,h,"Layouts",[]{roomPresetOpen=true;roomPresetPick=0;refresh();},soft,nullptr,fg,14);
     label(root,24,393,752,cfg.customRoom?"Room is active. Changes save locally as you edit.":"Preview only. Apply & exit to use this room; your presets stay intact.",12,dim);
 }
 
