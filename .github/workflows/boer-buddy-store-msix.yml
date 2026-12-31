@@ -1,0 +1,60 @@
+name: BOER Buddy MSIX construction audit
+on:
+  push:
+    branches: [feature/buddy-store-msix]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p store_msix_test.py
+  sdk-construction:
+    runs-on: windows-latest
+    needs: unit
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RC_RUN: '52901866598'
+      RC_ARTIFACT: '18304338084'
+      RC_COMMIT: 6053554dc206876624ab6efa2c4433f3818b5e26
+      RC_SHA256: 5622ac93e63ea908798a1def2d846cf92d4dc74d35065a527b6eed7d3a89c0f1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p store_msix_test.py
+      - name: Verify exact prior tested RC build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $run = gh api "repos/$env:GH_REPO/actions/runs/$env:RC_RUN" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.head_sha -ne $env:RC_COMMIT -or $run.conclusion -ne 'success' -or $run.path -ne '.github/workflows/boer-buddy-rust-production.yml') { throw 'Unexpected release run' }
+          $artifact = gh api "repos/$env:GH_REPO/actions/artifacts/$env:RC_ARTIFACT" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $artifact.expired -or $artifact.name -ne 'BOER-Buddy-v0.39.0-rc.2-Windows' -or $artifact.workflow_run.id -ne [long]$env:RC_RUN -or $artifact.workflow_run.head_sha -ne $env:RC_COMMIT -or $artifact.digest -ne "sha256:$env:RC_SHA256") { throw 'Unexpected artifact provenance' }
+          $jobs = gh api "repos/$env:GH_REPO/actions/runs/$env:RC_RUN/jobs?per_page=100" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Could not verify candidate tests' }
+          foreach ($gate in @('Verify native core in frozen executable','Verify shipped offline voices on a fresh Windows profile','Test actual packaged panel feature routes','Test actual Windows media sessions through packaged simulator','Verify side-by-side install, Start-menu launch, helper and uninstall')) {
+            if (-not ($jobs.jobs.steps | Where-Object { $_.name -eq $gate -and $_.conclusion -eq 'success' })) { throw "Missing candidate gate: $gate" }
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'tested-windows-rc.zip'
+          curl.exe --silent --show-error --fail --location --header "Authorization: Bearer $env:GH_TOKEN" --output "$zip" "https://api.github.com/repos/$env:GH_REPO/actions/artifacts/$env:RC_ARTIFACT/zip"
+          if ($LASTEXITCODE -ne 0 -or (Get-Item $zip).Length -ne 330057257 -or (Get-FileHash $zip).Hash.ToLower() -ne $env:RC_SHA256) { throw 'Verified release ZIP download failed' }
+      - name: SDK package construction only (never install or sign)
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'tested-windows-rc.zip'
+          $out = Join-Path $env:RUNNER_TEMP 'BOER-Buddy.ci-only.msix'
+          try {
+            python tools/build_store_msix.py "$zip" --sha256 "$env:RC_SHA256" --version 1.0.1.0 --test-identity --output "$out"
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path $out)) { throw 'MSIX construction failed' }
+          } finally {
+            Remove-Item $zip,$out -Force -ErrorAction SilentlyContinue
+          }
