@@ -71,6 +71,7 @@ function rgba(pixels,out){for(let i=0;i<pixels.length;i++){const p=pixels[i],r=p
 const halfWidths=[30,27,15,23,12,15,12,20,31,30],heights=[36,38,35,38,38,39,32,34,36,13];
 function bounds(o){const scale=150+o[4]*50,span=Math.trunc(halfWidths[o[0]]*scale/200)+3,h=Math.trunc(heights[o[0]]*scale/200)+3;return {left:o[1]-span,right:o[1]+span,top:o[2]-h,bottom:o[2]+3}}
 function hit(room,x,y){for(let i=room.length-1;i>=2;i--){const b=bounds(room[i]);if(x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom)return i-2}return -1}
-const api={render,rgba,bounds,hit,W,H};
+const presets=[{"name":"City - desk left","room":[0,1,[8,105,68,1,2],[7,318,64,0,1],[9,88,138,6,2],[1,86,119,1,2],[2,125,136,6,1],[0,310,136,0,2],[5,355,116,5,0],[4,42,118,2,0]]},{"name":"City - desk right","room":[5,0,[8,305,68,1,2],[7,85,66,6,1],[9,302,138,7,2],[0,82,136,5,2],[1,318,119,6,2],[2,278,136,0,1],[5,43,117,3,0],[4,365,118,2,0]]},{"name":"Woodland study","room":[2,2,[8,94,68,2,2],[7,325,65,3,1],[9,93,138,2,2],[3,49,121,7,1],[1,113,119,7,1],[2,138,137,2,0],[0,310,135,5,2],[4,264,120,2,1],[5,359,118,3,1]]},{"name":"Neon gaming den","room":[0,1,[8,100,65,1,2],[7,320,65,4,2],[9,306,138,0,2],[1,306,118,0,2],[2,269,137,4,1],[6,353,116,1,1],[6,257,118,1,0],[0,86,135,6,2],[5,42,116,4,0]]},{"name":"Coastal hideaway","room":[4,2,[8,92,67,1,2],[8,311,67,1,2],[9,314,138,1,2],[0,89,135,5,2],[4,138,118,2,0],[1,310,119,5,2],[2,263,136,1,1],[5,355,117,5,0]]},{"name":"Quiet reading nook","room":[3,3,[7,103,65,3,1],[8,306,67,5,2],[9,88,138,4,2],[3,53,121,7,2],[2,112,133,4,2],[5,143,114,3,1],[0,306,135,5,2],[4,355,118,2,0]]}];
+const api={render,rgba,bounds,hit,presets,W,H};
 if(typeof module!=='undefined')module.exports=api;else window.RoomArt=Object.freeze(api);
 })();

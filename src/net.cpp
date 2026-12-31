@@ -113,7 +113,7 @@ bool decode(Settings& s, const string& text) {
     s.localTime = j["local"] | true;
     s.character = std::clamp(j["character"] | 0, 0, 11);
     s.theme=std::clamp(j["theme"]|0,0,UI::themeCount-1);
-    s.background=std::clamp(j["background"]|0,0,14);
+    s.background=std::clamp(j["background"]|0,0,20);
     s.weatherCity=j["weatherCity"]|"";
     if(s.weatherCity.size()>64||s.weatherCity.find_first_of("\r\n")!=string::npos)s.weatherCity.clear();
     s.roomStyle=std::clamp(j["roomStyle"]|0,0,4);

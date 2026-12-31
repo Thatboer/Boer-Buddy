@@ -346,8 +346,12 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_EXITSIZEMOVE:
         fitWorkspace(w);return 0;
     case WM_DISPLAYCHANGE:
-    case WM_DPICHANGED:
         fitWorkspace(w);return 0;
+    case WM_DPICHANGED: {
+        auto suggested=reinterpret_cast<RECT*>(lp);
+        if(suggested&&!fullscreen)SetWindowPos(w,nullptr,suggested->left,suggested->top,suggested->right-suggested->left,suggested->bottom-suggested->top,SWP_NOACTIVATE|SWP_NOZORDER);
+        fitWorkspace(w);return 0;
+    }
     case WM_SETTINGCHANGE:
         if(wp==SPI_SETWORKAREA){fitWorkspace(w);return 0;}
         return DefWindowProcW(w,msg,wp,lp);

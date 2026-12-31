@@ -53,9 +53,17 @@ jobs:
           $shortcut=$shell.CreateShortcut($link)
           $shortcut.TargetPath = Join-Path $root "BOER-AI.exe"
           $shortcut.WorkingDirectory = $root
-          $shortcut.Arguments = "--desktop"
           $shortcut.Save()
-          python tests/windows_rc_installer.py $root $link
+          $settingsRoot = Join-Path $env:LOCALAPPDATA "BOER-AI"
+          New-Item -ItemType Directory $settingsRoot -Force | Out-Null
+          $settings = Join-Path $settingsRoot "settings.json"
+          $view = Join-Path $settingsRoot "desktop-view.ini"
+          if ((Test-Path $settings) -or (Test-Path $view)) { throw "Expected clean isolated CI profile" }
+          [IO.File]::WriteAllText($settings, '{"demo":true,"voice":false}')
+          for ($round = 1; $round -le 3; $round++) {
+            Write-Host "Workspace synthetic-profile repeat $round/3"
+            python tests/windows_rc_installer.py $root $link
+          }
       - name: Render real PC Manager setup tabs with no account or service activity
         run: python tests/windows_manager_visuals.py
       - uses: actions/upload-artifact@v4

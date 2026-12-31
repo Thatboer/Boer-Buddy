@@ -133,7 +133,7 @@ struct Timer {
         return b;
     }
 } timer;
-const char* backgroundNames[]={"Midnight","Daytime","Rain (auto)","Sunset","Follow clock","Live weather","Snow (auto)","Rainy day","Rainy night","Snowy day","Snowy night","Fog","Thunderstorm","Sunrise","Cloudy"};
+const char* backgroundNames[]={"Midnight","Daytime","Rain (auto)","Sunset","Follow clock","Live weather","Snow (auto)","Rainy day","Rainy night","Snowy day","Snowy night","Fog","Thunderstorm","Sunrise","Cloudy (auto)","Foggy day","Foggy night","Stormy day","Stormy night","Cloudy day","Cloudy night"};
 const char* roomNames[]={"City loft","Woodland studio","Neon arcade","Coastal study","Space observatory"};
 const char* clockNames[]={"Retro digital","Minimal digital","Analog","Modern digital"};
 const char* deskClockNames[]={"Pixel digital","Minimal digital","Analog","Hide clock","Modern digital"};
@@ -1479,11 +1479,12 @@ void deskStyle(){
     button(root,406,369,370,42,"Desk details / aura",[]{deskDetailsReturn=DeskStyle;go(DeskDecorPage);},panel,Icon::spark,fg,16);
 }
 int roomSelected=-1, roomCatalog=0;
-bool roomMoving=false,roomUndoAvailable=false;
+bool roomMoving=false,roomUndoAvailable=false,roomPresetOpen=false;
+int roomPresetPick=0;
 RoomEditor::Layout roomUndo{};
 int undoRoomSlot=-1;
 RoomEditor::Layout& activeRoom(){return cfg.rooms[cfg.roomSlot];}
-void beginRoomEdit(){if(roomDragActive)finishRoomDrag(false);roomSelected=-1;roomMoving=false;roomUndoAvailable=false;go(RoomEditorPage);}
+void beginRoomEdit(){if(roomDragActive)finishRoomDrag(false);roomSelected=-1;roomMoving=false;roomUndoAvailable=false;roomPresetOpen=false;go(RoomEditorPage);}
 void roomChange(){roomUndo=activeRoom();roomUndoAvailable=true;undoRoomSlot=cfg.roomSlot;}
 void roomSave(){activeRoom()=RoomEditor::sanitize(activeRoom());save();refresh();}
 void finishRoomDrag(bool repaint){
@@ -1499,6 +1500,31 @@ bool roomPointer(int& x,int& y){
     x=std::clamp((p.x-24)*5/7,0,399);y=std::clamp((p.y-122)*5/7,0,139);return true;
 }
 void roomEditor(){
+    if(roomPresetOpen){
+        button(root,22,67,48,48,"",[]{roomPresetOpen=false;refresh();},panel,Icon::back);
+        label(root,86,76,370,"Room layouts",24);
+        auto candidate=RoomEditor::preset(roomPresetPick);
+        Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
+        Scene::setCustomRoom(true,candidate);
+        auto canvas=rect(root,24,122,560,196,0x1e1830,0);
+        auto image=lv_image_create(canvas);lv_image_set_src(image,Scene::render(0,Mood::Idle,12,0,false));
+        lv_image_set_pivot(image,0,0);lv_image_set_scale(image,179);lv_obj_set_pos(image,0,0);
+        for(int i=0;i<RoomEditor::presetCount;i++)
+            button(root,594,122+i*33,182,30,RoomEditor::presetNames[i],[i]{roomPresetPick=i;refresh();},roomPresetPick==i?accent:panel,nullptr,fg,14);
+        label(root,24,323,752,"Preview only. Every object can be moved, resized or repainted.",14,dim);
+        button(root,24,348,180,40,"Cancel",[]{roomPresetOpen=false;refresh();},panel);
+        button(root,214,348,180,40,"Clear room",[]{
+            if(activeRoom()!=RoomEditor::Layout{}){roomChange();activeRoom()={};roomSave();}
+            roomPresetOpen=false;roomSelected=-1;roomMoving=false;refresh();
+        },panel);
+        button(root,404,348,372,40,"Replace Room "+to_string(cfg.roomSlot+1),[]{
+            auto next=RoomEditor::preset(roomPresetPick);
+            if(activeRoom()!=next){roomChange();activeRoom()=next;roomSave();}
+            roomPresetOpen=false;roomSelected=-1;roomMoving=false;refresh();
+        },accent);
+        label(root,24,393,752,"Only this room changes. Undo restores your previous layout.",12,dim);
+        return;
+    }
     title("Room creator",DeskStyle,true);
 #if defined(_WIN32)||defined(ARDUINO)
     button(root,300,68,92,46,"Web edit",[]{ai.openRoomEditor();},panel,nullptr,fg,14);
@@ -1603,7 +1629,7 @@ void roomEditor(){
     button(root,406,y,48,h,"Next",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
     button(root,460,y,100,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
     button(root,566,y,100,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
-    button(root,672,y,104,h,"Reset room",[]{if(activeRoom()==RoomEditor::Layout{})return;roomChange();activeRoom()={};roomSelected=-1;roomMoving=false;roomSave();},panel,nullptr,dim,14);
+    button(root,672,y,104,h,"Layouts",[]{roomPresetOpen=true;roomPresetPick=0;refresh();},soft,nullptr,fg,14);
     label(root,24,393,752,cfg.customRoom?"Room is active. Changes save locally as you edit.":"Preview only. Apply & exit to use this room; your presets stay intact.",12,dim);
 }
 
@@ -1625,11 +1651,11 @@ void deskDecor(){
 void roomStyle(){
     title("Room & weather",DeskStyle,true);
     for(int i=0;i<5;i++)button(root,24+i*152,122,144,48,roomNames[i],[i]{cfg.roomStyle=i;save();refresh();},cfg.roomStyle==i?accent:panel,nullptr,fg,14);
-    label(root,24,181,360,"Atmosphere",20,fg);
+    label(root,24,181,360,"Preset room atmosphere",20,fg);
     label(root,440,186,330,"Swipe down for more",14,dim,LV_TEXT_ALIGN_RIGHT);
     weatherList=list(root,24,211,752,123);
-    const int modes[]={0,1,2,3,4,6,7,8,9,10,11,12,13,14};
-    for(int j=0;j<14;j++){int i=modes[j];button(weatherList,(j%3)*250,(j/3)*54,242,47,backgroundNames[i],[i]{
+    const int modes[]={0,1,2,3,4,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20};
+    for(int j=0;j<int(sizeof(modes)/sizeof(modes[0]));j++){int i=modes[j];button(weatherList,(j%3)*250,(j/3)*54,242,47,backgroundNames[i],[i]{
         weatherScroll=lv_obj_get_scroll_y(weatherList);cfg.background=i;ai.clearWeather();save();refresh();
     },cfg.background==i?accent:soft,nullptr,fg,14);}
     lv_obj_update_layout(weatherList);lv_obj_scroll_to_y(weatherList,weatherScroll,LV_ANIM_OFF);

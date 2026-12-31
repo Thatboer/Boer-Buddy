@@ -23,6 +23,9 @@ function chooseFurniture(type,focus=true){if(layout().length>=12)return;placing=
 
 function options(id,list){$(id).replaceChildren(...list.map((v,i)=>new Option(v,i)))}
 options('wall',walls);options('floor',floors);options('paint',paints);
+options('preset',RoomArt.presets.map(p=>p.name));
+$('usePreset').onclick=()=>{const p=RoomArt.presets[Number($('preset').value)];if(!p||!confirm('Use '+p.name+' in Room '+(state.roomSlot+1)+'? This replaces only this room. Undo restores your previous layout.'))return;mutate(()=>{state.rooms[state.roomSlot]=copy(p.room);selected=-1;placing=null});notice('Preset applied. Every object is editable; Undo restores the previous room.')};
+
 function itemButton(name,icon,i){const b=document.createElement('button');b.type='button';const s=document.createElement('span');s.textContent=icon;b.append(s,document.createTextNode(name));b.dataset.type=i;b.onclick=()=>chooseFurniture(i);b.draggable=true;b.ondragstart=e=>{e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='copy';chooseFurniture(i,false)};return b}
 $('catalog').replaceChildren(...furniture.map((n,i)=>itemButton(n,symbols[i],i)));
 function pick(id,fn){$(id).onchange=()=>mutate(()=>fn(Number($(id).value)))}

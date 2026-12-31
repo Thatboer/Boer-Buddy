@@ -112,6 +112,36 @@ class RoomTest(unittest.TestCase):
      self.assertLessEqual(box["x"]+box["width"],w+1,selector)
     page.close()
    browser.close()
+ def test_preset_cancel_undo_apply(self):
+  from playwright.sync_api import sync_playwright,expect
+  with sync_playwright() as p:
+   browser=p.chromium.launch()
+   page=browser.new_page(viewport={"width":1280,"height":800})
+   page.goto(self.s["url"]);expect(page.locator("#connection")).to_have_text("PC connected")
+   expect(page.locator("#count")).to_have_text("1 / 10 objects")
+   page.once("dialog",lambda dialog:dialog.dismiss())
+   page.locator("#usePreset").click()
+   expect(page.locator("#count")).to_have_text("1 / 10 objects")
+   expect(page.locator("#undo")).to_be_disabled()
+   page.locator("#preset").select_option("1")
+   page.once("dialog",lambda dialog:dialog.accept())
+   page.locator("#usePreset").click()
+   expect(page.locator("#count")).to_have_text("8 / 10 objects")
+   page.locator("#undo").click();expect(page.locator("#count")).to_have_text("1 / 10 objects")
+   page.locator("#redo").click();expect(page.locator("#count")).to_have_text("8 / 10 objects")
+   page.locator("#objects button").first.click();page.locator("#paint").select_option("2")
+   page.locator("#save").click()
+   stored=page.evaluate("JSON.parse(localStorage.getItem('boer-room-studio-v1'))")
+   self.assertEqual(stored["rooms"][1:],layout["rooms"][1:])
+   self.assertEqual(stored["rooms"][0][2][3],2)
+   import os
+   if os.environ.get("ROOM_QA_SCREENSHOTS"):
+    target=Path(os.environ["ROOM_QA_SCREENSHOTS"]);target.mkdir(parents=True,exist_ok=True)
+    page.screenshot(path=str(target/"room-preset-city-right.png"),full_page=True)
+   page.locator("#apply").click()
+   expect(page.locator("#status")).to_contain_text("Sent to Buddy")
+   self.assertEqual(self.b.poll({"session":self.s["session"]})["layout"],stored)
+   browser.close()
  def test_layer_selection_scroll(self):
   from playwright.sync_api import sync_playwright,expect
   rich={"roomSchema":1,"customRoom":True,"roomSlot":0,"rooms":[[0,0]+[[4,x,112,2,0] for x in (40,85,130,175,220,265,310,355)],[1,2],[3,4]]}

@@ -84,6 +84,8 @@ int atmosphereFor(int mode,int hour){
         case 7:return RainDay;case 8:return RainNight;case 9:return SnowDay;case 10:return SnowNight;
         case 11:return daytime?FogDay:FogNight;case 12:return daytime?StormDay:StormNight;
         case 13:return Sunrise;case 14:return daytime?CloudyDay:CloudyNight;
+        case 15:return FogDay;case 16:return FogNight;case 17:return StormDay;case 18:return StormNight;
+        case 19:return CloudyDay;case 20:return CloudyNight;
         default:return hour>=5&&hour<7?Sunrise:hour>=7&&hour<17?Day:hour>=17&&hour<20?Sunset:Night;
     }
 }
@@ -1215,7 +1217,7 @@ void live(uint32_t t, Mood state) {
 } // namespace
 void setPresence(Presence::Frame frame){presence=frame;}
 void setTheme(int theme){requestedTheme=theme;}
-void setBackground(int mode){requestedBackground=std::clamp(mode,0,14);}
+void setBackground(int mode){requestedBackground=std::clamp(mode,0,20);}
 void setRoomStyle(int style){requestedRoomStyle=std::clamp(style,0,4);}
 void setCustomRoom(bool enabled,RoomEditor::Layout layout){requestedCustom=enabled;requestedLayout=RoomEditor::sanitize(layout);}
 void setDeskDecor(DeskDecor::Options options){requestedDecor=DeskDecor::sanitize(options);}

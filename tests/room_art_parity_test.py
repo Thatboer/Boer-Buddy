@@ -29,8 +29,25 @@ int main(){
  }
 }
 '''
+# Compare the preset inventory itself before rendering, including sanitization.
+with TemporaryDirectory() as tmp:
+ p=Path(tmp);(p/'preset.cpp').write_text(r"""
+#include "room_editor.hpp"
+#include <iostream>
+int main(){for(int i=0;i<RoomEditor::presetCount;i++){
+ auto l=RoomEditor::preset(i);std::cout<<RoomEditor::presetNames[i]<<"|" <<l.wall<<" "<<l.floor;
+ for(int k=0;k<l.count;k++){auto o=l.items[k];std::cout<<" "<<o.type<<" "<<o.x<<" "<<o.y<<" "<<o.color<<" "<<o.size;}
+ std::cout<<"\n";
+}}
+""")
+ subprocess.run(['g++','-std=c++17','-O2','-I',str(ROOT/'include'),str(p/'preset.cpp'),'-o',str(p/'preset')],check=True)
+ native=subprocess.check_output([str(p/'preset')],text=True).splitlines()
+ presets=json.loads(subprocess.check_output(['node','-e','console.log(JSON.stringify(require(process.argv[1]).presets))',str(ROOT/'companion/room_editor/room-art.js')]))
+ expected=[v['name']+'|'+' '.join(map(str,v['room'][:2]+[n for item in v['room'][2:] for n in item])) for v in presets]
+ assert native==expected,(native,expected)
+ print(f'PASS: {len(presets)} preset inventories identical')
 rng=random.Random(476)
-cases=[[w,f] for w in range(6) for f in range(6)]
+cases=[v["room"] for v in presets]+[[w,f] for w in range(6) for f in range(6)]
 for t in range(10):
  for c in range(8):
   for s in range(3):
