@@ -1,0 +1,67 @@
+name: BOER Buddy desktop design verification
+on:
+  push:
+    branches: [feature/buddy-desktop-design-rc5]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix ninja-build libcurl4-openssl-dev
+      - run: |
+          cmake -S . -B build-headless -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-headless --parallel 4
+          ctest --test-dir build-headless --output-on-failure
+          cmake -S . -B build-preview -G Ninja -DCMAKE_TOOLCHAIN_FILE=tools/mingw.cmake -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-preview --parallel 4
+          file build-preview/BoerAI.exe | grep 'PE32+'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-native-build
+          path: build-preview/BoerAI.exe
+          if-no-files-found: error
+  desktop-visuals:
+    runs-on: windows-latest
+    needs: native-build
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r companion/requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-native-build
+          path: native
+      - name: Exercise desktop and compact GUI from exact native build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory desktop-qa | Out-Null
+          Copy-Item native/BoerAI.exe desktop-qa/BOER-AI.exe
+          $root = (Resolve-Path desktop-qa).Path
+          $digest=(Get-FileHash desktop-qa/BOER-AI.exe).Hash.ToLowerInvariant()
+          "$digest  BOER-AI.exe" | Set-Content -Encoding ascii desktop-qa/SHA256SUMS.txt
+          $shell = New-Object -ComObject WScript.Shell
+          $link = Join-Path $root "Boer Buddy.lnk"
+          $shortcut=$shell.CreateShortcut($link)
+          $shortcut.TargetPath = Join-Path $root "BOER-AI.exe"
+          $shortcut.WorkingDirectory = $root
+          $shortcut.Arguments = "--desktop"
+          $shortcut.Save()
+          python tests/windows_rc_installer.py $root $link
+      - name: Render real PC Manager setup tabs with no account or service activity
+        run: python tests/windows_manager_visuals.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-design-actual-windows-screens
+          path: windows-visuals/
+          if-no-files-found: error
+          retention-days: 7

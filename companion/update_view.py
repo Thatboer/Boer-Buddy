@@ -42,7 +42,7 @@ class UpdateView:
         self.status = manager.status_line(frame, "Not checked yet. No network request until you choose Check.")
         self.progress = self.ttk.Progressbar(frame, mode="determinate", maximum=100)
         self.progress.pack(fill="x", pady=(0,8))
-        self.notes = self.tk.Text(frame, height=7, wrap="word", bg="#16111f", fg="#f0eafa",
+        self.notes = self.tk.Text(frame, height=7, wrap="word", bg="#101016", fg="#f4f3f8",
                                   font=("Segoe UI",10), relief="flat", padx=8, pady=8)
         self.notes.pack(fill="both", expand=True)
         self.notes.configure(state="disabled")
@@ -51,7 +51,7 @@ class UpdateView:
         self.install_button = manager.btn(row, "Install verified update", self.install)
         self.page_button = manager.btn(row, "Official release page", self.open_page)
         self.download_button.configure(state="disabled")
-        self.install_button.configure(state="disabled")
+        self.install_button.configure(state="disabled",style="Primary.TButton")
         manager.text(frame, "Previous versions: retain your known-good installer, close Buddy before updating, and keep your data backup. Do not override Windows security warnings.", style="Muted.TLabel")
         if not manager.test:
             manager.root.after(100, self.tick)

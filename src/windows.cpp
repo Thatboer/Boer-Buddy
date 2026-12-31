@@ -13,11 +13,13 @@
 #include <wincodec.h>
 #include <vector>
 #include "scene.hpp"
+#include "desktop_shell.hpp"
 #include <cstring>
 #include <algorithm>
 #include <lvgl.h>
 #include "net.hpp"
-namespace App { bool canDragWindow(int x, int y); bool canCloseWindow(int x, int y); }
+namespace App { bool canDragWindow(int x, int y); bool canCloseWindow(int x, int y); void desktopShortcut(int); }
+namespace Device { bool openIntegrations(bool,bool); }
 namespace {
 uint16_t pixels[480][800], strip[800 * 32];
 struct {
@@ -27,11 +29,14 @@ struct {
 constexpr DWORD panelWindowStyle = WS_POPUP | WS_SYSMENU;
 int px = 0, py = 0, brightness = 100;
 bool down = false, pendingDown = false, closeHeld = false;
+bool desktopShell=true;
+DesktopShell::Action shellPressed=DesktopShell::None,shellHover=DesktopShell::None;
 HWND window;
 HANDLE companionProcess=nullptr, companionJob=nullptr, authProcess=nullptr;
 RECT contentRect(HWND hwnd) {
     RECT r{};
     GetClientRect(hwnd, &r);
+    if(desktopShell)return RECT{DesktopShell::PanelX,DesktopShell::PanelY,DesktopShell::PanelX+800,DesktopShell::PanelY+480};
     int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return RECT{0, 0, 0, 0};
     int dw = w, dh = w * 480 / 800;
@@ -65,6 +70,86 @@ void paint(lv_display_t* d, const lv_area_t* a, uint8_t* bytes) {
     if(lv_display_flush_is_last(d)) InvalidateRect(window,nullptr,FALSE);
     lv_display_flush_ready(d);
 }
+COLORREF shellColor(unsigned c){return RGB((c>>16)&255,(c>>8)&255,c&255);}
+void shellRect(HDC dc,int x,int y,int w,int h,unsigned fill,unsigned stroke=0,int radius=0){
+    HBRUSH b=CreateSolidBrush(shellColor(fill));HPEN p=CreatePen(PS_SOLID,1,shellColor(stroke?stroke:fill));
+    auto ob=SelectObject(dc,b),op=SelectObject(dc,p);
+    if(radius)RoundRect(dc,x,y,x+w,y+h,radius*2,radius*2);else Rectangle(dc,x,y,x+w,y+h);
+    SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(b);DeleteObject(p);
+}
+void shellText(HDC dc,int x,int y,int w,int h,const wchar_t* text,int size,unsigned color,int weight=FW_NORMAL,UINT align=DT_LEFT){
+    static HFONT regular[32]{},bold[32]{};
+    size=std::clamp(size,10,31);
+    HFONT& font=weight>=FW_SEMIBOLD?bold[size]:regular[size];
+    if(!font)font=CreateFontW(-size,0,0,0,weight>=FW_SEMIBOLD?FW_SEMIBOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+    auto prev=SelectObject(dc,font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,shellColor(color));
+    RECT r{x,y,x+w,y+h};DrawTextW(dc,text,-1,&r,align|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+    SelectObject(dc,prev);
+}
+void shellLine(HDC dc,int x,int y,int u,int v,unsigned c,int width=1){
+    HPEN p=CreatePen(PS_SOLID,width,shellColor(c));auto prev=SelectObject(dc,p);MoveToEx(dc,x,y,nullptr);LineTo(dc,u,v);SelectObject(dc,prev);DeleteObject(p);
+}
+void drawDesktopShell(HDC dc,const RECT& client){
+    constexpr unsigned bg=0x101016,surface=0x17171f,soft=0x1c1c26,stroke=0x33333e,fg=0xf4f3f8,muted=0xacacbb,accent=0xc9b0ff;
+    shellRect(dc,0,0,client.right,client.bottom,bg);
+    // Website's robot mark, compact native title area and calm accent.
+    shellRect(dc,25,17,39,33,0x252034,accent,9);
+    shellLine(dc,44,12,44,18,accent,2);shellRect(dc,41,8,6,6,accent,accent,3);
+    shellRect(dc,35,29,6,8,accent,accent,2);shellRect(dc,48,29,6,8,accent,accent,2);
+    shellText(dc,77,12,230,41,L"BOER Buddy",26,fg,FW_SEMIBOLD);
+    shellRect(dc,294,19,156,27,0x211b30,0x433658,13);
+    shellText(dc,304,19,136,27,L"DESKTOP WORKSPACE",12,accent,FW_SEMIBOLD,DT_CENTER);
+    shellText(dc,470,19,495,26,L"Your desk. A little more alive.",16,muted);
+    shellLine(dc,0,64,client.right,64,0x292933);
+    shellRect(dc,16,82,820,502,0x1b1a24,0x45404f,14);
+    shellRect(dc,24,92,804,484,0x101016,0x302c3c,5);
+    shellRect(dc,846,82,228,502,surface,stroke,13);
+    shellText(dc,858,96,204,20,L"YOUR WORKSPACE",12,accent,FW_SEMIBOLD);
+    shellText(dc,858,120,204,38,L"Make it yours.",23,fg,FW_SEMIBOLD);
+    for(auto c:DesktopShell::controls){
+        bool hover=shellHover==c.action||shellPressed==c.action;
+        unsigned color=hover?0x282533:soft,edge=hover?0x69528e:stroke;
+        if(c.action==DesktopShell::Close||c.action==DesktopShell::Minimize){
+            if(hover)shellRect(dc,c.bounds.x,c.bounds.y,c.bounds.w,c.bounds.h,c.action==DesktopShell::Close?0x492333:soft,edge,8);
+            int cx=c.bounds.x+c.bounds.w/2,cy=c.bounds.y+c.bounds.h/2;
+            if(c.action==DesktopShell::Close){shellLine(dc,cx-5,cy-5,cx+6,cy+6,fg,2);shellLine(dc,cx+5,cy-5,cx-6,cy+6,fg,2);}
+            else shellLine(dc,cx-6,cy+2,cx+7,cy+2,fg,2);
+            continue;
+        }
+        if(c.action==DesktopShell::Room){color=hover?0x8853e3:0x7741d0;edge=0x8a4ff0;}
+        shellRect(dc,c.bounds.x,c.bounds.y,c.bounds.w,c.bounds.h,color,edge,9);
+        shellText(dc,c.bounds.x+13,c.bounds.y,c.bounds.w-25,c.bounds.h,c.label,16,fg,FW_SEMIBOLD);
+    }
+    shellLine(dc,858,460,1062,460,0x33333e);
+    shellText(dc,858,471,204,20,L"LOCAL BY DESIGN",12,accent,FW_SEMIBOLD);
+    shellText(dc,858,496,204,24,L"Your private PC workspace.",13,muted);
+    shellText(dc,858,521,204,38,L"F11  /  Toggle compact view",13,muted);
+    shellText(dc,26,591,650,27,L"Interactive native 800 x 480 panel  /  Desktop preview",13,muted);
+    shellText(dc,714,591,350,27,L"BOER Studio  /  Release candidate",13,muted,FW_NORMAL,DT_RIGHT);
+}
+void toggleDesktopShell(HWND w){
+    desktopShell=!desktopShell;shellPressed=shellHover=DesktopShell::None;
+    RECT old{};GetWindowRect(w,&old);
+    RECT next{0,0,desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
+    AdjustWindowRect(&next,panelWindowStyle,FALSE);
+    int ww=next.right-next.left,hh=next.bottom-next.top;
+    RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+    int x=std::max(work.left,std::min(old.left,work.right-ww)),y=std::max(work.top,std::min(old.top,work.bottom-hh));
+    SetWindowPos(w,nullptr,x,y,ww,hh,SWP_NOZORDER|SWP_NOACTIVATE);
+    InvalidateRect(w,nullptr,FALSE);
+}
+void shellAction(HWND w,DesktopShell::Action action){
+    switch(action){
+    case DesktopShell::Desk:App::desktopShortcut(1);break;
+    case DesktopShell::Room:App::desktopShortcut(2);break;
+    case DesktopShell::Manager:Device::openIntegrations(false,false);break;
+    case DesktopShell::Updates:Device::openIntegrations(false,true);break;
+    case DesktopShell::Compact:toggleDesktopShell(w);break;
+    case DesktopShell::Minimize:ShowWindow(w,SW_MINIMIZE);break;
+    case DesktopShell::Close:PostMessageW(w,WM_CLOSE,0,0);break;
+    default:break;
+    }
+}
 // Compose the entire scaled and dimmed frame OFFSCREEN, then present it atomically.
 // Screen recorders must never see a cleared dirty rectangle between GDI operations.
 void paintClient(HWND w,HDC dc){
@@ -75,7 +160,8 @@ void paintClient(HWND w,HDC dc){
     HBITMAP frame=CreateCompatibleBitmap(dc,width,height);
     if(!frame){DeleteDC(mem);return;}
     HGDIOBJ old=SelectObject(mem,frame);
-    FillRect(mem,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+    if(desktopShell)drawDesktopShell(mem,client);
+    else FillRect(mem,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     auto c=contentRect(w);int dw=c.right-c.left,dh=c.bottom-c.top;
     SetStretchBltMode(mem,COLORONCOLOR);
     if(dw>0&&dh>0)StretchDIBits(mem,c.left,c.top,dw,dh,0,0,800,480,pixels,
@@ -96,10 +182,13 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_NCHITTEST: {
         POINT point{(short)LOWORD(lp), (short)HIWORD(lp)};
         ScreenToClient(w, &point);
-        if (App::canDragWindow(point.x, point.y)) return HTCAPTION;
+        if(desktopShell?DesktopShell::drag(point.x,point.y):App::canDragWindow(point.x,point.y))return HTCAPTION;
         return DefWindowProcW(w, msg, wp, lp);
     }
     case WM_LBUTTONDOWN:
+        if(desktopShell&&(shellPressed=DesktopShell::hit((short)LOWORD(lp),(short)HIWORD(lp)))!=DesktopShell::None){
+            SetCapture(w);InvalidateRect(w,nullptr,FALSE);return 0;
+        }
         if (!pointerPosition(w, lp)) return 0;
         SetCapture(w);
         if (App::canCloseWindow(px, py)) {
@@ -112,6 +201,11 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         App::activity();
         break;
     case WM_LBUTTONUP:
+        if(shellPressed!=DesktopShell::None){
+            auto pressed=shellPressed;shellPressed=DesktopShell::None;ReleaseCapture();InvalidateRect(w,nullptr,FALSE);
+            if(pressed==DesktopShell::hit((short)LOWORD(lp),(short)HIWORD(lp)))shellAction(w,pressed);
+            return 0;
+        }
         if (closeHeld) {
             bool close = pointerPosition(w, lp) && App::canCloseWindow(px, py);
             closeHeld = false;
@@ -125,9 +219,11 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_CAPTURECHANGED:
         closeHeld = false;
+        shellPressed=DesktopShell::None;
         down = false;
         return 0;
     case WM_MOUSEMOVE:
+        if(desktopShell&&!down){auto hit=DesktopShell::hit((short)LOWORD(lp),(short)HIWORD(lp));if(hit!=shellHover){shellHover=hit;InvalidateRect(w,nullptr,FALSE);}return 0;}
         if (!down)
             return 0;
         pointerPosition(w, lp);
@@ -145,11 +241,14 @@ LRESULT CALLBACK events(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto info = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT frame{0, 0, 800, 480};
+        RECT frame{0, 0, desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
         AdjustWindowRect(&frame, panelWindowStyle, FALSE);
         info->ptMinTrackSize = info->ptMaxTrackSize = {frame.right - frame.left, frame.bottom - frame.top};
         return 0;
     }
+    case WM_KEYDOWN:
+        if(wp==VK_F11){toggleDesktopShell(w);return 0;}
+        break;
     case WM_CHAR:
         if (wp == 22 && OpenClipboard(w)) {
             auto data = GetClipboardData(CF_UNICODETEXT);
@@ -463,10 +562,10 @@ bool linked() {
     return true;
 }
 std::string info() {
-    return "Windows x64   /   Fixed 800 x 480\nWinHTTP   /   Mouse touch input";
+    return "Windows x64   /   Native 800 x 480\nWinHTTP   /   Mouse touch input";
 }
 } // namespace Device
-int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR cmd, int) {
     SetProcessDPIAware();
     WNDCLASSW w{};
     w.lpfnWndProc = events;
@@ -475,8 +574,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR, int) {
     w.lpszClassName = L"BoerPanel";
     RegisterClassW(&w);
     DWORD style = panelWindowStyle;
-    RECT r{0, 0, 800, 480};
-    AdjustWindowRect(&r, style, FALSE);
+    RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);
+    desktopShell=std::string(cmd?cmd:"").find("--panel")==std::string::npos&&
+        (work.right-work.left>=DesktopShell::Width&&work.bottom-work.top>=DesktopShell::Height);
+    if(std::string(cmd?cmd:"").find("--desktop")!=std::string::npos)desktopShell=true;
+    RECT r{0,0,desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
+    AdjustWindowRect(&r,style,FALSE);
     window = CreateWindowExW(WS_EX_APPWINDOW, w.lpszClassName, L"BOER Buddy", style, CW_USEDEFAULT,
                            CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
                            nullptr);

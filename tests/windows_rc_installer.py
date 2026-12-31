@@ -7,6 +7,7 @@ import os
 import psutil
 import sys
 import time
+import struct
 
 root = Path(sys.argv[1]).resolve(strict=True)
 shortcut = Path(sys.argv[2]).resolve(strict=True)
@@ -79,20 +80,68 @@ try:
     proc = launched[pid]
     rect = W.RECT()
     assert u.GetClientRect(hwnd, C.byref(rect))
-    assert (rect.right, rect.bottom) == (800, 480), rect
-    origin = W.POINT(0, 0)
-    assert u.ClientToScreen(hwnd, C.byref(origin))
-    assert u.SendMessageW(hwnd, 0x84, 0, lp(origin.x+100, origin.y+28)) == 2, "Header drag target"
-    assert u.SendMessageW(hwnd, 0x84, 0, lp(origin.x+340, origin.y+28)) == 1, "Close target"
-    u.SetForegroundWindow(hwnd)
-    assert u.SetCursorPos(origin.x+340, origin.y+28)
-    pos = W.POINT()
-    assert u.GetCursorPos(C.byref(pos)) and (pos.x,pos.y)==(origin.x+340,origin.y+28)
-    assert u.PostMessageW(hwnd,0x0201,1,lp(340,28))
-    time.sleep(.15)
-    assert u.PostMessageW(hwnd,0x0202,0,lp(340,28))
+    def size():
+        r=W.RECT();assert u.GetClientRect(hwnd,C.byref(r));return r.right,r.bottom
+    def wait_size(expected):
+        until=time.monotonic()+10
+        while time.monotonic()<until:
+            if size()==expected:return
+            time.sleep(.1)
+        raise AssertionError((size(),expected))
+    def click(x,y):
+        origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
+        u.SetForegroundWindow(hwnd)
+        assert u.SetCursorPos(origin.x+x,origin.y+y)
+        assert u.PostMessageW(hwnd,0x0201,1,lp(x,y))
+        time.sleep(.15)
+        assert u.PostMessageW(hwnd,0x0202,0,lp(x,y))
+        time.sleep(.35)
+    def capture(name):
+        w,h=size();gdi=C.windll.gdi32
+        gdi.CreateCompatibleDC.argtypes=(W.HDC,);gdi.CreateCompatibleDC.restype=W.HDC
+        gdi.CreateDIBSection.argtypes=(W.HDC,C.c_void_p,W.UINT,C.POINTER(C.c_void_p),W.HANDLE,W.DWORD)
+        gdi.CreateDIBSection.restype=W.HBITMAP
+        gdi.SelectObject.argtypes=(W.HDC,W.HANDLE);gdi.SelectObject.restype=W.HANDLE
+        gdi.DeleteObject.argtypes=(W.HANDLE,);gdi.DeleteDC.argtypes=(W.HDC,)
+        u.PrintWindow.argtypes=(W.HWND,W.HDC,W.UINT);u.PrintWindow.restype=W.BOOL
+        info=struct.pack("<IiiHHIIiiII",40,w,-h,1,32,0,w*h*4,0,0,0,0)
+        buf=C.create_string_buffer(info);ptr=C.c_void_p();dc=gdi.CreateCompatibleDC(None)
+        assert dc
+        bmp=gdi.CreateDIBSection(dc,buf,0,C.byref(ptr),None,0);assert bmp and ptr.value
+        old=gdi.SelectObject(dc,bmp)
+        try:
+            assert u.PrintWindow(hwnd,dc,1),"Actual Win32 client render failed"
+            raw=C.string_at(ptr,w*h*4)
+            out=Path("windows-visuals");out.mkdir(exist_ok=True)
+            (out/(name+".bmp")).write_bytes(struct.pack("<2sIHHI",b"BM",54+len(raw),0,0,54)+info+raw)
+            return raw,w,h
+        finally:
+            gdi.SelectObject(dc,old);gdi.DeleteObject(bmp);gdi.DeleteDC(dc)
+    assert size() in ((800,480),(1088,628)),size()
+    if size()==(800,480):assert u.PostMessageW(hwnd,0x0100,0x7a,0) # F11
+    wait_size((1088,628))
+    time.sleep(.5)
+    raw,w,h=capture("RC5-Desktop-Workspace")
+    def rgb(x,y):
+        p=(y*w+x)*4;return tuple(raw[p:p+3][::-1])
+    assert rgb(3,3)==(16,16,22),rgb(3,3)
+    assert len(set(raw[0::32]))>15,"Native panel and chrome must contain actual content"
+    origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
+    assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Window header drag target"
+    assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+1050,origin.y+28))==1,"Outer close hit"
+    click(950,245) # actual Room creator shortcut, then ensure pixel content changed
+    room,_,_=capture("RC5-Desktop-Room-Creator")
+    assert room!=raw,"Room creator shortcut redraws the real underlying panel"
+    click(950,190) # Desk
+    click(950,421) # Compact view button
+    wait_size((800,480))
+    capture("RC5-Compact-Panel")
+    origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
+    assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Compact header drag target"
+    assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+340,origin.y+28))==1,"Compact close target"
+    click(340,28)
     proc.wait(timeout=20)
-    print("PASS: installed Start-menu shortcut opened exact candidate; native 800×480 and close control verified")
+    print("PASS: installed Start-menu shortcut opened exact candidate; desktop website-style workspace, actual native 800×480 compact switch, Room creator and close control verified")
 finally:
     # Kill only this test's exact installed candidate executable on failure.
     for p in candidate_processes().values():

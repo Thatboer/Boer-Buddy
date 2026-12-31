@@ -125,44 +125,73 @@ class Manager:
         self.helper = HelperManager()
         self.status = tk.StringVar(value="PC link will start automatically.")
         root.title(TITLE)
-        root.geometry("850x645")
-        root.minsize(760, 575)
-        root.configure(bg="#16111f")
+        # Signature website design tokens. Keep native controls and all command
+        # callbacks; only their presentation and desktop navigation change.
+        root.geometry("980x720")
+        root.minsize(880, 640)
+        root.configure(bg="#101016")
         root.protocol("WM_DELETE_WINDOW", self.hide)
         style = ttk.Style(root)
         try: style.theme_use("clam")
         except tk.TclError: pass
-        style.configure("TFrame", background="#21192e")
-        style.configure("TLabel", foreground="#f0eafa", background="#21192e", font=("Segoe UI", 10))
-        style.configure("Title.TLabel", font=("Segoe UI", 19, "bold"), foreground="#e6d6ff")
-        style.configure("Muted.TLabel", foreground="#c2afda")
-        style.configure("TButton", font=("Segoe UI", 10, "bold"), padding=7,
-                        background="#412866", foreground="#f0eafa", borderwidth=1)
-        style.map("TButton",background=[("pressed","#6b3d9e"),("active","#5e368d")],
-                  foreground=[("disabled","#907f9e")])
-        style.configure("TEntry",fieldbackground="#16111f",foreground="#f0eafa",insertcolor="#f0eafa",padding=5)
-        style.configure("TCombobox",fieldbackground="#16111f",foreground="#f0eafa",background="#412866",arrowcolor="#ebdfff",padding=4)
-        style.map("TCombobox",fieldbackground=[("readonly","#16111f")],foreground=[("readonly","#f0eafa")])
-        root.option_add("*TCombobox*Listbox.background","#16111f")
-        root.option_add("*TCombobox*Listbox.foreground","#f0eafa")
-        root.option_add("*TCombobox*Listbox.selectBackground","#6b3d9e")
+        root.option_add("*Font", ("Segoe UI", 10))
+        style.configure("TFrame", background="#17171f")
+        style.configure("Header.TFrame", background="#101016")
+        style.configure("TLabel", foreground="#f4f3f8", background="#17171f", font=("Segoe UI",10))
+        style.configure("Title.TLabel", font=("Segoe UI",21,"bold"), foreground="#f4f3f8")
+        style.configure("Muted.TLabel", foreground="#acacbb")
+        style.configure("Header.TLabel", background="#101016", foreground="#f4f3f8", font=("Segoe UI",19,"bold"))
+        style.configure("HeaderMuted.TLabel", background="#101016", foreground="#acacbb")
+        style.configure("Eyebrow.TLabel", foreground="#c9b0ff", font=("Segoe UI",9,"bold"))
+        style.configure("TButton", font=("Segoe UI",10,"bold"), padding=(13,8),
+                        background="#1c1c26", foreground="#f4f3f8", bordercolor="#33333e",
+                        lightcolor="#33333e", darkcolor="#33333e", borderwidth=1, focuscolor="#c9b0ff")
+        style.map("TButton",background=[("pressed","#333043"),("active","#282533")],
+                  foreground=[("disabled","#777784")],bordercolor=[("focus","#c9b0ff")])
+        style.configure("Primary.TButton",background="#7741d0",bordercolor="#8a4ff0",
+                        lightcolor="#8a4ff0",darkcolor="#8a4ff0",foreground="#ffffff")
+        style.map("Primary.TButton",background=[("pressed","#6330b9"),("active","#8853e3")],
+                  foreground=[("disabled","#777784")])
+        style.configure("TEntry",fieldbackground="#101016",foreground="#f4f3f8",insertcolor="#f4f3f8",
+                        bordercolor="#33333e",lightcolor="#33333e",darkcolor="#33333e",padding=7)
+        style.configure("TCombobox",fieldbackground="#101016",foreground="#f4f3f8",background="#1c1c26",
+                        bordercolor="#33333e",arrowcolor="#c9b0ff",padding=6)
+        style.map("TCombobox",fieldbackground=[("readonly","#101016")],foreground=[("readonly","#f4f3f8")])
+        root.option_add("*TCombobox*Listbox.background","#101016")
+        root.option_add("*TCombobox*Listbox.foreground","#f4f3f8")
+        root.option_add("*TCombobox*Listbox.selectBackground","#7741d0")
         root.option_add("*TCombobox*Listbox.selectForeground","#ffffff")
-        style.configure("TCheckbutton", background="#21192e", foreground="#f0eafa")
-        style.configure("TNotebook", background="#16111f", borderwidth=0)
-        style.configure("TNotebook.Tab", padding=(15, 9), font=("Segoe UI", 10, "bold"),
-                        background="#30233f",foreground="#d5c7e6")
-        style.map("TNotebook.Tab",background=[("selected","#63349d"),("active","#412866")],
-                  foreground=[("selected","#ffffff")])
-        header = ttk.Frame(root, padding=(18, 12))
+        style.configure("TCheckbutton",background="#17171f",foreground="#f4f3f8",indicatorcolor="#101016")
+        style.map("TCheckbutton",background=[("active","#17171f")],indicatorcolor=[("selected","#8a4ff0")])
+        style.configure("TNotebook",background="#101016",borderwidth=0)
+        style.configure("TNotebook.Tab",padding=(16,11),font=("Segoe UI",10,"bold"),
+                        background="#17171f",foreground="#acacbb",bordercolor="#33333e",
+                        lightcolor="#33333e", darkcolor="#33333e")
+        style.map("TNotebook.Tab",background=[("selected","#282133"),("active","#1c1c26")],
+                  foreground=[("selected","#c9b0ff")])
+        style.configure("Horizontal.TProgressbar",troughcolor="#101016",background="#8a4ff0",
+                        bordercolor="#33333e",lightcolor="#8a4ff0",darkcolor="#8a4ff0")
+        header = ttk.Frame(root,style="Header.TFrame",padding=(24,17))
         header.pack(fill="x")
-        ttk.Label(header, text=TITLE, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(header, textvariable=self.status, style="Muted.TLabel").pack(anchor="w", pady=(5, 0))
-        self.tabs = ttk.Notebook(root)
-        self.tabs.pack(fill="both", expand=True, padx=10, pady=9)
+        # Same minimal robot brand mark used by the official site, rendered as
+        # native vector shapes; no external assets or fonts fetched at runtime.
+        mark=tk.Canvas(header,width=51,height=47,bg="#101016",highlightthickness=0)
+        mark.pack(side="left",padx=(0,13))
+        mark.create_polygon(7,13,44,13,46,17,46,40,42,44,8,44,4,40,4,17,smooth=True,fill="#252034",outline="#c9b0ff",width=2)
+        mark.create_line(25,6,25,14,fill="#c9b0ff",width=2)
+        mark.create_oval(22,2,28,8,fill="#c9b0ff",outline="")
+        for x in (14,31): mark.create_rectangle(x,24,x+7,31,fill="#c9b0ff",outline="")
+        brand=ttk.Frame(header,style="Header.TFrame");brand.pack(side="left",fill="x",expand=True)
+        ttk.Label(brand,text="BOER Buddy",style="Header.TLabel").pack(anchor="w")
+        ttk.Label(brand,text="DESKTOP WORKSPACE  /  PC MANAGER",style="HeaderMuted.TLabel").pack(anchor="w",pady=(1,0))
+        ttk.Label(header,textvariable=self.status,style="HeaderMuted.TLabel",wraplength=320,justify="right").pack(side="right")
+        ttk.Separator(root,orient="horizontal").pack(fill="x")
+        self.tabs=ttk.Notebook(root)
+        self.tabs.pack(fill="both",expand=True,padx=24,pady=(17,24))
         self.pages = {}
         for key, title in (("home","Overview"), ("spotify","Spotify"), ("deck","Quick Deck"),
                            ("obs","OBS Studio"), ("ai","AI"), ("screen","Screen"), ("voice","Voice"), ("updates","Updates")):
-            f = ttk.Frame(self.tabs, padding=14)
+            f = ttk.Frame(self.tabs, padding=20)
             self.tabs.add(f, text=title)
             self.pages[key] = f
         self.build_home()
@@ -271,11 +300,11 @@ class Manager:
             return
         icon = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
         draw = ImageDraw.Draw(icon)
-        draw.rounded_rectangle((3, 3, 61, 61), 15, fill="#8f00ff")
-        draw.rounded_rectangle((12, 13, 52, 49), 10, fill="#251642")
-        draw.ellipse((20, 22, 28, 30), fill="#e7cdff")
-        draw.ellipse((36, 22, 44, 30), fill="#e7cdff")
-        draw.arc((25, 27, 39, 38), 0, 180, fill="#e7cdff", width=2)
+        draw.rounded_rectangle((3, 3, 61, 61), 15, fill="#8a4ff0")
+        draw.rounded_rectangle((12, 13, 52, 49), 10, fill="#252034")
+        draw.ellipse((20, 22, 28, 30), fill="#c9b0ff")
+        draw.ellipse((36, 22, 44, 30), fill="#c9b0ff")
+        draw.arc((25, 27, 39, 38), 0, 180, fill="#c9b0ff", width=2)
         self.tray = pystray.Icon("boer-buddy", icon, TITLE, menu=pystray.Menu(
             pystray.MenuItem("Open BOER Buddy", lambda *_: self.events.put(("show",)), default=True),
             pystray.MenuItem("Exit manager", lambda *_: self.events.put(("quit",)))))
@@ -326,17 +355,31 @@ class Manager:
             status.set("Unable to remove local settings.")
 
     def build_home(self):
-        f = self.pages["home"]
-        self.title(f, "Everything in one place")
-        self.text(f, "BOER Buddy is free. The PC link enables Windows media controls and paired CrowPanel features. Spotify native volume, OBS, AI providers and screen awareness are optional.")
-        for tab, label in (("spotify","Spotify • connect only for direct volume"), ("deck","Quick Deck • choose tile actions and applications"),
-                           ("obs","OBS Studio • configure and test connection"), ("ai","AI providers • choose optional credentials"),
-                           ("screen","Screen awareness • review and approve local captures"), ("voice","Voice • Whisper and natural offline speech"), ("updates","Updates • verify official releases")):
-            self.ttk.Button(f, text=label, command=lambda tab=tab: self.tabs.select(self.pages[tab])).pack(fill="x", pady=5)
-        self.text(f, "Close this window to keep the manager in your Windows tray. Use the tray menu to reopen or exit.", style="Muted.TLabel")
-        r = self.row(f)
-        self.btn(r, "Minimize to tray", self.hide)
-        self.btn(r, "Exit manager", self.quit)
+        f=self.pages["home"]
+        self.text(f,"BOER STUDIO  /  YOUR WORKSPACE",style="Eyebrow.TLabel")
+        self.title(f,"Everything in one place.")
+        self.text(f,"Your PC link, media, integrations and local AI settings. Optional tools remain entirely under your control.",style="Muted.TLabel")
+        grid=self.tk.Frame(f,bg="#17171f");grid.pack(fill="both",expand=True,pady=(5,10))
+        items=(
+            ("spotify","Music & Spotify","Connect only for native Spotify volume."),
+            ("deck","Quick Deck","Choose your shortcuts and applications."),
+            ("obs","OBS Studio","Configure and test your connection."),
+            ("ai","AI providers","Choose optional accounts and local models."),
+            ("screen","Screen awareness","Review and approve local captures."),
+            ("voice","Voice","Whisper and natural offline speech."),
+            ("updates","Updates","Check and verify official releases."),
+        )
+        for i,(tab,title,description) in enumerate(items):
+            card=self.tk.Frame(grid,bg="#1c1c26",highlightbackground="#33333e",highlightthickness=1,padx=14,pady=10)
+            card.grid(row=i//2,column=i%2,sticky="nsew",padx=(0,9) if i%2==0 else (9,0),pady=4)
+            self.tk.Label(card,text=title,bg="#1c1c26",fg="#f4f3f8",font=("Segoe UI",12,"bold"),anchor="w").pack(fill="x")
+            self.tk.Label(card,text=description,bg="#1c1c26",fg="#acacbb",font=("Segoe UI",9),anchor="w").pack(fill="x",pady=(4,6))
+            self.ttk.Button(card,text="Open "+title,style="Primary.TButton" if tab=="updates" else "TButton",command=lambda tab=tab:self.tabs.select(self.pages[tab])).pack(anchor="w")
+        for col in (0,1):grid.grid_columnconfigure(col,weight=1,uniform="overview")
+        r=self.row(f)
+        self.btn(r,"Minimize to tray",self.hide)
+        self.btn(r,"Exit manager",self.quit)
+        self.ttk.Label(r,text="Local settings and private credentials stay on this PC.",style="Muted.TLabel").pack(side="right")
 
     def build_spotify(self):
         f = self.pages["spotify"]

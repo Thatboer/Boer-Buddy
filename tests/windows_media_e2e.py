@@ -249,7 +249,7 @@ publish()
 executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 sim = None
 try:
-    sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve())])
+    sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve()),"--panel"])
     panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Simulator window missing")
     def first_frame():
         assert sim.poll() is None, "Simulator exited before rendering its first frame"
@@ -429,7 +429,7 @@ try:
     wait_for(helper_gone, 12, "PC helper survived simulator shutdown")
     print("PASS: helper shuts down with simulator",flush=True)
     # A fresh process can start its own helper on the freed port.
-    sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve())])
+    sim = subprocess.Popen([str(pathlib.Path(sys.argv[1]).resolve()),"--panel"])
     panel = wait_for(lambda: user32.FindWindowW("BoerPanel", None), message="Restarted simulator window missing")
     settle(.5)
     click(466,447)

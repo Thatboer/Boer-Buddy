@@ -2,6 +2,7 @@
 #include "widgets.hpp"
 #include "chime.hpp"
 #include "voice_state_checks.hpp"
+#include "desktop_shell.hpp"
 #include "vision.hpp"
 #include <chrono>
 #include <cstdio>
@@ -13,6 +14,11 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+static_assert(DesktopShell::hit(950,245)==DesktopShell::Room);
+static_assert(DesktopShell::hit(950,421)==DesktopShell::Compact);
+static_assert(DesktopShell::hit(1050,28)==DesktopShell::Close);
+static_assert(DesktopShell::hit(DesktopShell::PanelX+400,DesktopShell::PanelY+240)==DesktopShell::None);
+static_assert(DesktopShell::drag(100,28)&&!DesktopShell::drag(1050,28));
 using namespace std;
 namespace {
 int x, y, brightness, chimes=0, saveCalls=0;

@@ -2010,6 +2010,11 @@ void tick() {
     }
 }
 #ifdef _WIN32
+void desktopShortcut(int action) {
+    wake();
+    if(action==1)go(Desk);
+    else if(action==2)beginRoomEdit();
+}
 bool canCloseWindow(int x, int y) {
     return current != Editor && current != Asleep && current != Saver &&
         x >= 316 && x < 364 && y >= 4 && y < 52;
