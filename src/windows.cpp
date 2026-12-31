@@ -245,7 +245,10 @@ void paintClient(HWND w,HDC dc){
     if(desktopShell)drawDesktopShell(mem,logical);
     else FillRect(mem,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
     auto c=desktopShell?RECT{DesktopShell::PanelX,DesktopShell::PanelY,DesktopShell::PanelX+800,DesktopShell::PanelY+480}:contentRect(w);int dw=c.right-c.left,dh=c.bottom-c.top;
-    SetStretchBltMode(mem,COLORONCOLOR);
+    // Fractional reduction otherwise drops thin strokes from labels. Keep
+    // native/integer enlargement pixel-crisp; only smooth smaller outputs.
+    SetStretchBltMode(mem,dw<800||dh<480?HALFTONE:COLORONCOLOR);
+    if(dw<800||dh<480)SetBrushOrgEx(mem,0,0,nullptr);
     if(dw>0&&dh>0)StretchDIBits(mem,c.left,c.top,dw,dh,0,0,800,480,pixels,
         reinterpret_cast<BITMAPINFO*>(&bitmap),DIB_RGB_COLORS,SRCCOPY);
     if(brightness<100&&dw>0&&dh>0){
@@ -259,13 +262,13 @@ void paintClient(HWND w,HDC dc){
     if(desktopShell){
         auto v=workspaceRect(w);int vw=v.right-v.left,vh=v.bottom-v.top;
         if(vw==drawW&&vh==drawH&&vw==width&&vh==height)BitBlt(dc,0,0,width,height,mem,0,0,SRCCOPY);
-        else if(vw==width&&vh==height){SetStretchBltMode(dc,COLORONCOLOR);StretchBlt(dc,0,0,width,height,mem,0,0,drawW,drawH,SRCCOPY);}
+        else if(vw==width&&vh==height){bool smaller=vw<drawW||vh<drawH;SetStretchBltMode(dc,smaller?HALFTONE:COLORONCOLOR);if(smaller)SetBrushOrgEx(dc,0,0,nullptr);StretchBlt(dc,0,0,width,height,mem,0,0,drawW,drawH,SRCCOPY);}
         else {
             // Include letterbox margins in a complete offscreen frame. Never
             // expose a black intermediate rectangle during fullscreen paints.
             HDC composed=CreateCompatibleDC(dc);HBITMAP full=composed?CreateCompatibleBitmap(dc,width,height):nullptr;
             if(composed&&full){auto prev=SelectObject(composed,full);FillRect(composed,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-                SetStretchBltMode(composed,COLORONCOLOR);StretchBlt(composed,v.left,v.top,vw,vh,mem,0,0,drawW,drawH,SRCCOPY);
+                bool smaller=vw<drawW||vh<drawH;SetStretchBltMode(composed,smaller?HALFTONE:COLORONCOLOR);if(smaller)SetBrushOrgEx(composed,0,0,nullptr);StretchBlt(composed,v.left,v.top,vw,vh,mem,0,0,drawW,drawH,SRCCOPY);
                 BitBlt(dc,0,0,width,height,composed,0,0,SRCCOPY);SelectObject(composed,prev);}
             if(full)DeleteObject(full);if(composed)DeleteDC(composed);
         }
