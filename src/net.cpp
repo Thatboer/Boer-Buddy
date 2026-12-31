@@ -76,7 +76,7 @@ string encode(const Settings& s) {
 }
 bool decode(Settings& s, const string& text) {
     JsonDocument j;
-    if (text.size() > 4096 || deserializeJson(j, text) || !j.is<JsonObject>())
+    if (text.size() > SettingsMaxBytes || deserializeJson(j, text) || !j.is<JsonObject>())
         return false;
     string server = j["server"] | s.server, host = j["companion"] | s.host;
     if (!Net::validBase(server) || !Net::validBase(host))

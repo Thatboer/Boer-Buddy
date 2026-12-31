@@ -9,3 +9,5 @@ BOER Buddy on Windows now opens an actual website-inspired native desktop worksp
 
 ## Compact displays and keyboard access
 The native workspace fits the visible monitor automatically. Display size offers 70–200% output presets, Fit monitor, and optional fullscreen; F10 cycles the smaller sizes and F11 toggles fullscreen. Escape restores from fullscreen, while F9 changes between workspace and compact mode. The chosen size and workspace mode persist locally; fullscreen never persists across launches. F2 opens Room Creator, F3 opens PC Manager, and F4 returns to the Desk. The panel remains an 800×480 native logical framebuffer with synchronized pointer coordinates. PC Manager pages scroll when a compact desktop cannot show every row; tabbing to a hidden control reveals it.
+
+RC7 desktop shortcuts do not restart an active Room Creator session. Navigating away from a chat editor via Desk or F2 retains the draft in memory until the next compose action. Other pending settings/secret fields require explicit Apply or Cancel; desktop shortcuts never apply them automatically.

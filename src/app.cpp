@@ -178,9 +178,12 @@ void go(Page p) {
     lastTouch = lv_tick_get();
 }
 string avatarName(int i) { return i==3 ? cfg.skinName : characters[std::clamp(i,0,11)]; }
-void save() {
-    if (!Device::save(cfg))
+bool save() {
+    if (!Device::save(cfg)) {
         ai.notify("Settings could not be saved");
+        return false;
+    }
+    return true;
 }
 void refresh() {
     dirty = true;
@@ -1479,18 +1482,17 @@ void deskStyle(){
     button(root,406,369,370,42,"Desk details / aura",[]{deskDetailsReturn=DeskStyle;go(DeskDecorPage);},panel,Icon::spark,fg,16);
 }
 int roomSelected=-1, roomCatalog=0;
-bool roomMoving=false,roomUndoAvailable=false,roomPresetOpen=false;
+bool roomMoving=false,roomPresetOpen=false;
 int roomPresetPick=0;
-RoomEditor::Layout roomUndo{};
-int undoRoomSlot=-1;
+RoomEditor::Undo roomUndo{};
 RoomEditor::Layout& activeRoom(){return cfg.rooms[cfg.roomSlot];}
-void beginRoomEdit(){if(roomDragActive)finishRoomDrag(false);roomSelected=-1;roomMoving=false;roomUndoAvailable=false;roomPresetOpen=false;go(RoomEditorPage);}
-void roomChange(){roomUndo=activeRoom();roomUndoAvailable=true;undoRoomSlot=cfg.roomSlot;}
-void roomSave(){activeRoom()=RoomEditor::sanitize(activeRoom());save();refresh();}
+void beginRoomEdit(){if(roomDragActive)finishRoomDrag(false);roomSelected=-1;roomMoving=false;roomUndo.clear();roomPresetOpen=false;go(RoomEditorPage);}
+void roomChange(){roomUndo.clear();roomUndo.before=activeRoom();}
+void roomSave(){activeRoom()=RoomEditor::sanitize(activeRoom());roomUndo.remember(cfg.roomSlot,roomUndo.before,activeRoom());save();refresh();}
 void finishRoomDrag(bool repaint){
     bool changed=roomDragChanged&&cfg.roomSlot==roomDragSlot&&activeRoom()==roomDragExpected&&activeRoom()!=roomDragOriginal;
     roomDragActive=false;roomDragChanged=false;roomDragIndex=-1;
-    if(changed){roomUndo=roomDragOriginal;roomUndoAvailable=true;undoRoomSlot=roomDragSlot;activeRoom()=RoomEditor::sanitize(activeRoom());save();}
+    if(changed){activeRoom()=RoomEditor::sanitize(activeRoom());roomUndo.remember(roomDragSlot,roomDragOriginal,activeRoom());save();}
     if(repaint)refresh();
 }
 bool roomPointer(int& x,int& y){
@@ -1530,10 +1532,17 @@ void roomEditor(){
     button(root,300,68,92,46,"Web edit",[]{ai.openRoomEditor();},panel,nullptr,fg,14);
 #endif
     button(root,400,68,116,46,"Room "+to_string(cfg.roomSlot+1),[]{
-        cfg.roomSlot=(cfg.roomSlot+1)%RoomEditor::slots;roomSelected=-1;roomMoving=false;roomUndoAvailable=false;save();refresh();
+        cfg.roomSlot=(cfg.roomSlot+1)%RoomEditor::slots;roomSelected=-1;roomMoving=false;roomUndo.clear();save();refresh();
     },panel,nullptr,fg,14);
     button(root,526,68,132,46,cfg.customRoom?"Room active":"Preview only",[]{cfg.customRoom=!cfg.customRoom;save();refresh();},cfg.customRoom?accent:panel,nullptr,fg,14);
-    button(root,668,68,108,46,"Apply & exit",[]{cfg.customRoom=true;save();go(Desk);},soft,nullptr,fg,14);
+    button(root,668,68,108,46,"Apply & exit",[]{
+        const bool previouslyActive=cfg.customRoom;
+        cfg.customRoom=true;
+        if(save()){go(Desk);return;}
+        // Keep the draft, undo history and failure notice for an explicit retry.
+        // Do not claim that a preview is active when its settings were not saved.
+        cfg.customRoom=previouslyActive;refresh();
+    },soft,nullptr,fg,14);
     auto& room=activeRoom();
     // 800x280 room image is scaled to 560x196 with a touch overlay.
     Scene::setRoomStyle(cfg.roomStyle);Scene::setDeskDecor(cfg.deskDecor);
@@ -1592,7 +1601,7 @@ void roomEditor(){
     bind(canvas,[]{
         if(roomMoving&&roomSelected>=0&&roomSelected<activeRoom().count){
             int x,y;if(roomPointer(x,y)){
-                auto& o=activeRoom().items[roomSelected];auto next=o;next.x=x;next.y=y+RoomEditor::height(o)/2;next=RoomEditor::sanitize(next);
+                auto& o=activeRoom().items[roomSelected];auto next=RoomEditor::moveAtCenter(o,x,y);
                 roomMoving=false;if(next==o){refresh();return;}roomChange();o=next;roomSave();return;
             }
         }
@@ -1628,7 +1637,10 @@ void roomEditor(){
     button(root,310,y,76,h,"Front",[change]{change(2);},panel,nullptr,selected&&roomSelected+1<room.count?fg:dim,14);
     button(root,392,y,70,h,"Next",[]{if(activeRoom().count>0){roomSelected=(roomSelected+1)%activeRoom().count;roomMoving=false;refresh();}},panel,nullptr,room.count?fg:dim,14);
     button(root,468,y,92,h,"Delete",[change]{change(3);},panel,nullptr,selected?fg:dim,14);
-    button(root,566,y,92,h,"Undo",[]{if(roomUndoAvailable&&undoRoomSlot==cfg.roomSlot){activeRoom()=roomUndo;roomUndoAvailable=false;roomSelected=-1;roomMoving=false;roomSave();}},panel,nullptr,roomUndoAvailable?fg:dim,14);
+    button(root,566,y,92,h,"Undo",[]{
+        if(!roomUndo.available(cfg.roomSlot,activeRoom())){roomUndo.clear();refresh();return;}
+        activeRoom()=roomUndo.before;roomUndo.clear();roomSelected=-1;roomMoving=false;save();refresh();
+    },panel,nullptr,roomUndo.available(cfg.roomSlot,activeRoom())?fg:dim,14);
     button(root,664,y,110,h,"Layouts",[]{roomPresetOpen=true;roomPresetPick=0;refresh();},soft,nullptr,fg,14);
     label(root,24,393,752,cfg.customRoom?"Room is active. Changes save locally as you edit.":"Preview only. Apply & exit to use this room; your presets stay intact.",12,dim);
 }
@@ -2100,6 +2112,17 @@ void tick() {
         update();
     }
 }
+#if !defined(_WIN32) && !defined(ARDUINO)
+// Headless-only fixture: drive the actual paired web room response through
+// Assistant::handle while the real editor is open. Not compiled for devices.
+void roomFixtureApply(const std::string& layout){
+    ai.roomSession=std::string(32,'a');ai.roomPending=true;
+    ai.roomSnapshot=encodeRooms(cfg);ai.roomBase.clear();
+    ai.roomDeadline=lv_tick_get()+60000;
+    ai.handle({Net::RoomEditorPoll,++ai.roomRequestId,200,
+        "{\"pending\":true,\"layout\":"+layout+"}",false});
+}
+#endif
 #ifndef ARDUINO
 void desktopShortcut(int action) {
     if(action!=1&&action!=2)return;

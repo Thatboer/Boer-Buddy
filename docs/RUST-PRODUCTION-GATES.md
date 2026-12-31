@@ -1,6 +1,6 @@
-# BOER Buddy v0.39.0-rc.6 – production readiness
-Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2, v0.39.0-rc.3, v0.39.0-rc.4 and v0.39.0-rc.5 remain untouched.
-RC6 adds adjustable desktop output resolution, optional aspect-locked fullscreen and Escape restore, no visible Deck navigation (legacy settings preserved), fit-to-monitor windows, real scaled keyboard/pointer navigation, native room status clarity and scrollable PC Manager tabs. Desktop workspace follows the official website signature style while preserving the actual panel renderer; see DESKTOP-WORKSPACE.md.
+# BOER Buddy v0.39.0-rc.7 – production readiness
+Release candidate, not a public release. Previous v0.38.0, v0.39.0-rc.2, v0.39.0-rc.3, v0.39.0-rc.4, v0.39.0-rc.5 and v0.39.0-rc.6 remain untouched.
+RC7 fixes independently reproduced desktop navigation, room placement, scoped Undo and failed persistence regressions, including a 16 KiB bounded Windows settings read/write path (firmware remains 4 KiB). RC6 added adjustable desktop output resolution, optional aspect-locked fullscreen and Escape restore, no visible Deck navigation (legacy settings preserved), fit-to-monitor windows, real scaled keyboard/pointer navigation, native room status clarity and scrollable PC Manager tabs. Desktop workspace follows the official website signature style while preserving the actual panel renderer; see DESKTOP-WORKSPACE.md.
 Room creator is independently saved, with room-only website handoff explicitly started by the user; see ROOM-CREATOR.md.
 Desk customizations are independent local settings; the default desk is unchanged. See DESK-CUSTOMIZATION.md.
 Measured native and legacy metrics performance is covered by NATIVE-PERFORMANCE-RC5.md, with exact wire parity and repeated packaged awareness startup gates.
@@ -27,7 +27,7 @@ without sharing the data in subsequent model prompts. Reviewed screenshots remai
 - Verify real CrowPanel USB connect/reconnect, UI navigation, manual controls,
   music playback, local voice, privacy and chosen AI/OBS integrations on user's
   Windows PC (no live broadcast without explicit permission).
-- Verify three separate real Start-menu launches with preserved isolated synthetic room edits, scaled drag/Undo, compact switching, scrolling PC Manager, separate per-user RC installer, uninstaller and stable-state preservation in Windows CI.
+- Verify actual Windows failed temp-path write, retry and 30-item/8-long-path settings restart; verify three separate real Start-menu launches with preserved isolated synthetic room edits, scaled drag/Undo, compact switching, scrolling PC Manager, separate per-user RC installer, uninstaller and stable-state preservation in Windows CI.
 - Verify Windows trust/signing and clean upgrade/rollback from real v0.38.0.
 - Only publish when all required gates have evidence. Do not claim complete
   Rust migration until the remaining PC service has been ported and verified.

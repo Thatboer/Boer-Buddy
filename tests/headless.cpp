@@ -38,9 +38,10 @@ static_assert(!DesktopShell::validSize(77)&&DesktopShell::validSize(0)&&DesktopS
 
 
 using namespace std;
+namespace App { void roomFixtureApply(const std::string&); }
 namespace {
 int x, y, brightness, chimes=0, saveCalls=0;
-bool down;
+bool down, failSettingsSave=false;
 unsigned tick;
 uint16_t pixels[480][800], buf[800 * 32];
 string saved;
@@ -149,6 +150,13 @@ bool hasLabel(lv_obj_t* o,const string& value){
     if(lv_obj_check_type(o,&lv_label_class)&&value==lv_label_get_text(o))return true;
     for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)
         if(hasLabel(lv_obj_get_child(o,i),value))return true;
+    return false;
+}
+bool hasVisibleSettingsLabel(lv_obj_t* o,const string& value){
+    if(lv_obj_has_flag(o,LV_OBJ_FLAG_HIDDEN))return false;
+    if(lv_obj_check_type(o,&lv_label_class)&&value==lv_label_get_text(o))return true;
+    for(uint32_t i=0;i<lv_obj_get_child_count(o);i++)
+        if(hasVisibleSettingsLabel(lv_obj_get_child(o,i),value))return true;
     return false;
 }
 bool hasLabelPrefix(lv_obj_t* o,const string& value){
@@ -390,6 +398,16 @@ void navTest() {
     selectionFixture.items[0]={0,110,130,0,1};selectionFixture.items[1]={6,155,130,1,1};
     check(RoomEditor::hit(selectionFixture,130,120)==0,"thin speaker no longer intercepts nearby bed clicks");
     check(RoomEditor::hit(selectionFixture,155,120)==1,"visible speaker selects normally");
+    // Old placement used height(40)/2, placing a medium rug 14 room
+    // pixels below its visual centre. Every type now centres on its footprint.
+    for(int type=0;type<RoomEditor::types;type++)for(int size=0;size<3;size++){
+        auto item=RoomEditor::moveAtCenter({type,100,110,0,size},100,80);
+        auto b=RoomEditor::footprint(item);
+        check(item.x==100&&std::abs((b.top+b.bottom)/2-80)<=1,"tap places visible sprite centre");
+        check(RoomEditor::moveAtCenter(item,-10,-10)==RoomEditor::sanitize(RoomEditor::Item{type,-10,-10,0,size}),"tap top left clamps to schema");
+        check(RoomEditor::moveAtCenter(item,410,145)==RoomEditor::sanitize(RoomEditor::Item{type,410,145,0,size}),"tap bottom right clamps to schema");
+    }
+    check(RoomEditor::moveAtCenter({9,100,110,0,1},100,80).y==86,"medium rug anchors six pixels below tap");
     auto dragOriginal=room.rooms[0].items[1];int dragWrites=saveCalls;
     int gx=24+(dragOriginal.x-9)*7/5, gy=122+(dragOriginal.y-12)*7/5;
     x=gx;y=gy;down=true;run(80);
@@ -421,10 +439,45 @@ void navTest() {
     click(725,369);click(680,170);click(580,369);
     check(decode(room,saved)&&room.rooms[1]==RoomEditor::preset(1)&&room.rooms[0]==roomBefore[0]&&room.rooms[2]==roomBefore[2],"preset replaces only selected room");
     click(616,369);check(decode(room,saved)&&room.rooms==roomBefore,"preset undo restores previous layout");
+    click(725,369);click(680,170);click(580,369); // City right has a large rug at index two
+    click(425,369);click(425,369);click(425,369); // select rug
+    click(265,369);click(265,369); // size 2 -> 0 -> 1
+    click(70,369);click(164,234); // logical (100,80) in room preview
+    check(decode(room,saved)&&room.rooms[1].items[2].type==9&&room.rooms[1].items[2].size==1&&room.rooms[1].items[2].x==100&&room.rooms[1].items[2].y==86,"actual tap centres medium rug");
+    snap("Room-Rug-Centered");
+    click(70,369);click(25,123);
+    check(decode(room,saved)&&room.rooms[1].items[2].x==32&&room.rooms[1].items[2].y==40,"actual tap clamps rug at top-left edge");
+
     click(725,369);click(300,369);check(decode(room,saved)&&room.rooms[1].count==0,"reset room");
+    // Real editor + real web response + real Undo click. A different slot
+    // must not block valid Undo, while a changed active room must block it.
+    Settings roomRestore=room;
+    click(680,261);check(decode(room,saved),"local wall edit before web");
+    auto webOtherRoom=room;webOtherRoom.rooms[0].wall=2;
+    App::roomFixtureApply(encodeRooms(webOtherRoom));run(120);
+    click(616,369);check(decode(room,saved)&&room.rooms[1]==roomRestore.rooms[1]&&room.rooms[0].wall==2,"actual Undo restores selected room without touching newer other-slot web edit");
+    click(680,301);check(decode(room,saved),"local floor edit before web");
+    auto webSameRoom=room;webSameRoom.rooms[1].floor=4;
+    App::roomFixtureApply(encodeRooms(webSameRoom));run(120);
+    int staleUndoWrites=saveCalls;click(616,369);
+    check(saveCalls==staleUndoWrites&&decode(room,saved)&&room.rooms==webSameRoom.rooms,"actual stale Undo cannot overwrite newer same-slot web layout");
+    App::roomFixtureApply(encodeRooms(roomRestore));run(120);
+
     click(456,91);click(456,91);click(591,91);
     check(decode(room,saved)&&room.roomSlot==0&&room.customRoom,"activate custom room");
-    click(722,91,"Desk");snap("Custom-Room");
+    click(591,91);
+    check(decode(room,saved)&&!room.customRoom,"preview before failed Apply & exit");
+    const auto beforeFailedApply=saved;
+    failSettingsSave=true;
+    click(722,91,"Room creator",false);
+    check(saved==beforeFailedApply,"failed save preserves persisted settings");
+    check(hasVisibleSettingsLabel(lv_screen_active(),"Settings could not be saved"),"failed Apply & exit leaves notice visible");
+    check(hasVisibleSettingsLabel(lv_screen_active(),"Preview only"),"failed Apply preserves preview state");
+    failSettingsSave=false;
+    click(722,91,"Desk");
+    Settings appliedRoom;
+    check(decode(appliedRoom,saved)&&appliedRoom.customRoom&&appliedRoom.rooms==room.rooms,"retry applies original room without losing layouts");
+    snap("Custom-Room");
     click(754,28,"Settings");click(220,350,"Display");click(620,90,"Desk & clock");click(200,389,"Room creator");click(591,91);
     check(decode(room,saved)&&!room.customRoom&&room.rooms[0].count==2,"original presets restored without deleting layouts");
     click(44,90,"Desk & clock");
@@ -627,6 +680,7 @@ void load(Settings& s) {
 }
 bool save(const Settings& s) {
     ++saveCalls;
+    if(failSettingsSave)return false;
     saved = encode(s);
     return true;
 }
@@ -684,6 +738,22 @@ int main(int argc, char** argv) {
     roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+originalRooms+"}",false});
     Settings linkedRoomSettings;
     check(roomRelay.cfg.rooms==roomFull.rooms&&roomRelay.cfg.model=="unchanged"&&roomRelay.roomSession.empty()&&decode(linkedRoomSettings,saved)&&linkedRoomSettings.rooms==roomFull.rooms,"native web relay atomically saves room-only update");
+    // A real web relay can update the active room after a local edit.
+    // The undo record must preserve other slots and never replace changed active data.
+    RoomEditor::Undo undoFixture;
+    auto beforeEdit=roomRelay.cfg.rooms[2];beforeEdit.wall=(beforeEdit.wall+1)%6;
+    undoFixture.remember(2,beforeEdit,roomRelay.cfg.rooms[2]);
+    check(undoFixture.available(2,roomRelay.cfg.rooms[2]),"undo valid for exact post-edit room");
+    check(!undoFixture.available(1,roomRelay.cfg.rooms[2]),"undo rejects different slot even with identical layout");
+    Settings webOther=roomRelay.cfg;webOther.rooms[0].floor=(webOther.rooms[0].floor+1)%6;
+    roomRelay.roomSession=std::string(32,'d');roomRelay.roomPending=true;roomRelay.roomSnapshot=encodeRooms(roomRelay.cfg);
+    roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+encodeRooms(webOther)+"}",false});
+    check(roomRelay.cfg.rooms==webOther.rooms&&undoFixture.available(2,roomRelay.cfg.rooms[2]),"web edit of other room preserves valid local undo");
+    Settings webSame=roomRelay.cfg;webSame.rooms[2].floor=(webSame.rooms[2].floor+1)%6;
+    roomRelay.roomSession=std::string(32,'e');roomRelay.roomPending=true;roomRelay.roomSnapshot=encodeRooms(roomRelay.cfg);
+    roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+encodeRooms(webSame)+"}",false});
+    check(roomRelay.cfg.rooms==webSame.rooms&&!undoFixture.available(2,roomRelay.cfg.rooms[2]),"different web layout in same slot invalidates local undo");
+
     roomRelay.roomSession=std::string(32,'b');roomRelay.roomPending=true;roomRelay.roomSnapshot=encodeRooms(roomRelay.cfg);
     roomRelay.cfg.roomSlot=1;
     roomRelay.handle({Net::RoomEditorPoll,77,200,"{\"pending\":true,\"layout\":"+originalRooms+"}",false});
@@ -694,7 +764,35 @@ int main(int argc, char** argv) {
     saved=preservedRoomSettings;
     check(!applyRooms(roomApplied,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":0,\"rooms\":[[0,0,[0,-1,100,0,1]],[0,0],[0,0]]}")&&encodeRooms(roomApplied)==originalRooms,"reject unsafe web coordinates atomically");
     check(!applyRooms(roomApplied,"{\"roomSchema\":1,\"customRoom\":true,\"roomSlot\":0,\"rooms\":[[0,0],[0,0],[0,0]],\"panelKey\":\"no\"}")&&encodeRooms(roomApplied)==originalRooms,"reject extra settings from website");
-    check(encode(roomFull).size()<4096,"all 30 objects fit existing settings cap");
+    check(encode(roomFull).size()<4096,"all 30 objects alone still fit firmware decoder cap");
+    Settings fullSettings=roomFull, fullReload;
+    fullSettings.server="https://example.invalid/"+string(165,'a')+"/v1";
+    fullSettings.host="http://example.invalid/"+string(169,'b');
+    fullSettings.model=string(192,'x');fullSettings.ssid=string(32,'s');
+    fullSettings.weatherCity=string(64,'w');fullSettings.wakeWord=string(32,'a');
+    fullSettings.provider=string(32,'p');fullSettings.skinName=string(24,'M');
+    for(int i=0;i<8;i++){
+        fullSettings.deck[i]=12;fullSettings.deckLabels[i]=string(24,'l');fullSettings.deckColors[i]=7;
+        string path="C:\\";
+        for(int j=0;j<110;j++)path+="x\\";
+        path+=string(240-path.size()-4,char('a'+i))+".exe";
+        check(path.size()==240,"valid long fixture path");
+        fullSettings.deckApps[i]=path;
+    }
+    auto fullDocument=encode(fullSettings);
+    check(Net::validBase(fullSettings.server)&&Net::validBase(fullSettings.host)&&
+        fullDocument.size()>4096&&fullDocument.size()<SettingsMaxBytes,"valid desktop schema exceeds historical 4096 cap");
+    check(decode(fullReload,fullDocument)&&fullReload.rooms==fullSettings.rooms&&
+        fullReload.server==fullSettings.server&&fullReload.host==fullSettings.host&&
+        fullReload.model==fullSettings.model&&fullReload.ssid==fullSettings.ssid&&
+        fullReload.deckLabels==fullSettings.deckLabels,"full room and text document round trip");
+    // Windows alone loads local executable paths. Actual Windows UI fixture
+    // tests those paths; the Linux simulator must still discard launch actions.
+    check(fullReload.deck==array<int,8>{0,0,0,0,0,0,0,0},"simulator does not retain Windows launch actions");
+    check(!decode(fullReload,fullDocument+string(SettingsMaxBytes-fullDocument.size()+1,' '))&&
+        fullReload.rooms==fullSettings.rooms,"oversize rejected without mutating previous valid layout");
+    fullSettings.deckApps={};fullSettings.deck.fill(0);
+    check(encode(fullSettings).size()<4096,"same ASCII fixture without desktop paths fits legacy firmware decoder cap");
     Settings decorMigration;check(decode(decorMigration,"{\"deskDecor\":[90,-7,2,1,99]}")&&decorMigration.deskDecor==DeskDecor::Options{{3,0,2,1,3}},"out of range desk choices are clamped");
     check(decode(decorMigration,"{}")&&decorMigration.deskDecor==DeskDecor::Options{},"legacy settings default to original desk");
     Settings themeTest,themeReload;themeTest.theme=4;themeTest.deck[5]=11;themeTest.deckLabels[5]="My tile";themeTest.deckColors[5]=7;themeTest.weatherCity="Fixture";themeTest.clockStyle=2;themeTest.deskClockStyle=1;themeTest.background=10;themeTest.roomStyle=4;themeTest.chimeVolume=35;
