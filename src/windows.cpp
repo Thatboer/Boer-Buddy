@@ -97,15 +97,15 @@ void drawDesktopShell(HDC dc,const RECT& client){
     shellLine(dc,44,12,44,18,accent,2);shellRect(dc,41,8,6,6,accent,accent,3);
     shellRect(dc,35,29,6,8,accent,accent,2);shellRect(dc,48,29,6,8,accent,accent,2);
     shellText(dc,77,12,230,41,L"BOER Buddy",26,fg,FW_SEMIBOLD);
-    shellRect(dc,294,19,156,27,0x211b30,0x433658,13);
-    shellText(dc,304,19,136,27,L"DESKTOP WORKSPACE",12,accent,FW_SEMIBOLD,DT_CENTER);
-    shellText(dc,470,19,495,26,L"Your desk. A little more alive.",16,muted);
+    shellRect(dc,284,19,184,27,0x211b30,0x433658,13);
+    shellText(dc,294,19,164,27,L"DESKTOP WORKSPACE",12,accent,FW_SEMIBOLD,DT_CENTER);
+    shellText(dc,483,19,406,26,L"Your desk. A little more alive.",16,muted);
     shellLine(dc,0,64,client.right,64,0x292933);
-    shellRect(dc,16,82,820,502,0x1b1a24,0x45404f,14);
-    shellRect(dc,24,92,804,484,0x101016,0x302c3c,5);
-    shellRect(dc,846,82,228,502,surface,stroke,13);
-    shellText(dc,858,96,204,20,L"YOUR WORKSPACE",12,accent,FW_SEMIBOLD);
-    shellText(dc,858,120,204,38,L"Make it yours.",23,fg,FW_SEMIBOLD);
+    shellRect(dc,10,82,820,502,0x1b1a24,0x45404f,14);
+    shellRect(dc,18,92,804,484,0x101016,0x302c3c,5);
+    shellRect(dc,832,82,158,502,surface,stroke,13);
+    shellText(dc,842,96,138,20,L"WORKSPACE",12,accent,FW_SEMIBOLD);
+    shellText(dc,842,120,138,38,L"Make it yours.",19,fg,FW_SEMIBOLD);
     for(auto c:DesktopShell::controls){
         bool hover=shellHover==c.action||shellPressed==c.action;
         unsigned color=hover?0x282533:soft,edge=hover?0x69528e:stroke;
@@ -118,14 +118,14 @@ void drawDesktopShell(HDC dc,const RECT& client){
         }
         if(c.action==DesktopShell::Room){color=hover?0x8853e3:0x7741d0;edge=0x8a4ff0;}
         shellRect(dc,c.bounds.x,c.bounds.y,c.bounds.w,c.bounds.h,color,edge,9);
-        shellText(dc,c.bounds.x+13,c.bounds.y,c.bounds.w-25,c.bounds.h,c.label,16,fg,FW_SEMIBOLD);
+        shellText(dc,c.bounds.x+9,c.bounds.y,c.bounds.w-18,c.bounds.h,c.label,15,fg,FW_SEMIBOLD);
     }
-    shellLine(dc,858,460,1062,460,0x33333e);
-    shellText(dc,858,471,204,20,L"LOCAL BY DESIGN",12,accent,FW_SEMIBOLD);
-    shellText(dc,858,496,204,24,L"Your private PC workspace.",13,muted);
-    shellText(dc,858,521,204,38,L"F11  /  Toggle compact view",13,muted);
+    shellLine(dc,842,460,978,460,0x33333e);
+    shellText(dc,842,471,136,20,L"LOCAL BY DESIGN",12,accent,FW_SEMIBOLD);
+    shellText(dc,842,496,136,22,L"Private PC workspace",12,muted);
+    shellText(dc,842,525,136,22,L"F11  /  Compact",12,muted);
     shellText(dc,26,591,650,27,L"Interactive native 800 x 480 panel  /  Desktop preview",13,muted);
-    shellText(dc,714,591,350,27,L"BOER Studio  /  Release candidate",13,muted,FW_NORMAL,DT_RIGHT);
+    shellText(dc,710,591,266,27,L"BOER Studio  /  RC",13,muted,FW_NORMAL,DT_RIGHT);
 }
 void toggleDesktopShell(HWND w){
     desktopShell=!desktopShell;shellPressed=shellHover=DesktopShell::None;
@@ -580,8 +580,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, LPSTR cmd, int) {
     if(std::string(cmd?cmd:"").find("--desktop")!=std::string::npos)desktopShell=true;
     RECT r{0,0,desktopShell?DesktopShell::Width:800,desktopShell?DesktopShell::Height:480};
     AdjustWindowRect(&r,style,FALSE);
-    window = CreateWindowExW(WS_EX_APPWINDOW, w.lpszClassName, L"BOER Buddy", style, CW_USEDEFAULT,
-                           CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance,
+    int ww=r.right-r.left,hh=r.bottom-r.top;
+    int sx=std::max<long>(work.left,work.left+(work.right-work.left-ww)/2);
+    int sy=std::max<long>(work.top,work.top+(work.bottom-work.top-hh)/2);
+    window = CreateWindowExW(WS_EX_APPWINDOW, w.lpszClassName, L"BOER Buddy", style,sx,
+                           sy,ww,hh,nullptr,nullptr,instance,
                            nullptr);
     if (!window)
         return 1;

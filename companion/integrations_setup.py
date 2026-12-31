@@ -134,7 +134,6 @@ class Manager:
         style = ttk.Style(root)
         try: style.theme_use("clam")
         except tk.TclError: pass
-        root.option_add("*Font", ("Segoe UI", 10))
         style.configure("TFrame", background="#17171f")
         style.configure("Header.TFrame", background="#101016")
         style.configure("TLabel", foreground="#f4f3f8", background="#17171f", font=("Segoe UI",10))
@@ -163,8 +162,9 @@ class Manager:
         root.option_add("*TCombobox*Listbox.selectForeground","#ffffff")
         style.configure("TCheckbutton",background="#17171f",foreground="#f4f3f8",indicatorcolor="#101016")
         style.map("TCheckbutton",background=[("active","#17171f")],indicatorcolor=[("selected","#8a4ff0")])
-        style.configure("TNotebook",background="#101016",borderwidth=0)
-        style.configure("TNotebook.Tab",padding=(16,11),font=("Segoe UI",10,"bold"),
+        style.configure("TNotebook",background="#101016",bordercolor="#33333e",lightcolor="#33333e",darkcolor="#33333e",borderwidth=1)
+        style.configure("TSeparator", background="#33333e")
+        style.configure("TNotebook.Tab",padding=(15,9),font=("Segoe UI",10,"bold"),
                         background="#17171f",foreground="#acacbb",bordercolor="#33333e",
                         lightcolor="#33333e", darkcolor="#33333e")
         style.map("TNotebook.Tab",background=[("selected","#282133"),("active","#1c1c26")],
@@ -182,7 +182,7 @@ class Manager:
         mark.create_oval(22,2,28,8,fill="#c9b0ff",outline="")
         for x in (14,31): mark.create_rectangle(x,24,x+7,31,fill="#c9b0ff",outline="")
         brand=ttk.Frame(header,style="Header.TFrame");brand.pack(side="left",fill="x",expand=True)
-        ttk.Label(brand,text="BOER Buddy",style="Header.TLabel").pack(anchor="w")
+        ttk.Label(brand,text="BOER Buddy",style="Header.TLabel",font=("Segoe UI",19,"bold")).pack(anchor="w")
         ttk.Label(brand,text="DESKTOP WORKSPACE  /  PC MANAGER",style="HeaderMuted.TLabel").pack(anchor="w",pady=(1,0))
         ttk.Label(header,textvariable=self.status,style="HeaderMuted.TLabel",wraplength=320,justify="right").pack(side="right")
         ttk.Separator(root,orient="horizontal").pack(fill="x")
@@ -214,7 +214,7 @@ class Manager:
         return label
 
     def title(self, frame, string):
-        self.text(frame, string, style="Title.TLabel")
+        self.text(frame, string, style="Title.TLabel",font=("Segoe UI",21,"bold"))
 
     def status_line(self, frame, value):
         variable = self.tk.StringVar(value=value)
@@ -370,12 +370,12 @@ class Manager:
             ("updates","Updates","Check and verify official releases."),
         )
         for i,(tab,title,description) in enumerate(items):
-            card=self.tk.Frame(grid,bg="#1c1c26",highlightbackground="#33333e",highlightthickness=1,padx=14,pady=10)
-            card.grid(row=i//2,column=i%2,sticky="nsew",padx=(0,9) if i%2==0 else (9,0),pady=4)
-            self.tk.Label(card,text=title,bg="#1c1c26",fg="#f4f3f8",font=("Segoe UI",12,"bold"),anchor="w").pack(fill="x")
-            self.tk.Label(card,text=description,bg="#1c1c26",fg="#acacbb",font=("Segoe UI",9),anchor="w").pack(fill="x",pady=(4,6))
-            self.ttk.Button(card,text="Open "+title,style="Primary.TButton" if tab=="updates" else "TButton",command=lambda tab=tab:self.tabs.select(self.pages[tab])).pack(anchor="w")
-        for col in (0,1):grid.grid_columnconfigure(col,weight=1,uniform="overview")
+            card=self.tk.Frame(grid,bg="#1c1c26",highlightbackground="#33333e",highlightthickness=1,padx=12,pady=8)
+            card.grid(row=i//3,column=i%3,sticky="nsew",padx=5,pady=6)
+            self.ttk.Button(card,text=title+"  >",style="Primary.TButton" if tab=="updates" else "TButton",command=lambda tab=tab:self.tabs.select(self.pages[tab])).pack(fill="x")
+            self.tk.Label(card,text=description,bg="#1c1c26",fg="#acacbb",font=("Segoe UI",9),
+                          anchor="w",justify="left",wraplength=205).pack(fill="x",pady=(7,1))
+        for col in range(3):grid.grid_columnconfigure(col,weight=1,uniform="overview")
         r=self.row(f)
         self.btn(r,"Minimize to tray",self.hide)
         self.btn(r,"Exit manager",self.quit)

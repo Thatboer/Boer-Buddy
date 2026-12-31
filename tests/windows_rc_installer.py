@@ -117,23 +117,24 @@ try:
             return raw,w,h
         finally:
             gdi.SelectObject(dc,old);gdi.DeleteObject(bmp);gdi.DeleteDC(dc)
-    assert size() in ((800,480),(1088,628)),size()
+    assert size() in ((800,480),(1000,628)),size()
     if size()==(800,480):assert u.PostMessageW(hwnd,0x0100,0x7a,0) # F11
-    wait_size((1088,628))
+    wait_size((1000,628))
     time.sleep(.5)
     raw,w,h=capture("RC5-Desktop-Workspace")
     def rgb(x,y):
         p=(y*w+x)*4;return tuple(raw[p:p+3][::-1])
     assert rgb(3,3)==(16,16,22),rgb(3,3)
+    assert rgb(w-5,3)==(16,16,22),"Right edge must be fully rendered, not clipped"
     assert len(set(raw[0::32]))>15,"Native panel and chrome must contain actual content"
     origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
     assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+100,origin.y+28))==2,"Window header drag target"
-    assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+1050,origin.y+28))==1,"Outer close hit"
-    click(950,245) # actual Room creator shortcut, then ensure pixel content changed
+    assert u.SendMessageW(hwnd,0x84,0,lp(origin.x+960,origin.y+28))==1,"Outer close hit"
+    click(910,245) # actual Room creator shortcut, then ensure pixel content changed
     room,_,_=capture("RC5-Desktop-Room-Creator")
     assert room!=raw,"Room creator shortcut redraws the real underlying panel"
-    click(950,190) # Desk
-    click(950,421) # Compact view button
+    click(910,190) # Desk
+    click(910,421) # Compact view button
     wait_size((800,480))
     capture("RC5-Compact-Panel")
     origin=W.POINT(0,0);assert u.ClientToScreen(hwnd,C.byref(origin))
