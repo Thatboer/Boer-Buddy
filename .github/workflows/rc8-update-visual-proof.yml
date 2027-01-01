@@ -1,0 +1,29 @@
+name: RC8 exact binary visual proof
+on:
+  push:
+    branches: [feature/buddy-rc8-update-visual-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    runs-on: windows-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: boer-rust-rc-simulator-build
+          path: stage
+          run-id: 53056941875
+          github-token: ${{ github.token }}
+      - run: python -m pip install Pillow
+      - run: python tests/rc8_update_visual_proof.py stage/BoerAI.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rc8-actual-embedded-update-visual-proof
+          path: visual-proof
+          if-no-files-found: error
